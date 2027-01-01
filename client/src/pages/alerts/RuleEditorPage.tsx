@@ -37,6 +37,7 @@ import {
   previewDraft,
   useRulePreviewRun,
 } from '../../alerts/preview';
+import { useShortWindows } from '../../alerts/shortWindows';
 import { useRuleBacktest } from '../../alerts/useRuleBacktest';
 import { alertRuleQuery, rereadOnMount } from '../../alerts/ruleQuery';
 import { ruleMeta } from '../../alerts/notificationPreview';
@@ -303,6 +304,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     preview: mayWrite ? backtestDraft : null,
     fetchUnsupported: false,
   });
+  const short = useShortWindows(draft, runTexts, mayWrite && managed === null);
   // The preview, only for a saved condition the backtest cannot simulate: on the page's window.
   const step = candidateStepMs(draft);
   const fits = step !== null && fitsPreview(win, step);
@@ -763,6 +765,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             onChange={update}
             onTenant={onTenant}
             errorOf={errorOf}
+            short={short}
           />
           <ConditionBuilder draft={draft} onChange={update} errorOf={errorOf} />
           {arrived.prefill !== undefined && (

@@ -4,21 +4,55 @@
  * and the ⋯ menu of a saved rule with Pause rule or Resume rule and Delete rule…. The sticky
  * footer: the draft's status, Cancel, Save paused (a new rule) and Save rule (Mod+S).
  */
+import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, type To } from 'react-router';
 import { ta } from '../../alerts/t';
 import type { AlertRule } from '../../api/types';
+import { useApi } from '../../app/providers';
+import { formatDate, formatTime } from '../../i18n/format';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
+import { useTimeContext } from '../../state/useTimeContext';
 import { isApplePlatform } from '../../theme/platform';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Alerts.module.css';
 import { LinkChip } from './RulesPage';
 import { SilenceButton } from './silences/SilenceButton';
+
+/** How often the rule page asks what the last evaluation found. */
+const SEEN_EVERY_MS = 30_000;
+
+/** Says that the rule has no data at present; nothing of a rule that looks for that. */
+function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null {
+  const api = useApi();
+  const { timeZone } = useTimeContext();
+  const seen = useQuery({
+    queryKey: ['alertRuleSeen', head.uid],
+    queryFn: ({ signal }) => api.getAlertRule(head.uid, signal),
+    initialData: head,
+    staleTime: SEEN_EVERY_MS,
+    refetchInterval: SEEN_EVERY_MS,
+    retry: false,
+  }).data;
+  if (seen.lastEvalStatus !== 'noData' || seen.kind === 'absence' || seen.paused) return null;
+  const at = seen.lastEvalAt;
+  return (
+    <span
+      className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
+      data-no-data-chip=""
+      title={
+        at === undefined ? undefined : `${formatDate(at, timeZone)}, ${formatTime(at, timeZone)}`
+      }
+    >
+      {ta('alerts.editor.noDataChip')}
+    </span>
+  );
+}
 
 export function RuleEditorHead(p: {
   readonly head: AlertRule | null;
@@ -47,6 +81,7 @@ export function RuleEditorHead(p: {
           {ta('alerts.editor.pausedChip')}
         </span>
       )}
+      {head !== null && <NoDataChip head={head} />}
       <span className={cx(styles['spacer'])} />
       {head !== null && (
         <SilenceButton

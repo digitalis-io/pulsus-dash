@@ -92,10 +92,10 @@ func flagBit(name string) (Flags, bool) {
 	return 0, false
 }
 
-// Policy is a rule's NoData or Error policy (T16-003).
+// Policy is a rule's Error policy (T16-003).
 type Policy string
 
-// The NoData and Error policies. An absent policy in the spec is PolicyAlert.
+// The Error policies. An absent policy in the spec is PolicyAlert.
 const (
 	PolicyAlert    Policy = "alert"
 	PolicyIgnore   Policy = "ignore"
@@ -126,9 +126,9 @@ const (
 	HealthUnknown  Health = "unknown"
 )
 
-// DataStatus is the last tick's data, set from every result whatever the policy (T16-003):
+// DataStatus is the last tick's data, set from every result whatever the rule says (T16-003):
 // value → ok; noSeries → noData (for kind absence ok: absence is its condition); error → error;
-// paused → ok. It is independent of the lifecycle State; "" reads as ok.
+// paused → ok. It is independent of the lifecycle State; "" reads as ok. What the records say of it is told (step.go).
 type DataStatus string
 
 // The data statuses.
@@ -174,9 +174,9 @@ type InstanceState struct {
 	ResolvedAt      int64      `json:"resolvedAt"`
 	KeepFiringSince int64      `json:"keepFiringSince"`
 	AbsentSince     int64      `json:"absentSince"` // absence kind: first tick of the current no-series run
-	NoDataSince     int64      `json:"noDataSince"`
-	Missed          int        `json:"missed"`
-	Errors          int        `json:"errors"` // consecutive failed evaluations, saturates at 2
+	NoDataSince     int64      `json:"noDataSince"` // any other kind: first tick of the current run without data
+	Missed          int        `json:"missed"`      // the ticks of that run, saturates at 3
+	Errors          int        `json:"errors"`      // consecutive failed evaluations, saturates at 2
 	Flags           Flags      `json:"flags"`
 	Data            DataStatus `json:"data"`          // "" reads as ok
 	Flaps           []int64    `json:"flaps"`         // newest ≤ 16 counted state-change times, ascending
@@ -192,10 +192,12 @@ type Transition struct {
 	T        int64
 	From, To State      // equal for a flag-only or data-only change
 	Flags    Flags      // flags after the tick
-	Data     DataStatus // data status after the tick
+	Data     DataStatus // data status after the tick: noData only in state NoData
 	History  bool       // write an alert_transitions row
 	Outbox   bool       // write an alert_events row
-	Gone     bool
+	// Gone: a firing alert ended since its data has been missing too long. Nobody saw the condition turn false, so
+	// nobody is told that it did.
+	Gone bool
 }
 
 // Kind is the rule kinds the core evaluates.
@@ -255,7 +257,7 @@ type CoreRule struct {
 	Cond                            Condition
 	IntervalMs, ForMs, KeepFiringMs int64
 	Severity                        Severity
-	NoData, Error                   Policy
+	NoDataAlert                     bool // missing data is an alert of its own, NoData
+	Error                           Policy
 	Damping                         bool
-	NoDataAlert                     bool
 }

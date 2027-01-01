@@ -4993,7 +4993,7 @@ components:
         for: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
         keepFiringFor: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
         severity: { type: string, enum: [SEV1, SEV2, SEV3, SEV4] }
-        noData: { type: string, enum: [alert, ignore, keepLast, ok] }
+        noData: { type: string, enum: [ignore, alert], description: 'Whether missing data is an alert of its own. ignore, the default: no, nobody is told and nothing is recorded, and lists show the rule as without data. alert: yes, once the data of a series has been gone for the time in for, and for three evaluations in a row at least, until it is back. Not for kind absence' }
         error: { type: string, enum: [alert, ignore, keepLast, ok] }
         notify: { type: boolean }
         damping: { type: boolean }
@@ -5196,6 +5196,8 @@ components:
         spec: { $ref: '#/components/schemas/AlertRuleSpec' }
         linkStatus: { type: array, items: { $ref: '#/components/schemas/RuleLinkStatus' } }
         folder: { type: string, description: 'The uid of the rule''s folder (#672): its YAML document''s metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release' }
+        lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
+        lastEvalStatus: { type: string, enum: [ok, error, noData], description: 'What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing' }
         managedBy: { type: string, description: 'The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)' }
     AlertRuleList:
       type: object
@@ -5318,7 +5320,7 @@ components:
               label: { type: string }
               detail: { type: string, description: 'Secondary text: a folder''s uid, a board''s folder title and uid' }
         next: { type: string, description: 'The cursor of the next page; absent on the last' }
-    RuleState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: 'paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal' }
+    RuleState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: 'paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone' }
     InstanceState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: The instance states of T16 Table 3.2 }
     InstanceCounts:
       type: object
@@ -5359,7 +5361,7 @@ components:
         startsBefore: { type: boolean }
         state: { type: string, enum: [firing, nodata, error] }
         end: { $ref: '#/components/schemas/EpochMs', description: Absent while it runs }
-        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule; only resolved and normal are recoveries' }
+        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows' }
         severity: { type: string, description: At the start }
         value: { type: string, description: 'The sample at the start (shortest decimal)' }
         threshold: { type: string }
@@ -5387,7 +5389,7 @@ components:
         startsBefore: { type: boolean }
         state: { type: string, enum: [firing, nodata, error] }
         end: { $ref: '#/components/schemas/EpochMs', description: Absent while it runs }
-        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule; only resolved and normal are recoveries' }
+        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows' }
         severity: { type: string, description: At the start }
         value: { type: string, description: 'The sample at the start (shortest decimal)' }
         threshold: { type: string }
@@ -5800,7 +5802,7 @@ components:
         condition: { type: object, additionalProperties: true, description: The head spec's condition verbatim }
         queryRefs: { type: array, items: { type: string }, description: 'The refs of the rule''s own queries, in spec order' }
         panels: { type: array, items: { $ref: '#/components/schemas/AlertOverlayPanel' } }
-        state: { type: string, enum: [firing, error, nodata, pending, silenced, maintenance, paused, normal], description: 'Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal' }
+        state: { type: string, enum: [firing, error, nodata, pending, silenced, maintenance, paused, normal], description: 'Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that' }
         counts: { $ref: '#/components/schemas/AlertOverlayCounts' }
         problem: { type: string, enum: [exact, unknown] }
         problemKeys: { type: array, items: { type: string, pattern: '^[0-9a-f]{16}$' }, description: 'The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap' }

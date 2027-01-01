@@ -12,14 +12,21 @@
  * then. Any other change re-steps everything. `mergeFigures(parts)` deep-equals the figures of
  * one whole simulation (`unit:shard parity`).
  */
-import { figuresOf, pagesOf, type Figures, type FiguresContext, type Span } from '../core/figures';
+import {
+  activity,
+  figuresOf,
+  pagesOf,
+  type Figures,
+  type FiguresContext,
+  type Span,
+} from '../core/figures';
 import {
   simulatePlaceholder,
   simulateSeries,
   type BacktestData,
   type Prepared,
 } from '../core/simulate';
-import type { CoreRule, State, Transition } from '../core/types';
+import type { CoreRule, Transition } from '../core/types';
 import { ruleKey, type ShardPart, type ShardRange, type SimRule } from './types';
 
 /** One instance's part: flat (series, from, to), (series, t) and (t, series, active) tuples. */
@@ -42,7 +49,6 @@ export class ShardCache {
 }
 
 const EMPTY: Piece = { spans: [], markers: [], outbox: [] };
-const ACTIVE: ReadonlySet<State> = new Set<State>(['firing', 'nodata', 'error']);
 
 /** An instance's records reduced to what the figures read (as `figures` reads a run). */
 function pieceOf(records: readonly Transition[] | null, series: number, d: BacktestData): Piece {
@@ -53,7 +59,7 @@ function pieceOf(records: readonly Transition[] | null, series: number, d: Backt
   const outbox: number[] = [];
   let open: number | null = null;
   for (const r of records) {
-    if (r.outbox) outbox.push(r.t, series, ACTIVE.has(r.to) ? 1 : 0);
+    if (r.outbox) outbox.push(r.t, series, activity(r));
     if (!r.history || r.from === r.to) continue;
     if (r.to === 'firing') {
       markers.push(series, r.t);
@@ -211,7 +217,7 @@ export function mergeFigures(
       t[e] = bestT;
       // Members are the series + 1 (the placeholder 0): unique per instance.
       member[e] = (part.outbox[j + 1] ?? 0) + 1;
-      active[e] = part.outbox[j + 2] === 1 ? 1 : 0;
+      active[e] = part.outbox[j + 2] ?? 0;
       at[best] = j + 3;
     }
     const groupsOf = (m: number): readonly number[] =>

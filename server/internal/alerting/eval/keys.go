@@ -61,6 +61,8 @@ type eventBody struct {
 	Value       *float64          `json:"value"`
 	Severity    string            `json:"severity"`
 	Notify      bool              `json:"notify"`
+	// QuietEnd are the states whose open alert this event ends without a message (T16-003).
+	QuietEnd []string `json:"quietEnd,omitempty"`
 }
 
 // finite returns v when it is a finite number, else nil (NaN and ±Inf are written as null).
@@ -71,6 +73,18 @@ func finite(v *float64) *float64 {
 	return v
 }
 
+// quietEnd are the states whose open alert rec ends without a message (T16-003): Firing when its data is gone, and
+// NoData when the rule doesn't tell of missing data. The latter may have been open since before a pause.
+func quietEnd(r *Rule, rec alertcore.Transition) []string {
+	switch {
+	case rec.Gone:
+		return []string{string(alertcore.Firing)}
+	case !r.Core.NoDataAlert && (rec.From == alertcore.NoData || rec.From == alertcore.Paused) && rec.To != rec.From:
+		return []string{string(alertcore.NoData)}
+	}
+	return nil
+}
+
 // marshalBody writes an event body; the labels map is never nil.
 func marshalBody(r *Rule, placeholder bool, labels map[string]string, rec alertcore.Transition, tick time.Time, value *float64) ([]byte, error) {
 	if labels == nil {
@@ -78,7 +92,7 @@ func marshalBody(r *Rule, placeholder bool, labels map[string]string, rec alertc
 	}
 	return json.Marshal(eventBody{V: 1, Rule: r.UID, RuleID: r.ID.String(), Version: r.Version, Placeholder: placeholder, Labels: labels,
 		From: string(rec.From), To: string(rec.To), Flags: rec.Flags, Data: string(rec.Data),
-		T: tick.UTC().Format("2006-01-02T15:04:05.000Z"), Value: finite(value), Severity: string(r.Core.Severity), Notify: r.Notify})
+		T: tick.UTC().Format("2006-01-02T15:04:05.000Z"), Value: finite(value), Severity: string(r.Core.Severity), Notify: r.Notify, QuietEnd: quietEnd(r, rec)})
 }
 
 // carryID is the deterministic id of a carry row (#666 §4.1): the first 16 bytes of SHA-256 of

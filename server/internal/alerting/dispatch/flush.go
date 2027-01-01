@@ -428,10 +428,9 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 }
 
 // interimWindow is the window of the interim route's group at w: WindowRouted with the group's one rule, whose revision its rows name
-// apart (rev). A told episode that is gone (it never is while its identity is retained) ends at w. Unless its alert was
-// muted, an ended one keeps its own end, whatever the alert did after it.
+// apart (rev). A told episode that is gone ended without a message (Fold): it is kept while its identity is retained otherwise.
+// Unless its alert was muted, an ended one keeps its own end, whatever the alert did after it.
 func interimWindow(eps []Episode, last Last, w time.Time, rule RuleState, rev int64, q *quietness) RoutedWindow {
-	all := slices.Clone(eps)
 	copies := make(map[[33]byte]*Episode, len(eps))
 	for i := range eps {
 		copies[eps[i].Bytes()] = &eps[i]
@@ -442,12 +441,8 @@ func interimWindow(eps []Episode, last Last, w time.Time, rule RuleState, rev in
 	}
 	for _, m := range latestMembers(last) {
 		rules[ruleOf(m.Key)] = rule
-		if copies[m.Bytes()] == nil {
-			end := w
-			all = append(all, Episode{Member: m, Labels: map[string]string{}, End: &end})
-		}
 	}
-	win := WindowRouted(all, last, w, rules, rev, q.suppressed, q.runs)
+	win := WindowRouted(eps, last, w, rules, rev, q.suppressed, q.runs)
 	for i := range win.Resolved {
 		if e := copies[win.Resolved[i].Bytes()]; e != nil && e.MutedBy == "" {
 			win.Resolved[i].End = e.End

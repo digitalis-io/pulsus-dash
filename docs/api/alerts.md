@@ -43,6 +43,8 @@ api "$PULSUSIX/api/dash/v1/alerting/rules?state=firing" | jq '.items[] | {uid, t
 - Values in `labels` and in the title that look like secrets or personal data are masked.
 - `state` can also be `pending` (true, but not for long enough yet), `resolved`, `paused` and `normal`. `nodata` and
   `error` mean that the rule could not be judged: don't leave them out of a check.
+- A rule in the list is also `nodata` when its last evaluation found no data, though no alert says so: people are told of missing data only
+  by a rule with `"noData": "alert"` ([missing data](../user/alerting.md#missing-data)).
 - Narrow it with `labels=job=api`, `labels=env!=test` or `rule=…`, each several times if you like.
 - If there is a `nextCursor`, ask again with `cursor=…`. A page can be short, or empty, and still have one.
 - To ask often, send the answer's `ETag` back as `If-None-Match`: when nothing has changed you get 304 without a body.

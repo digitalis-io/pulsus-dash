@@ -49,7 +49,8 @@ var (
 	unsupportedKinds = []string{"entityTemplate", "anomaly", "journey", "composite"}
 	conditionTypes   = []string{"threshold", "range", "change", "noData", "anomaly", "sloBurn"}
 	severities       = []string{"SEV1", "SEV2", "SEV3", "SEV4"}
-	noDataModes      = []string{"alert", "ignore", "keepLast", "ok"}
+	noDataModes      = []string{NoDataIgnore, NoDataAlert}
+	errorModes       = []string{"alert", "ignore", "keepLast", "ok"}
 	// conditionOps are the ops each supported condition type takes (noData takes none).
 	conditionOps = map[string][]string{"threshold": {"above", "below"}, "range": {"inside", "outside"},
 		"change": {"increase", "decrease"}, "noData": nil, "sloBurn": nil}
@@ -121,7 +122,7 @@ func validate(r *Rule) []FieldError {
 	if r.NoData != nil && !slices.Contains(noDataModes, *r.NoData) {
 		v.add("/noData", "noData.invalid")
 	}
-	if r.Error != nil && !slices.Contains(noDataModes, *r.Error) {
+	if r.Error != nil && !slices.Contains(errorModes, *r.Error) {
 		v.add("/error", "error.invalid")
 	}
 	v.stringMap("labels", r.Labels, maxLabels, maxLabelBytes)

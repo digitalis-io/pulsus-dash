@@ -29,7 +29,7 @@ export const STALE = 8;
 /** The JSON names of the flags, in bit order. */
 export const FLAG_NAMES = ['flapping', 'maintenance', 'silenced', 'stale'] as const;
 
-/** A rule's NoData or Error policy (T16-003). */
+/** A rule's Error policy (T16-003). */
 export type Policy = 'alert' | 'ignore' | 'keepLast' | 'ok';
 
 export const POLICIES: readonly Policy[] = ['alert', 'ignore', 'keepLast', 'ok'];
@@ -79,6 +79,9 @@ export interface InstanceState {
   readonly resolvedAt: number;
   readonly keepFiringSince: number;
   readonly absentSince: number;
+  /** Any kind but absence: the first tick of the current run without data, and its ticks, saturating at 3. */
+  readonly noDataSince: number;
+  readonly missed: number;
   /** Consecutive failed evaluations, saturating at 2. */
   readonly errors: number;
   readonly flags: Flags;
@@ -99,6 +102,8 @@ export interface Transition {
   readonly data: DataStatus;
   readonly history: boolean;
   readonly outbox: boolean;
+  /** A firing alert ended since its data has been missing too long: nobody is told that it is over. */
+  readonly gone?: true;
 }
 
 /** The rule kinds the core evaluates. */
@@ -141,7 +146,8 @@ export interface CoreRule {
   readonly forMs: number;
   readonly keepFiringMs: number;
   readonly severity: Severity;
-  readonly noData: Policy;
+  /** Missing data is an alert of its own, NoData. */
+  readonly noDataAlert: boolean;
   readonly error: Policy;
   readonly damping: boolean;
 }

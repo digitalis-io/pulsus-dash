@@ -153,12 +153,24 @@ function stubPreview(
   const n = (endMs - startMs) / stepMs + 1;
   const timestamps = Float64Array.from({ length: n }, (_, k) => startMs + k * stepMs);
   const bytes = new TextEncoder().encode(text).length;
+  // How often data arrives (`alerts/shortWindows.ts`): here every 15 s, and every 30 s for the metrics of processes.
+  const counted = /^quantile\(0\.5, count_over_time\((.*)\[10m\]\)\)$/.exec(text)?.[1];
   const common = { query: text, expanded: text, stepMs, bytes };
   return {
     startMs,
     endMs,
     stepMs,
-    series: seriesOf(timestamps, text),
+    series:
+      counted === undefined
+        ? seriesOf(timestamps, text)
+        : [
+            {
+              key: '0000000000000000',
+              labels: {},
+              timestamps,
+              values: timestamps.map(() => (counted.startsWith('process_') ? 20 : 40)),
+            },
+          ],
     completeness: complete,
     window: { from, to },
     planned:

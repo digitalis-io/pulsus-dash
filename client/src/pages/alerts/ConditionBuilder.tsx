@@ -1,17 +1,20 @@
 /**
  * The Condition card (#528 §4.1, §4.5; ALR-100): the condition type (Threshold, Range, Change, No
  * data and SLO burn; Anomaly shown, disabled, described by why), the query it reads, the
- * comparison and its numbers as typed text, the timing (For, Keep firing for, Interval), the No
- * data and Error policies and Hold while flapping. SLO burn (#684 §4.3) reads an error-ratio query
+ * comparison and its numbers as typed text, the timing (For, Keep firing for, Interval), whether
+ * missing data is told of too (not for a No data condition), Hold while flapping and, folded away
+ * unless it was changed, what a failing query does. SLO burn (#684 §4.3) reads an error-ratio query
  * with no comparison: its objective in per cent and its window pairs (`BurnWindowsField`). A 3 px
  * strip across the top is the severity's state colour, the colour the preview's threshold line
  * takes (`severityState`).
  */
-import { useId, type JSX } from 'react';
+import { useId, useState, type JSX } from 'react';
 import type { ConditionType, DraftCondition, Policy, RuleDraft } from '../../alerts/draft';
 import { BURN_PRESETS, DEFAULT_OBJECTIVE, DEFAULT_OP, POLICIES } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
+import { durationMs } from '../../alerts/preview';
 import { ta, type AlertsMessageId } from '../../alerts/t';
+import { formatSpan } from '../../i18n/span';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
@@ -45,10 +48,23 @@ const POLICY_LABEL: Readonly<Record<Policy, AlertsMessageId>> = {
   ok: 'alerts.policy.ok',
 };
 
+/** When missing data is told of: after `for`, and three evaluations in a row at least (T16-003). */
+export function noDataHint(d: Pick<RuleDraft, 'for' | 'interval'>): string {
+  const wait = d.for === '0' ? 0 : durationMs(d.for);
+  const interval = durationMs(d.interval);
+  if (wait === null || interval === null) return ta('alerts.condition.tellNoDataHint');
+  return wait >= 3 * interval
+    ? ta('alerts.condition.tellNoDataAfter', { time: formatSpan(0, wait) })
+    : ta('alerts.condition.tellNoDataChecks', { time: formatSpan(0, 3 * interval) });
+}
+
 export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderProps): JSX.Element {
   const titleId = useId();
   const anomalyWhy = useId();
+  const tellHint = useId();
   const c = draft.condition;
+  const failError = errorOf('field:error');
+  const [failOpen, setFailOpen] = useState(draft.error !== 'alert');
   const setCondition = (patch: Partial<DraftCondition>): void => {
     onChange({ condition: { ...c, ...patch } });
   };
@@ -255,20 +271,41 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
         {duration('keepFiringFor', 'alerts.condition.keepFiringFor')}
         {duration('interval', 'alerts.condition.interval')}
       </div>
-      <div className={cx(styles['timingRow'])}>
-        <div data-target="field:noData" className={cx(styles['policyField'], styles['inline'])}>
-          <Select
-            label={ta('alerts.condition.noDataPolicy')}
-            value={noData ? null : draft.noData}
-            placeholder={ta('alerts.condition.doesNotApply')}
-            options={policies}
-            isDisabled={noData}
-            onChange={(p) => {
-              onChange({ noData: p });
+      {!noData && (
+        <div data-target="field:noData" className={cx(styles['dampingField'])}>
+          <Checkbox
+            isSelected={draft.noDataAlert}
+            aria-describedby={tellHint}
+            onChange={(noDataAlert) => {
+              onChange({ noDataAlert });
             }}
-            error={errorOf('field:noData')}
-          />
+          >
+            {ta('alerts.condition.tellNoData')}
+          </Checkbox>
+          <span id={tellHint} className={cx(styles['hint'])}>
+            {noDataHint(draft)}
+          </span>
         </div>
+      )}
+      <div className={cx(styles['dampingField'])}>
+        <Checkbox
+          isSelected={draft.damping}
+          onChange={(damping) => {
+            onChange({ damping });
+          }}
+        >
+          {ta('alerts.condition.damping')}
+        </Checkbox>
+        <span className={cx(styles['hint'])}>{ta('alerts.condition.dampingHint')}</span>
+      </div>
+      <details
+        className={cx(styles['failing'])}
+        open={failOpen || failError !== null}
+        onToggle={(e) => {
+          setFailOpen(e.currentTarget.open);
+        }}
+      >
+        <summary>{ta('alerts.condition.errorPolicy')}</summary>
         <div data-target="field:error" className={cx(styles['policyField'], styles['inline'])}>
           <Select
             label={ta('alerts.condition.errorPolicy')}
@@ -277,21 +314,10 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
             onChange={(p) => {
               onChange({ error: p });
             }}
-            error={errorOf('field:error')}
+            error={failError}
           />
         </div>
-        <div className={cx(styles['dampingField'])}>
-          <Checkbox
-            isSelected={draft.damping}
-            onChange={(damping) => {
-              onChange({ damping });
-            }}
-          >
-            {ta('alerts.condition.damping')}
-          </Checkbox>
-          <span className={cx(styles['hint'])}>{ta('alerts.condition.dampingHint')}</span>
-        </div>
-      </div>
+      </details>
     </section>
   );
 }

@@ -701,6 +701,27 @@ func (e AlertOverlaySpanState) Valid() bool {
 	}
 }
 
+// Defines values for AlertRuleLastEvalStatus.
+const (
+	AlertRuleLastEvalStatusError  AlertRuleLastEvalStatus = "error"
+	AlertRuleLastEvalStatusNoData AlertRuleLastEvalStatus = "noData"
+	AlertRuleLastEvalStatusOk     AlertRuleLastEvalStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleLastEvalStatus enum.
+func (e AlertRuleLastEvalStatus) Valid() bool {
+	switch e {
+	case AlertRuleLastEvalStatusError:
+		return true
+	case AlertRuleLastEvalStatusNoData:
+		return true
+	case AlertRuleLastEvalStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertRuleImportItemAction.
 const (
 	AlertRuleImportItemActionCreate    AlertRuleImportItemAction = "create"
@@ -1054,10 +1075,8 @@ func (e AlertRuleSpecKind) Valid() bool {
 
 // Defines values for AlertRuleSpecNoData.
 const (
-	AlertRuleSpecNoDataAlert    AlertRuleSpecNoData = "alert"
-	AlertRuleSpecNoDataIgnore   AlertRuleSpecNoData = "ignore"
-	AlertRuleSpecNoDataKeepLast AlertRuleSpecNoData = "keepLast"
-	AlertRuleSpecNoDataOk       AlertRuleSpecNoData = "ok"
+	AlertRuleSpecNoDataAlert  AlertRuleSpecNoData = "alert"
+	AlertRuleSpecNoDataIgnore AlertRuleSpecNoData = "ignore"
 )
 
 // Valid indicates whether the value is a known member of the AlertRuleSpecNoData enum.
@@ -1066,10 +1085,6 @@ func (e AlertRuleSpecNoData) Valid() bool {
 	case AlertRuleSpecNoDataAlert:
 		return true
 	case AlertRuleSpecNoDataIgnore:
-		return true
-	case AlertRuleSpecNoDataKeepLast:
-		return true
-	case AlertRuleSpecNoDataOk:
 		return true
 	default:
 		return false
@@ -6355,7 +6370,7 @@ type AlertEvent struct {
 	// End Absent while it runs
 	End *EpochMs `json:"end,omitempty"`
 
-	// EndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
 	EndedBy  *AlertEventEndedBy `json:"endedBy,omitempty"`
 	Instance string             `json:"instance"`
 
@@ -6387,7 +6402,7 @@ type AlertEvent struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// AlertEventEndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+// AlertEventEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
 type AlertEventEndedBy string
 
 // AlertEventState defines model for AlertEvent.State.
@@ -6415,7 +6430,7 @@ type AlertEventDetail struct {
 	// End Absent while it runs
 	End *EpochMs `json:"end,omitempty"`
 
-	// EndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
 	EndedBy     *AlertEventDetailEndedBy `json:"endedBy,omitempty"`
 	For         *string                  `json:"for,omitempty"`
 	HeadVersion *int64                   `json:"headVersion,omitempty"`
@@ -6491,7 +6506,7 @@ type AlertEventDetail struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// AlertEventDetailEndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+// AlertEventDetailEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
 type AlertEventDetailEndedBy string
 
 // AlertEventDetailState defines model for AlertEventDetail.State.
@@ -7061,10 +7076,16 @@ type AlertRule struct {
 	Etag string `json:"etag"`
 
 	// Folder The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release
-	Folder     *string          `json:"folder,omitempty"`
-	Kind       string           `json:"kind"`
-	LinkStatus []RuleLinkStatus `json:"linkStatus"`
-	Links      struct {
+	Folder *string `json:"folder,omitempty"`
+	Kind   string  `json:"kind"`
+
+	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
+	LastEvalAt *EpochMs `json:"lastEvalAt,omitempty"`
+
+	// LastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing
+	LastEvalStatus *AlertRuleLastEvalStatus `json:"lastEvalStatus,omitempty"`
+	LinkStatus     []RuleLinkStatus         `json:"linkStatus"`
+	Links          struct {
 		Count int64 `json:"count"`
 	} `json:"links"`
 
@@ -7084,6 +7105,9 @@ type AlertRule struct {
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
+
+// AlertRuleLastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing
+type AlertRuleLastEvalStatus string
 
 // AlertRuleBatch 1 to 8 rule specs created all or none (#527, ALR-090): each item is an AlertRuleWrite.
 type AlertRuleBatch struct {
@@ -7259,7 +7283,7 @@ type AlertRuleListItem struct {
 	Paused    bool   `json:"paused"`
 	Severity  string `json:"severity"`
 
-	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone
 	State     RuleState `json:"state"`
 	Title     string    `json:"title"`
 	Uid       string    `json:"uid"`
@@ -7309,7 +7333,7 @@ type AlertRuleOverlay struct {
 	Severity  AlertRuleOverlaySeverity `json:"severity"`
 	Spans     []AlertOverlaySpan       `json:"spans"`
 
-	// State Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+	// State Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that
 	State AlertRuleOverlayState `json:"state"`
 	Steps []AlertOverlayStep    `json:"steps"`
 
@@ -7327,7 +7351,7 @@ type AlertRuleOverlayProblem string
 // AlertRuleOverlaySeverity defines model for AlertRuleOverlay.Severity.
 type AlertRuleOverlaySeverity string
 
-// AlertRuleOverlayState Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+// AlertRuleOverlayState Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that
 type AlertRuleOverlayState string
 
 // AlertRulePin A pin (#579): board, and either panel with refs (an existing panel) or newPanel true
@@ -7411,20 +7435,22 @@ type AlertRuleSpec struct {
 		Label string `json:"label"`
 		Value string `json:"value"`
 	} `json:"filters,omitempty"`
-	For           string                `json:"for"`
-	Interval      string                `json:"interval"`
-	KeepFiringFor *string               `json:"keepFiringFor,omitempty"`
-	Kind          AlertRuleSpecKind     `json:"kind"`
-	Labels        *map[string]string    `json:"labels,omitempty"`
-	Links         *[]RuleLink           `json:"links,omitempty"`
-	NoData        *AlertRuleSpecNoData  `json:"noData,omitempty"`
-	Notify        *bool                 `json:"notify,omitempty"`
-	OwnerTeam     string                `json:"ownerTeam"`
-	Queries       []RuleQuery           `json:"queries"`
-	Severity      AlertRuleSpecSeverity `json:"severity"`
-	SloRef        *string               `json:"sloRef,omitempty"`
-	Tenant        *string               `json:"tenant,omitempty"`
-	Title         string                `json:"title"`
+	For           string             `json:"for"`
+	Interval      string             `json:"interval"`
+	KeepFiringFor *string            `json:"keepFiringFor,omitempty"`
+	Kind          AlertRuleSpecKind  `json:"kind"`
+	Labels        *map[string]string `json:"labels,omitempty"`
+	Links         *[]RuleLink        `json:"links,omitempty"`
+
+	// NoData Whether missing data is an alert of its own. ignore, the default: no, nobody is told and nothing is recorded, and lists show the rule as without data. alert: yes, once the data of a series has been gone for the time in for, and for three evaluations in a row at least, until it is back. Not for kind absence
+	NoData    *AlertRuleSpecNoData  `json:"noData,omitempty"`
+	Notify    *bool                 `json:"notify,omitempty"`
+	OwnerTeam string                `json:"ownerTeam"`
+	Queries   []RuleQuery           `json:"queries"`
+	Severity  AlertRuleSpecSeverity `json:"severity"`
+	SloRef    *string               `json:"sloRef,omitempty"`
+	Tenant    *string               `json:"tenant,omitempty"`
+	Title     string                `json:"title"`
 
 	// VarAll The All markers (#570): a name of vars whose board selection was All, and the regex the board sends for it
 	VarAll *map[string]string `json:"varAll,omitempty"`
@@ -7439,7 +7465,7 @@ type AlertRuleSpecError string
 // AlertRuleSpecKind defines model for AlertRuleSpec.Kind.
 type AlertRuleSpecKind string
 
-// AlertRuleSpecNoData defines model for AlertRuleSpec.NoData.
+// AlertRuleSpecNoData Whether missing data is an alert of its own. ignore, the default: no, nobody is told and nothing is recorded, and lists show the rule as without data. alert: yes, once the data of a series has been gone for the time in for, and for three evaluations in a row at least, until it is back. Not for kind absence
 type AlertRuleSpecNoData string
 
 // AlertRuleSpecSeverity defines model for AlertRuleSpec.Severity.
@@ -11530,7 +11556,7 @@ type RuleQueryLang string
 // RuleQueryRef defines model for RuleQuery.Ref.
 type RuleQueryRef string
 
-// RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+// RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone
 type RuleState string
 
 // SavedQuery defines model for SavedQuery.

@@ -5226,8 +5226,11 @@ export interface components {
             keepFiringFor?: string;
             /** @enum {string} */
             severity: "SEV1" | "SEV2" | "SEV3" | "SEV4";
-            /** @enum {string} */
-            noData?: "alert" | "ignore" | "keepLast" | "ok";
+            /**
+             * @description Whether missing data is an alert of its own. ignore, the default: no, nobody is told and nothing is recorded, and lists show the rule as without data. alert: yes, once the data of a series has been gone for the time in for, and for three evaluations in a row at least, until it is back. Not for kind absence
+             * @enum {string}
+             */
+            noData?: "ignore" | "alert";
             /** @enum {string} */
             error?: "alert" | "ignore" | "keepLast" | "ok";
             notify?: boolean;
@@ -5445,6 +5448,12 @@ export interface components {
             linkStatus: components["schemas"]["RuleLinkStatus"][];
             /** @description The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release */
             folder?: string;
+            lastEvalAt?: components["schemas"]["EpochMs"];
+            /**
+             * @description What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing
+             * @enum {string}
+             */
+            lastEvalStatus?: "ok" | "error" | "noData";
             /** @description The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019) */
             managedBy?: string;
         };
@@ -5572,7 +5581,7 @@ export interface components {
             next?: string;
         };
         /**
-         * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+         * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone
          * @enum {string}
          */
         RuleState: "normal" | "pending" | "firing" | "resolved" | "nodata" | "error" | "paused";
@@ -5621,7 +5630,7 @@ export interface components {
             /** @description Absent while it runs */
             end?: components["schemas"]["EpochMs"];
             /**
-             * @description The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
              * @enum {string}
              */
             endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
@@ -5662,7 +5671,7 @@ export interface components {
             /** @description Absent while it runs */
             end?: components["schemas"]["EpochMs"];
             /**
-             * @description The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
              * @enum {string}
              */
             endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
@@ -6127,7 +6136,7 @@ export interface components {
             queryRefs: string[];
             panels: components["schemas"]["AlertOverlayPanel"][];
             /**
-             * @description Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+             * @description Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that
              * @enum {string}
              */
             state: "firing" | "error" | "nodata" | "pending" | "silenced" | "maintenance" | "paused" | "normal";

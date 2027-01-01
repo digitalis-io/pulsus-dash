@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc16 · 2026-12-31 |
+| **Version** | 1.0-rc17 · 2027-01-01 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -138,7 +138,7 @@ colour alone ([08](08-visual-language.md)).
 | Firing·Acked | ● ✓ | A user acknowledges a Firing alert | Resolved, or ack is withdrawn |
 | Firing·Silenced | ● 🔇 | A silence that matches has a window now | The window or the silence ends; Resolved |
 | Resolved | ✓ | Firing ends after `keep-firing-for` | 15 min elapse → Normal; condition true again → Pending |
-| NoData | ⊘ | The query returns no series and the rule's NoData policy is *alert* | Data returns |
+| NoData | ⊘ | The rule tells of missing data, and a series has had none for `for` and for 3 evaluations at least | Data returns |
 | Error | ✖ | The query fails on 2 consecutive evaluations and the rule's Error policy is *alert* | A query succeeds |
 | Paused | ⏸ | The rule is disabled | The rule is enabled |
 
@@ -173,15 +173,20 @@ timestamps.
 #### ALR-007 — NoData and Error are first-class
 **MUST** · M-UI4 · SRE, Platform, NOC
 
-NoData and Error MUST be states with their own per-rule policy: *alert* (enter the state and notify
-as its own kind), *ignore*, *keep last state*, or *OK*. Neither MUST ever be shown as Normal or
-healthy unless the rule's policy is explicitly *OK*; in all spatial views they MUST render as
+NoData and Error MUST be states of their own. Whether a rule tells of **missing data** is its author's choice and MUST be off unless
+chosen (owner, 2027-01-01). Off, missing data MUST NOT make an alert, a notification, an incident or a line of history. On, NoData is entered and
+notified as its own kind once the data has been gone for the rule's `for`, and for 3 evaluations in a row at least: one missed evaluation MUST
+never alert. A firing alert whose data stops MUST NOT be told as resolved for that, nor fire for ever. **Errors** have a per-rule policy: *alert* (enter the state and notify
+as its own kind), *ignore*, *keep last state*, or *OK*. Neither missing data nor an error MUST ever be shown as Normal or
+healthy, whatever is told of it, unless the error policy is explicitly *OK*; in all spatial views they MUST render as
 Unknown (hatched), consistent with "missing data is never shown as healthy"
 ([01a](01a-audiences-and-perspectives.md)).
 
-*Acceptance:* Given a rule with NoData policy *alert*, when its source stops reporting, then the
+*Acceptance:* Given a new rule, when its source stops reporting, then nobody is told, nothing is added to its history, and the list of rules and the
+boards say ⊘ No data; an alert of it that was firing goes on for an hour and then ends as "Data stopped", without a notification.
+Given a rule that tells of missing data with `for` 10 min, when its source stops reporting for 5 min, then nothing is told; when for longer than 10 min, then the
 alert enters ⊘ NoData, a notification of kind NoData is sent, and the entity renders hatched Unknown
-in Map, Segments and Infra views. Given policy *keep last*, the last state is kept and marked
+in Map, Segments and Infra views. Given the error policy *keep last*, the last state is kept and marked
 "(stale)". Given a query that fails twice in a row with Error policy *alert*, the alert enters ✖ Error.
 
 #### ALR-008 — Flapping detection
@@ -549,7 +554,7 @@ refuses to save with the message above.
 │ B  PromQL ▾  sum by (service) (rate(http_requests_total[5m]))                                  │
 │ C  Expr      A / B                                                          [+ Query] [+ Expr] │
 │ Condition [Threshold|Range|Change|No data|Anomaly|SLO burn]  When [C ▾] [is above ▾] [2 %]    │
-│ for [5m]  keep firing [2m]  every [1m]  no data [Alert ▾]  error [Alert ▾]                     │
+│ for [5m]  keep firing [2m]  every [1m]  [ ] also tell me when the data stops                   │
 │ ┌ Backtest 7 d ━━━ alert line ━━ ▲ would have fired 3× · 2/2 incidents · 2.1 pages/month ──────┐│
 │ └───────────────────────────────────────────────────────────────────────────────────────────────┘│
 │ Title · Folder · Owner team · Severity · Labels · Summary · Runbook · Route preview · YAML ⇄   │
@@ -1725,7 +1730,7 @@ that is being read. Each event MUST lead to what else is known of it, be linked 
 that show it and back, and have a link to share that holds no title, label or value.
 
 The history MUST NOT say what the stored data does not prove: an alert is **Resolved** only when it
-ended by itself, any other end names its cause; "No alerts" is said only when nothing is unknown
+ended by itself, any other end names its cause ("Data stopped" when its data was gone); "No alerts" is said only when nothing is unknown
 (hours without alerting, history past retention, alerting that has stopped); and a failed read is
 never shown as an empty list.
 
@@ -1901,6 +1906,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc14 | 2026-12-29 | #888 part D5: ALR-098, a text variable is bound to its text of that moment, and the editors show it |
 | 1.0-rc15 | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md), owner decisions: ALR-078 planned work is a silence, without an object, state or calendar of its own; ALR-076 quiet hours on the route; ALR-077 who may, the notice in the app, no lost alert; Table 3.2 without In maintenance |
 | 1.0-rc16 | 2026-12-31 | The screens of silences (owner, mockup of 30 December): ALR-077 the mark on every page, the notice before the end for everybody who may extend it, Save without a reason, what isn't known, and the server's clock; ALR-078 the week in the form |
+| 1.0-rc17 | 2027-01-01 | Owner decision: ALR-007, a rule tells of missing data only if asked to, and then after its `for` and 3 evaluations; what a firing alert does without data; ALR-105 "Data stopped" |
 | 1.0-rc12 | 2026-12-26 | #879: ALR-101 a personal board is a missing board; rules lie in shared folders only |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 

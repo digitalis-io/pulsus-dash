@@ -46,7 +46,8 @@ type Event struct {
 	Labels  map[string]string
 	Visible time.Time
 	Hold    bool // a move to paused (#616): the episodes are held, neither ended nor opened
-	Quiet   []string
+	// Quiet are the states whose open episode this event ends without a message (T16-003).
+	Quiet []string
 }
 
 // eventBody is the evaluator's outbox body v1, the fields the dispatcher reads. Actor is set only
@@ -56,6 +57,7 @@ type eventBody struct {
 	To     string            `json:"to"`
 	T      string            `json:"t"`
 	Actor  json.RawMessage   `json:"actor"`
+	Quiet  []string          `json:"quietEnd"`
 }
 
 // parseEvent reads a transition or flag event of a fingerprint; ok is false for the others
@@ -78,7 +80,7 @@ func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	if err != nil {
 		return Event{}, false, fmt.Errorf("dispatch: event %d time: %w", e.ID, err)
 	}
-	ev := Event{ID: e.ID, At: at.UTC(), Labels: b.Labels, Visible: e.Visible}
+	ev := Event{ID: e.ID, At: at.UTC(), Labels: b.Labels, Visible: e.Visible, Quiet: b.Quiet}
 	copy(ev.Key[:16], e.Rule[:])
 	copy(ev.Key[16:], e.LabelsHash[:])
 	if ev.Labels == nil {
@@ -111,7 +113,9 @@ func clone(eps []Episode) []Episode {
 // replay). With an open latest episode: active in its state updates the labels; active in
 // another state ends it at the event's time and opens the new state's; inactive ends it. With
 // none, or an ended one: active opens an episode (older ones are untouched); inactive changes
-// nothing. A hold (a move to paused) changes nothing but the open episode's event id.
+// nothing. A hold (a move to paused) changes nothing but the open episode's event id. An open episode that
+// the event ends quietly (Event.Quiet) is taken out instead of ended: its group then has nothing to say of it, and a group
+// that is left empty closes its lineage (cleanup).
 func Fold(eps []Episode, ev Event) []Episode {
 	if n := len(eps); n > 0 && ev.ID <= eps[n-1].EventID {
 		return eps
@@ -126,6 +130,9 @@ func Fold(eps []Episode, ev Event) []Episode {
 		out := clone(eps)
 		out[n-1].EventID = ev.ID
 		return out
+	}
+	if n := len(eps); n > 0 && eps[n-1].End == nil && ev.State != eps[n-1].State && slices.Contains(ev.Quiet, eps[n-1].State) {
+		eps = eps[:n-1]
 	}
 	out := clone(eps)
 	n := len(out)
@@ -151,7 +158,7 @@ func Fold(eps []Episode, ev Event) []Episode {
 		end := at
 		last.End, last.EventID = &end, ev.ID
 	case ev.State == "":
-		return eps
+		return eps // without a quietly ended one
 	case last != nil && !at.After(last.Start):
 		// A zero-length ended episode at this tick is replaced by the new one (one row per start).
 		*last = Episode{Member: Member{Key: ev.Key, State: ev.State, Start: last.Start}, Labels: maps.Clone(ev.Labels), EventID: ev.ID,

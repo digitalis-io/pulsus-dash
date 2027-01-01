@@ -199,6 +199,9 @@ type (
 		// Folder is the rule's folder uid and ManagedBy its managing source, "" none (#672).
 		Folder    string `json:"folder,omitempty"`
 		ManagedBy string `json:"managedBy,omitempty"`
+
+		LastEvalAt     *int64  `json:"lastEvalAt,omitempty"`
+		LastEvalStatus *string `json:"lastEvalStatus,omitempty"`
 	}
 	ruleFacetsJSON struct {
 		Linked     int64 `json:"linked"`
@@ -334,7 +337,8 @@ func toRuleJSON(r core.AlertRule) ruleJSON {
 		links = append(links, toLinkStatusJSON(l))
 	}
 	return ruleJSON{ruleSummaryJSON: toRuleSummaryJSON(r.RuleSummary), ETag: strconv.FormatInt(r.ETag, 10),
-		SchemaVersion: r.SchemaVersion, Spec: json.RawMessage(r.Spec), LinkStatus: links, Folder: r.Folder, ManagedBy: r.ManagedBy}
+		SchemaVersion: r.SchemaVersion, Spec: json.RawMessage(r.Spec), LinkStatus: links, Folder: r.Folder, ManagedBy: r.ManagedBy,
+		LastEvalAt: msPtr(r.LastEvalAt), LastEvalStatus: strPtr(r.LastEvalStatus)}
 }
 
 func toVersionInfoJSON(v core.RuleVersionInfo) ruleVersionInfoJSON {

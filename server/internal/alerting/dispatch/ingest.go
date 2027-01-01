@@ -180,12 +180,12 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 	for _, ev := range evs {
 		before := eps[ev.Key]
 		after := Fold(before, ev)
-		if len(after) > len(before) {
+		if opened(before, after) {
 			rule := rules[ev.Key]
 			if _, seen := first[rule]; !seen {
 				first[rule] = maxTime(ev.Visible.Add(d.o.Timing.GroupWait), enabled)
 			}
-			if n := len(before); n > 0 && before[n-1].MutedBy != "" && after[n-1].End.Equal(after[n].Start) {
+			if n := len(before); n > 0 && len(after) > n && before[n-1].MutedBy != "" && after[n-1].End.Equal(after[n].Start) {
 				after[n].MutedBy = before[n-1].MutedBy // stored with it, as heldCopies does
 				looks = append(looks, groupHash(rule))
 			}
@@ -204,6 +204,9 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 			out = append(out, r)
 		}
 	}
+	if err := tx.DeleteCopies(ctx, takenOut(rows, func(k [24]byte) []Episode { return eps[k] })); err != nil {
+		return err
+	}
 	if err := tx.UpsertEpisodes(ctx, out); err != nil {
 		return err
 	}
@@ -215,6 +218,24 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 		}
 	}
 	return tx.LookSoon(ctx, looks, d.testNow())
+}
+
+// opened reports whether a fold that made after of before opened an episode.
+func opened(before, after []Episode) bool {
+	n, m := len(before), len(after)
+	return m > 0 && (n == 0 || !after[m-1].Start.Equal(before[n-1].Start)) && after[m-1].End == nil
+}
+
+// takenOut are the stored copies whose episode a fold took out, since it ended without a message (Fold). eps are the
+// alert's episodes now.
+func takenOut(rows []store.EpisodeRow, eps func([24]byte) []Episode) []store.EpisodeRow {
+	var out []store.EpisodeRow
+	for _, r := range rows {
+		if r.End == nil && !slices.ContainsFunc(eps(r.Key), func(e Episode) bool { return e.Start.Equal(r.Start) }) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // foldRouted folds the events into the fingerprints' placed episodes (§4.2): every copy of an
@@ -324,6 +345,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 				out = append(out, r)
 			}
 		}
+	}
+	if err := tx.DeleteCopies(ctx, takenOut(rows, func(k [24]byte) []Episode { return plainOf(placed[k]) })); err != nil {
+		return err
 	}
 	if err := tx.UpsertEpisodes(ctx, out); err != nil {
 		return err

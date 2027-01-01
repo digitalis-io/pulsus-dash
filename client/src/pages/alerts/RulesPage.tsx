@@ -193,10 +193,17 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
   const e = StateEncoding[RULE_STATE_HEALTH[state]];
   const name = ta(`alerts.state.${state}`);
   const n = state === 'normal' ? 0 : (rule.counts?.[state] ?? 0);
+  // Its alerts are as they were when the data stopped.
+  const blind =
+    rule.lastEvalStatus === 'noData' &&
+    rule.kind !== 'absence' &&
+    state !== 'nodata' &&
+    state !== 'paused';
   return (
     <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
       <span aria-hidden="true">{e.glyph}</span>
       {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
+      {blind && <span className={cx(styles['meta'])}>{ta('alerts.rules.noDataNow')}</span>}
     </span>
   );
 }

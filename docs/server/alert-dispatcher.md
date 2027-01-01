@@ -89,7 +89,14 @@ episodes in id order (`Fold`):
 | open | inactive | the episode ends at t |
 | open | a move to `paused` | held: the episode stays open (#616); only its event id moves |
 | none, or ended | a move to `paused` | unchanged |
+| open in s | any move out of s with s in its `quietEnd` | the episode is taken out, in every group; then as with no open episode |
 | any | its id is not newer than the latest episode's event | ignored (a replay) |
+
+**An end without a message (T16-003).** An alert whose data is gone, or a NoData one whose rule no longer tells of missing data, isn't told as resolved. Its copies are
+deleted instead of ended, in the ingest's transaction, and its inhibition source closes. A latest member without a copy is withdrawn: in no set of the
+window, so the group goes on with its other alerts, and one that is left empty closes its lineage with a `reset` row (reason
+`emptied`), which closes a PagerDuty or incident.io incident and a Jira ticket; every other kind gets nothing. An alert that ends so before its first message went out is never
+told.
 
 **Human events (#640).** An ack or unack writes a `flag` event from the API replica that took it
 (fencing NULL, visible at once; [Acknowledging](alert-history-api.md#acknowledging)), its body the

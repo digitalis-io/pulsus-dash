@@ -49,10 +49,14 @@ func AddCounts(c *Counts, r CountRow) {
 }
 
 // RuleState is a rule's state (§4.2 Rule state): paused when paused, else the first of firing,
-// error, nodata, pending, silenced and maintenance with a live count, else normal.
-func RuleState(paused, _ bool, c Counts) string {
+// error, nodata, pending, silenced and maintenance with a live count, else normal. missing says that the
+// last evaluation found no data: pending and normal are then nodata, since nobody knows (T16-003).
+func RuleState(paused, missing bool, c Counts) string {
 	if paused {
 		return StatePaused
+	}
+	if missing && c.Firing+c.Error+c.Silenced+c.Maintenance == 0 {
+		return StateNoData
 	}
 	for _, x := range []struct {
 		n     int64

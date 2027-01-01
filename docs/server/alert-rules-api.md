@@ -81,7 +81,7 @@ A linked rule adds `links` (here made on panel `p-1` of board `checkout` at its 
 | `queries` | 1 to 4 refs `A`–`D`, each `promql`, `logql` or `expression`, one data language per rule; a text of at most 16 384 bytes, not blank; an expression names at least one data ref of the rule and no expression (T07 §4.14 v1); `rate` at most 64 bytes; `planStepMs` an integer from 1 000 to 2^53 − 1; `scrapeMs` (#888), how often the query's data arrives, an integer from 15 000 to 86 400 000 (`rule.queries.scrapeMs.notInteger`, `.outOfRange`), on an expression too ([what a tick sends](alert-query-source.md#what-a-tick-sends)) |
 | `condition` | `threshold` (`op` `above`/`below`, `value`), `range` (`inside`/`outside`, `low` < `high`), `change` (`increase`/`decrease`, `by` > 0, `byMode` `absolute`/`percent`, `over`), `noData` (no `op`, `over`) or `sloBurn` (no `op`, `objective`, `windows`; [below](#slo-burn-conditions)); `ref` names a query, for every type; a `threshold` rule takes the first three, an `absence` rule `noData`, an `sloBurn` rule `sloBurn`; `anomaly` is refused as unsupported |
 | `interval`, `for`, `keepFiringFor` | `^[1-9][0-9]{0,4}[smh]$` with `interval` at least 30 s; `for` and `keepFiringFor` may be `0` |
-| `severity` | `SEV1`–`SEV4`; `noData` and `error` are `alert`, `ignore`, `keepLast` or `ok` (absent: `alert`); absent `keepFiringFor` is 0 |
+| `severity` | `SEV1`–`SEV4`; `noData` is `ignore` or `alert` (absent: `ignore`): whether [missing data](../user/alerting.md#missing-data) is an alert of its own; a stored rule with `keepLast` or `ok`, which it once could have, reads as one without it; `error` is `alert`, `ignore`, `keepLast` or `ok` (absent: `alert`); absent `keepFiringFor` is 0 |
 | `notify`, `damping` | optional booleans, checked by the shape pass only. `notify` (absent: true) is carried on every outbox event; a rule with `false` is evaluated but must not notify (T16-029, honoured by the dispatcher, #601). `damping` (absent: false) holds a flapping instance's notifications until two consecutive evaluations agree ([records, flapping and damping](alert-core.md#records-flapping-and-damping)) |
 | `labels`, `annotations` | at most 32 / 16 keys `^[A-Za-z_][A-Za-z0-9_]*$`, values at most 1 024 / 16 384 bytes |
 | `vars`, `varAll`, `filters`, `fanOut` | the bound variables (at most 32 names, 200 values of 200 characters, counted as code points like a board's, and at most 65 536 bytes per name as a JSON array: `rule.vars.value.tooLong`, `rule.vars.values.tooLong`), every value a literal (`$__all` included); `varAll` marks a variable whose board selection was All: a name of `vars` whose list is `[]`, with the regex the board sends (1 to 4 096 bytes); the board filters in effect (at most 20); one fan-out variable of `vars` with 1 to 200 literal values, or `[]` with `allValue` (the All regex, 1 to 4 096 bytes). The fan-out variable must be the whole value of a positive selector matcher (`l="$v"` or `l=~"$v"`) in every data query: `rule.fanout.partialUse` at `/queries/<i>/text` (T16-034; [what a tick sends](alert-query-source.md#variables-fan-out-and-all)) |
@@ -266,10 +266,11 @@ the caller can read are listed, counted and paged: the predicate is in the SQL (
 **State (#576 part A).** Each list item is an `AlertRuleListItem`: the summary plus `state`,
 `counts`, `lastEvalAt` and `lastEvalStatus`. `state` is `paused` when the rule is paused, else the
 worst state of its instances in the order `firing`, `error`, `nodata`, `pending`, `resolved`, else
-`normal`; `counts` holds the number of its instances in each non-normal state (`pending`,
+`normal`. It is `nodata` instead of `pending`, `resolved` or `normal` when `lastEvalStatus` is `noData` and the kind isn't `absence`, whether the
+rule tells of missing data or not. `counts` holds the number of its instances in each non-normal state (`pending`,
 `firing`, `resolved`, `nodata`, `error`, `paused`); `lastEvalAt` (ms since the epoch) and
 `lastEvalStatus` (`ok`, `error`, `noData`) are the rule's last evaluation, absent when it was never
-evaluated. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
+evaluated; the rule's own read has the two as well. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
 otherwise); the facets ignore it. Because the items carry instance counts, the list needs a
 full-tenant data scope (`403 scope_denied`, `hint.reason` `scope.restricted` otherwise). The
 page, its facets and the redaction policy are read in one `READ ONLY` snapshot with a 5 s

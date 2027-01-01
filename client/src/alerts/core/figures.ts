@@ -20,7 +20,7 @@
  * The window is the data's ticks: [startMs, startMs + n × stepMs).
  */
 import type { BacktestData, Simulation } from './simulate';
-import type { State } from './types';
+import type { State, Transition } from './types';
 
 /** A past incident; `endMs` null while open. */
 export interface BacktestIncident {
@@ -190,7 +190,7 @@ function median(xs: readonly number[]): number | null {
 
 /**
  * Every outbox record in tick order, each tick's in run order: its time, its member (any id
- * unique to the instance) and whether the member is active after it (firing, nodata or error).
+ * unique to the instance) and whether the member is active after it (`activity`).
  */
 export interface OutboxEvents {
   readonly t: Float64Array;
@@ -228,7 +228,7 @@ function pages(s: Simulation, d: BacktestData, routing: Routing, windowEnd: numb
       starts[k] = at + 1;
       member[at] = m;
       t[at] = r.t;
-      active[at] = ACTIVE.has(r.to) ? 1 : 0;
+      active[at] = activity(r);
     }
   });
   const groupsOf = s.runs.map(
@@ -236,6 +236,13 @@ function pages(s: Simulation, d: BacktestData, routing: Routing, windowEnd: numb
   );
   return pagesOf({ t, member, active }, (m) => groupsOf[m] ?? [], routing, windowEnd);
 }
+
+/** An outbox record's `active` when its alert is gone: it ends and nobody is told. */
+const GONE = 2;
+
+/** 1: active after the record (firing, nodata or error); 0: ended; GONE. */
+export const activity = (r: Transition): number =>
+  r.gone === true ? GONE : ACTIVE.has(r.to) ? 1 : 0;
 
 /** The pages of the outbox events `ev`, each member's groups `groupsOf(member)`. */
 export function pagesOf(
@@ -264,13 +271,14 @@ interface GroupState {
 }
 
 /** A member's outbox record: the active set, opening the group or marking it dirty (§4.4). */
-function applyRecord(st: GroupState, g: Group, m: number, t: number, now: boolean): void {
+function applyRecord(st: GroupState, g: Group, m: number, t: number, act: number): void {
+  const now = act === 1;
   const was = st.active.size;
   if (st.active.has(m) === now) return;
   if (now) st.active.add(m);
   else st.active.delete(m);
   if (st.open) {
-    st.dirty = true;
+    st.dirty ||= act !== GONE;
   } else if (was === 0) {
     st.open = true;
     st.flushAt = t + g.waitMs;
@@ -296,7 +304,7 @@ function groupPages(
   const apply = (k: number): void => {
     const x = events[k];
     if (x !== undefined) {
-      applyRecord(st, g, ev.member[x] ?? 0, ev.t[x] ?? 0, ev.active[x] === 1);
+      applyRecord(st, g, ev.member[x] ?? 0, ev.t[x] ?? 0, ev.active[x] ?? 0);
     }
   };
   for (;;) {

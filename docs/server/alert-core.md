@@ -51,7 +51,7 @@ The caller owns:
 | `NewInstance() InstanceState` | State Normal, data ok, nothing notified |
 | `Step(prev, TickInput, CoreRule) (InstanceState, []Transition)` | One tick (below) |
 | `HealthOf(Severity) Health` | SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch, anything else unknown (T16-005) |
-| `InstanceHealth(InstanceState, CoreRule) Health` | First match: data noData under a NoData policy other than ok, or data error under an Error policy other than ok, is unknown, whatever the state (Firing included); state nodata or error is unknown; firing is its severity's health; any other state is ok (T16-003) |
+| `InstanceHealth(InstanceState, CoreRule) Health` | First match: data noData, whatever the rule tells of it, or data error under an Error policy other than ok, is unknown, whatever the state (Firing included); state nodata or error is unknown; firing is its severity's health; any other state is ok (T16-003) |
 
 `FromSpec` defaults and errors:
 
@@ -62,7 +62,8 @@ The caller owns:
 | `objective`, `windows` (sloBurn) | `Cond.BudgetQ` = 100 000 000 − round(objective × 10⁶), the budget in 10⁻⁸ units; `Cond.Windows` each `{LongTicks, ShortTicks, FactorQ}`: the windows in ticks of the interval, the factor × 1000. A window off the interval grid or over 10 000 ticks, a short window not shorter than its long one, a factor outside 0.001–1000 or with `FactorQ × BudgetQ ≥ 10¹¹` is `ErrInvalidRule` |
 | `byMode: "percent"` | `Cond.Percent` |
 | `over`, `interval`, `for`, `keepFiringFor` | ms (by `rulespec.DurationSeconds`); `keepFiringFor` absent is 0 |
-| `noData`, `error` absent | `alert` |
+| `noData` absent or `ignore`; `alert` | `NoDataAlert` false; true |
+| `error` absent | `alert` |
 | `damping` absent | false |
 
 ### Burn windows (T16-041)
@@ -99,23 +100,24 @@ equal to its factor to no hold and one unit more to a hold, after 0, 997 and 9 9
 |---|---|
 | `State` | `normal`, `pending`, `firing`, `resolved`, `nodata`, `error`, `paused` (07 Table 3.2 API names) |
 | `Flags` | `flapping`, `maintenance`, `silenced`, `stale`. JSON is an array of names in that fixed order, `[]` when none; reading rejects an unknown or repeated name |
-| `DataStatus` | `ok`, `noData`, `error`: the last tick's data, set from every result whatever the policy. `""` reads as ok |
+| `DataStatus` | `ok`, `noData`, `error`: the last tick's data, set from every result whatever the rule says. `""` reads as ok. `InstanceState.ToldData` is what the records and `NotifiedData` say of it: noData only in state NoData |
 | `Result.Kind` | `value` (with `Value`, and `Past`, the value at t − over, for a change condition), `noSeries`, `error`, `paused`. Any other kind is read as an error |
-| `Transition` | `T`, `From`, `To` (equal for a flag-only or data-only record), `Flags` and `Data` after the tick, `History` (write an `alert_transitions` row) and `Outbox` (write an `alert_events` row) |
+| `Transition` | `T`, `From`, `To` (equal for a flag-only or data-only record), `Flags` and `Data` after the tick, `History` (write an `alert_transitions` row), `Outbox` (write an `alert_events` row) and `Gone` (a firing alert ended since its data was missing too long) |
 
 ## One tick
 
 1. A tick at or before `prev.LastEval` is a re-run of a done tick (T16-007 retry): `Step` returns
    `prev` and no record.
-2. The result is classified (below). It updates the consecutive error count and, for the absence
-   kind, the start of the current no-series run.
+2. The result is classified (below). It updates the consecutive error count and the start of the current run
+   without data: `AbsentSince` for the absence kind, else `NoDataSince` with its ticks in `Missed` (up to 3). Any other
+   result, an error too, ends the run.
 3. The data status of the result: value and paused are ok; noSeries is noData (ok for the absence
    kind, where absence is the condition); error is error.
 4. If the outcome is *skip*, the lifecycle is not evaluated: the state stays, and the `for`,
    keep-firing and Resolved-hold clocks freeze (each set timer moves forward by the time since the
    last evaluation). A Paused instance is the exception: a skipped first result after
-   a resume (no series under *ignore*, a first error under *alert*) still moves it to Normal, with
-   a record, so a resumed instance never stays Paused (#616). Otherwise the next state comes from the base state and the outcome.
+   a resume (an error under *ignore*, a first error under *alert*) still moves it to Normal, with
+   a record, so a resumed instance never stays Paused (#616); so does a NoData one whose rule no longer tells of missing data. Otherwise the next state comes from the base state and the outcome.
 5. A state change sets `Since` and adds the time to `Flaps` (the newest 16). Every state change
    counts, Paused included.
 6. The flags are recomputed on every tick, skipped ones included: `silenced` and `maintenance` from
@@ -131,7 +133,7 @@ equal to its factor to no hold and one unit more to a hold, after 0, 997 and 9 9
 | `value` | kind threshold | true or false by the condition |
 | `value` | kind absence | false (the absence run resets) |
 | `noSeries` | kind absence | true once t − (start of the run) ≥ `over`, else false |
-| `noSeries` | kind threshold, NoData `alert` / `ignore` / `keepLast` / `ok` | nodata / skip / keepLast / false |
+| `noSeries` | any other kind | missing (below) |
 | `error` | Error `alert` | error from the second consecutive failure, skip on the first |
 | `error` | Error `ignore` / `keepLast` / `ok` | skip / keepLast / false, from the first failure |
 
@@ -145,6 +147,7 @@ in percent mode, is false.
 
 | Outcome | Meaning |
 |---|---|
+| missing | No data. What it does depends on the state and on how long the run is ([below](#missing-data)) |
 | skip (*ignore*, and the first error under *alert*) | Not evaluated: no state change, and the lifecycle clocks freeze. Flags and the data status still update and are recorded |
 | keepLast | Evaluated, but the state is kept as it is (no `for`, keep-firing or hold progress) and `stale` is set. Resolved stays Resolved until a real evaluation |
 | false (also *ok*) | The condition is false: normal progression, including keep-firing and the Resolved hold |
@@ -152,8 +155,7 @@ in percent mode, is false.
 ### Base state and next state
 
 The base state is Normal when a Paused instance gets any other result, when an Error instance gets
-a value or noSeries, and when a NoData instance gets a value or a noSeries under a NoData policy
-other than alert. Otherwise it is the current state.
+a value or noSeries, and when a NoData instance gets a value or its rule no longer tells of missing data. Otherwise it is the current state.
 
 | Base \ outcome | true | false | keepLast | nodata / error / pause |
 |---|---|---|---|---|
@@ -167,6 +169,22 @@ other than alert. Otherwise it is the current state.
 `for` and `keep_firing_for` follow the reference rule semantics (T16-002): a `for` of 0 gives one
 Normal → Firing record; keep-firing counts from the first false tick and restarts on a true one.
 Entering Resolved, NoData, Error or Paused clears the activation timers.
+
+### Missing data
+
+`applyMissing` decides a tick without data (T16-003). The data is **gone for x** when this is the third such tick in a row at least and x has
+passed since the first. So a missed tick or two change nothing, and ticks that never ran don't count as missing data.
+
+| Base | `noData: alert` | otherwise |
+|---|---|---|
+| any | nodata once gone for `for` (at once if it is nodata already) | – |
+| normal, and until then | normal | normal |
+| resolved | resolved, normal after the 15 min | the same |
+| pending | pending; `activeAt` stays, so the time of a gap counts | the same, and normal once gone for `for` |
+| firing | firing | firing, and normal with `Gone` once gone for the larger of 60 min (`GoneHoldMs`) and `for` |
+
+A move from Firing to Normal happens in no other way, which is how the history knows it. Its records pass damping by: there is nothing left to agree.
+Until NoData is entered the records don't speak of the missing data, as if the tick had been like the one before; `InstanceState.Data` does.
 
 ### Records, flapping and damping
 
@@ -202,7 +220,7 @@ The fired count of rule history (T16 §4.16) counts entries into Firing (`to = f
 | `rule` | the evaluation keys of AlertRuleSpec only: `kind`, `condition` (without `ref`), `interval`, `for`, `keepFiringFor`, `severity`, `noData`, `error`, `damping` |
 | `initial` | `null` (a new instance) or every `InstanceState` key, times in unix ms |
 | `ticks[]` | `t` (RFC 3339 UTC with `Z`, whole seconds, non-decreasing; an equal time is a re-run, used only by `rerun-same-tick`), `result` (`kind`; `value` required for kind value, a number or `"NaN"`, `"+Inf"`, `"-Inf"`; optional `past` in the same form), optional `silenced`, `maintenance` and `health` (asserted as `InstanceHealth` after the tick) |
-| `expect[]` | every record over all ticks, in emission order: `t`, `from`, `to`, `flags` (in the fixed order), `data`, `history`, `outbox` |
+| `expect[]` | every record over all ticks, in emission order: `t`, `from`, `to`, `flags` (in the fixed order), `data`, `history`, `outbox`, and `gone: true` for an alert that is gone |
 
 `TestCorpus` runs every case; `TestCorpusStrict` decodes every file strictly (the schema's rules,
 in Go) and requires each case of the plan; the TS twin runs them too. To add a case, write the file by hand from the rules

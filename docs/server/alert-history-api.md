@@ -90,7 +90,7 @@ events. Deleted rules are listed too.
 | Query | |
 |---|---|
 | `from` (required), `to` | ms, at most 400 days. Without `to` the range ends now and stays open |
-| `state` | Comma list: `firing` (still firing), `resolved` (fired and ended by itself: `endedBy` `resolved` or `normal`), `interrupted` (fired, ended by anything else), `nodata`, `error` (running or over). All five together are every event, each once |
+| `state` | Comma list: `firing` (still firing), `resolved` (fired and ended by itself: `endedBy` `resolved`), `interrupted` (fired, ended by anything else), `nodata`, `error` (running or over). All five together are every event, each once |
 | `severity` | Comma list of `SEV1` to `SEV4`: the severity at the start |
 | `rule` (≤ 50), `labels` (≤ 20) | as the instance list; `labels` also finds the rule's own labels, which the events don't repeat |
 | `q` | ≤ 100 characters, in the redacted title or a redacted label value, without case |
@@ -246,7 +246,7 @@ come in `(rule id, labels hash)` order.
 | `acked`, `ackedBy`, `ackedAt` | The episode's newest ack evidence at or before `t`: an ack or unack row, or a carry's copy of the instance's effective ack. Shown only while the state is `firing`, `nodata` or `error`. |
 | `value`, `lastEvalAt` | Absent: they are not stored per tick. |
 
-A timer that the evaluator shifts on a skipped tick (a first error under `alert`, no data under
+A timer that the evaluator shifts on a skipped tick (a first error under `alert`, any under
 `ignore`) writes no row, so its value at `t` is the opening row's.
 
 The answer is streamed: `200 {"t":…,"rows":[…]}` with `Cache-Control: no-store`. The rows are

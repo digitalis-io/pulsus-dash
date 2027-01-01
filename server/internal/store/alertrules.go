@@ -33,6 +33,9 @@ type RuleHead struct {
 	// ManagedBy is the rule's managing source ("" when none, T11-019) and Folder its folder's uid
 	// (#672).
 	ManagedBy, Folder string
+	// LastEvalAt is the rule's last evaluation (nil before the first) and LastEvalStatus what it found.
+	LastEvalAt     *time.Time
+	LastEvalStatus string
 }
 
 // NewRuleVersion is one immutable rule version, written with Source ("" is 'ui'; an import
@@ -147,7 +150,7 @@ func (t *OrgTx) RuleHead(ctx context.Context, uid string) (RuleHead, error) {
 	return RuleHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Kind: r.Kind, Version: r.HeadVersion, ETag: r.Etag,
 		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash, UpdatedAt: r.CreatedAt.Time,
 		Author: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused, ManagedBy: r.ManagedBy,
-		Folder: r.FolderUid}, nil
+		Folder: r.FolderUid, LastEvalAt: stampPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus}, nil
 }
 
 // namedActor is a version's author with its stored name (#530 §3.7; NULL is "").

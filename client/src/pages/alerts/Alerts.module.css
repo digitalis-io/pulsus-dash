@@ -540,6 +540,22 @@
 
 /* Queries */
 
+.shortWindow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  font-size: var(--font-size-sm);
+}
+
+.shortWindow > p {
+  margin: 0;
+}
+
 .queriesCard {
   background:
     linear-gradient(180deg, var(--accent-wash), transparent var(--space-16)), var(--material-card),
@@ -655,6 +671,17 @@
 }
 
 .opField,
+.failing > summary {
+  width: fit-content;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+}
+
+.failing > .policyField {
+  margin-top: var(--space-1);
+}
+
 .policyField {
   min-width: calc(var(--size-control) * 4.5);
 }

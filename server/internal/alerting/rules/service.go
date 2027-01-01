@@ -143,7 +143,7 @@ func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, erro
 		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
 			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links, Paused: h.Paused},
 		ID: h.ID, OwnerTeam: r.OwnerTeam, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersionOf(r), Spec: canon, LinkStatus: links,
-		Folder: h.Folder, ManagedBy: h.ManagedBy,
+		Folder: h.Folder, ManagedBy: h.ManagedBy, LastEvalAt: h.LastEvalAt, LastEvalStatus: h.LastEvalStatus,
 	}, nil
 }
 

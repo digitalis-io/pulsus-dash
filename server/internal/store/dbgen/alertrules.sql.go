@@ -255,7 +255,8 @@ SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v
        v.author_kind, v.author_id, v.author_name,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        coalesce(r.managed_by, '')::text AS managed_by,
-       coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root')::text AS folder_uid
+       coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root')::text AS folder_uid,
+       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL
 `
@@ -266,23 +267,25 @@ type GetRuleHeadParams struct {
 }
 
 type GetRuleHeadRow struct {
-	ID            pgtype.UUID
-	Uid           string
-	Title         string
-	Kind          string
-	HeadVersion   int64
-	Etag          int64
-	Paused        bool
-	Spec          []byte
-	SchemaVersion int64
-	ContentHash   []byte
-	CreatedAt     pgtype.Timestamptz
-	AuthorKind    string
-	AuthorID      pgtype.UUID
-	AuthorName    pgtype.Text
-	Links         int64
-	ManagedBy     string
-	FolderUid     string
+	ID             pgtype.UUID
+	Uid            string
+	Title          string
+	Kind           string
+	HeadVersion    int64
+	Etag           int64
+	Paused         bool
+	Spec           []byte
+	SchemaVersion  int64
+	ContentHash    []byte
+	CreatedAt      pgtype.Timestamptz
+	AuthorKind     string
+	AuthorID       pgtype.UUID
+	AuthorName     pgtype.Text
+	Links          int64
+	ManagedBy      string
+	FolderUid      string
+	LastEvalAt     pgtype.Timestamptz
+	LastEvalStatus string
 }
 
 // audience: shared
@@ -309,6 +312,8 @@ func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRu
 		&i.Links,
 		&i.ManagedBy,
 		&i.FolderUid,
+		&i.LastEvalAt,
+		&i.LastEvalStatus,
 	)
 	return i, err
 }
@@ -699,7 +704,8 @@ CROSS JOIN LATERAL (
          count(*) FILTER (WHERE i.state = 'error')::bigint AS error, count(*) FILTER (WHERE i.state = 'paused')::bigint AS paused
   FROM alert_instances i WHERE i.org_id = r.org_id AND i.rule_id = r.id AND i.state <> 'normal') c
 CROSS JOIN LATERAL (
-  SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error' WHEN c.nodata > 0 THEN 'nodata'
+  SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error'
+              WHEN c.nodata > 0 OR (r.last_eval_status = 'noData' AND r.kind <> 'absence') THEN 'nodata'
               WHEN c.pending > 0 THEN 'pending' WHEN c.resolved > 0 THEN 'resolved' ELSE 'normal' END AS state) st
 WHERE r.org_id = $1 AND r.deleted_at IS NULL
   AND ($2::boolean OR EXISTS (
@@ -789,7 +795,8 @@ type ListRulesRow struct {
 // kinds and severities (empty keeps every rule, #529), link (linked: at least one stored row;
 // standalone: none; unlinked or drifted: at least one row in that state, #579) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
 // Each row carries its non-normal instance counts, its state (paused, else the worst instance
-// state firing > error > nodata > pending > resolved, else normal) and its link rows, distinct
+// state firing > error > nodata > pending > resolved, else normal; nodata too when the last evaluation found no data, unless
+// that is what the rule looks for: a rule without data is never shown as healthy, T16-003) and its link rows, distinct
 // boards, drifted and unlinked rows and the reason of its first unlinked row by (board, panel) (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
 // rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
 // read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.

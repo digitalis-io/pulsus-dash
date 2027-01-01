@@ -9,6 +9,8 @@ const (
 	FlapThreshold  = 6              // T16-004: state changes in the window that set flapping
 	flapCap        = 16             // T16 §4.3 RingBuf<Ts, 16>
 	errorsToEnter  = 2              // T16-003: consecutive failures before Error under alert
+	missesToAct    = 3              // T16-003: consecutive ticks without data before it counts
+	GoneHoldMs     = 60 * 60 * 1000 // T16-003: a firing alert is held this long without data
 )
 
 // outcome is what one tick's result means for the lifecycle (plan #567 §4.2).
@@ -16,10 +18,10 @@ type outcome uint8
 
 const (
 	outTrue     outcome = iota // the condition holds
-	outFalse                   // the condition does not hold (also policy ok)
-	outSkip                    // not evaluated: policy ignore, or the first error under alert
+	outFalse                   // the condition does not hold (also error policy ok)
+	outSkip                    // not evaluated: error policy ignore, or the first error under alert
 	outKeepLast                // evaluated, the state is kept, stale is set
-	outNoData                  // enter NoData (NoData alert)
+	outMissing                 // no data: what it does depends on the state and on how long (applyMissing)
 	outError                   // enter Error (Error alert, second consecutive failure)
 	outPause                   // the rule is paused
 )
@@ -41,17 +43,18 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	s := prev
 	s.State, s.Notified = stateOr(s.State), stateOr(s.Notified)
 	s.Data, s.NotifiedData = dataOr(s.Data), dataOr(s.NotifiedData)
-	from, fromFlags, fromData := s.State, s.Flags, s.Data
+	from, fromFlags, fromData := s.State, s.Flags, s.ToldData()
 	notified, notifiedFlags, notifiedData := s.Notified, s.NotifiedFlags, s.NotifiedData
 
 	out := classify(in, rule, &s)
 	data := dataOf(in.Result, rule)
 	to := from
 	switch {
-	case out == outSkip && from == Paused:
-		// A resume always leaves Paused for Normal, even when its first result is skipped (no
-		// series under ignore, a first error under alert): the instance is no longer paused, and
-		// the record tells the dispatcher so (#616). A Paused instance has no timers to freeze.
+	case out == outSkip && base(from, in.Result.Kind, rule) != from:
+		// A resume always leaves Paused for Normal, even when its first result is skipped (an error
+		// under ignore, a first error under alert): the instance is no longer paused, and the record
+		// tells the dispatcher so (#616). So does a NoData of a rule that no longer tells of it.
+		// Neither has timers to freeze.
 		to = Normal
 	case out == outSkip:
 		// Only the lifecycle timers freeze; flags and the data status still update.
@@ -82,6 +85,7 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 		flags |= FlagFlapping
 	}
 	s.Flags, s.Data = flags, data
+	data = s.ToldData()
 
 	// Records (§4.5).
 	stateChanged := to != from
@@ -91,6 +95,13 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	agree := out != outSkip && !stateChanged
 	var recs []Transition
 	switch {
+	case from == Firing && to == Normal:
+		// Only missing data ends a firing alert so. Damping has nothing to wait for.
+		recs = append(recs, Transition{T: in.T, From: from, To: to, Flags: flags, Data: data, History: true, Outbox: notified == from, Gone: true})
+		if notified != from && notified != to {
+			recs = append(recs, Transition{T: in.T, From: notified, To: to, Flags: flags, Data: data, Outbox: true, Gone: true})
+		}
+		s.Notified, s.NotifiedFlags, s.NotifiedData = to, flags, data
 	case !damp:
 		if stateChanged || marksChanged {
 			recs = append(recs, Transition{T: in.T, From: from, To: to, Flags: flags, Data: data, History: true, Outbox: true})
@@ -120,7 +131,7 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 	from, told := stateOr(prev.State), stateOr(prev.Notified)
 	s := NewInstance()
 	s.Since, s.LastEval = prev.Since, max(t, prev.LastEval)
-	plain := prev.Flags == 0 && prev.NotifiedFlags == 0 && dataOr(prev.Data) == DataOK && dataOr(prev.NotifiedData) == DataOK
+	plain := prev.Flags == 0 && prev.NotifiedFlags == 0 && prev.ToldData() == DataOK && dataOr(prev.NotifiedData) == DataOK
 	if from == Normal && told == Normal && plain {
 		return s, nil
 	}
@@ -135,10 +146,16 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 	return s, nil
 }
 
-const missesToAct = 3
-
-// ToldData is the data status as the records tell it.
-func (s InstanceState) ToldData() DataStatus { return dataOr(s.Data) }
+// ToldData is the data status as the records tell it: missing data is told of only as the state
+// NoData. Until then, and always when the rule doesn't tell of it, it is a fact of the instance
+// alone (Data), which lists and pages show.
+func (s InstanceState) ToldData() DataStatus {
+	d := dataOr(s.Data)
+	if d == DataNoData && s.State != NoData {
+		return DataOK
+	}
+	return d
+}
 
 func stateOr(s State) State {
 	if s == "" {
@@ -203,8 +220,11 @@ func dataOf(r Result, rule CoreRule) DataStatus {
 	return DataError
 }
 
-// classify is §4.2: the outcome of a result, updating Errors and AbsentSince.
+// classify is §4.2: the outcome of a result, updating Errors, AbsentSince and the run without data.
 func classify(in TickInput, rule CoreRule, s *InstanceState) outcome {
+	if in.Result.Kind != ResultNoSeries {
+		s.NoDataSince, s.Missed = 0, 0 // an error too: only an unbroken run counts
+	}
 	switch in.Result.Kind {
 	case ResultPaused:
 		s.Errors, s.AbsentSince = 0, 0
@@ -230,15 +250,11 @@ func classify(in TickInput, rule CoreRule, s *InstanceState) outcome {
 			}
 			return outFalse
 		}
-		switch policyOf(rule.NoData) {
-		case PolicyIgnore:
-			return outSkip
-		case PolicyKeepLast:
-			return outKeepLast
-		case PolicyOK:
-			return outFalse
+		if s.Missed == 0 {
+			s.NoDataSince = in.T
 		}
-		return outNoData
+		s.Missed = min(s.Missed+1, missesToAct)
+		return outMissing
 	}
 	// An error: absence must be observed continuously, so every policy restarts its interval.
 	s.Errors = min(s.Errors+1, errorsToEnter)
@@ -317,7 +333,7 @@ func base(cur State, kind ResultKind, rule CoreRule) State {
 			return Normal
 		}
 	case NoData:
-		if kind == ResultValue || (kind == ResultNoSeries && policyOf(rule.NoData) != PolicyAlert) {
+		if kind == ResultValue || !rule.NoDataAlert {
 			return Normal
 		}
 	}
@@ -328,8 +344,8 @@ func base(cur State, kind ResultKind, rule CoreRule) State {
 func apply(out outcome, b State, s *InstanceState, t int64, rule CoreRule) State {
 	var to State
 	switch out {
-	case outNoData:
-		to = NoData
+	case outMissing:
+		to = applyMissing(b, s, t, rule)
 	case outError:
 		to = Error
 	case outPause:
@@ -348,6 +364,10 @@ func apply(out outcome, b State, s *InstanceState, t int64, rule CoreRule) State
 		s.ResolvedAt = 0
 	}
 	switch to {
+	case Normal:
+		if b == Firing {
+			s.ActiveAt, s.FiredAt, s.KeepFiringSince = 0, 0, 0
+		}
 	case Resolved:
 		s.ResolvedAt = t
 		s.ActiveAt, s.FiredAt, s.KeepFiringSince = 0, 0, 0
@@ -404,4 +424,29 @@ func applyFalse(b State, s *InstanceState, t int64, rule CoreRule) State {
 		return Resolved
 	}
 	return Normal
+}
+
+// applyMissing is a tick without data (T16-003). One missed tick, or two, change nothing: the
+// clocks of `for` and keep-firing run on, and the next value decides. Once the data has been gone
+// for the rule's `for`, and for missesToAct ticks at least, the rule says so as NoData, if it tells of
+// missing data, and a Pending alert is given up. A Firing one of a rule that doesn't tell is held
+// for GoneHoldMs (longer with a longer `for`), since missing data is no sign that the trouble is
+// over, and then ends (Transition.Gone), so that a series that is gone for good doesn't fire for ever.
+func applyMissing(b State, s *InstanceState, t int64, rule CoreRule) State {
+	gone := func(ms int64) bool { return s.Missed >= missesToAct && t-s.NoDataSince >= ms }
+	if rule.NoDataAlert && (b == NoData || gone(rule.ForMs)) {
+		return NoData
+	}
+	switch b {
+	case Pending:
+		if !gone(rule.ForMs) {
+			return Pending
+		}
+	case Firing:
+		if rule.NoDataAlert || !gone(max(GoneHoldMs, rule.ForMs)) {
+			return Firing
+		}
+		return Normal
+	}
+	return applyFalse(b, s, t, rule)
 }

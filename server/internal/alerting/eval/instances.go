@@ -88,7 +88,7 @@ func settles(insts map[instKey]*instance) bool {
 	for _, in := range insts {
 		st := in.st
 		if stateOf(st.State) == alertcore.Paused || stateOf(st.Notified) != stateOf(st.State) || st.NotifiedFlags != st.Flags ||
-			dataOf(st.NotifiedData) != dataOf(st.Data) {
+			dataOf(st.NotifiedData) != st.ToldData() {
 			return false
 		}
 	}
@@ -351,7 +351,8 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 	// Retention (step 6): absent and fully idle for 15 min is deleted; any other outcome clears
 	// idle_since.
 	idle := x.absent && st.State == alertcore.Normal && st.Flags == 0 && st.Data != alertcore.DataError && st.AbsentSince == 0 &&
-		st.Errors == 0 && st.Notified == st.State && st.NotifiedFlags == st.Flags && st.NotifiedData == st.Data
+		st.Errors == 0 && st.Notified == st.State && st.NotifiedFlags == st.Flags && st.NotifiedData == st.ToldData() &&
+		(!r.Core.NoDataAlert || st.Missed == 0) // else it is on its way to NoData
 	ni.idleSince = time.Time{}
 	if idle {
 		ni.idleSince = x.in.idleSince

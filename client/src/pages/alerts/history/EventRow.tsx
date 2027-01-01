@@ -8,7 +8,7 @@ import { Link } from 'react-router';
 import type { AlertEvent } from '../../../api/types';
 import { eventPath, eventUrl, refOf } from '../../../alerts/history/address';
 import { keyOf, type Row } from '../../../alerts/history/eventList';
-import { cutBy, healthOf, lasted, recovered } from '../../../alerts/history/eventText';
+import { cutBy, endText, healthOf, lasted, recovered } from '../../../alerts/history/eventText';
 import { th } from '../../../alerts/history/t';
 import { STATE_GLYPH } from '../../../alerts/stateMarks';
 import { preloadRoute } from '../../../app/routeModules';
@@ -48,7 +48,7 @@ function StateCell({
     );
   }
   const time = moment(e.end);
-  const cause = e.endedBy === undefined ? null : th(`history.end.${e.endedBy}`);
+  const cause = e.endedBy === undefined ? null : endText(e, e.endedBy);
   if (recovered(e)) {
     return (
       <span

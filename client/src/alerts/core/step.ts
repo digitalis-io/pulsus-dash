@@ -31,9 +31,13 @@ export const FLAP_THRESHOLD = 6;
 const FLAP_CAP = 16;
 /** T16-003: consecutive failures before Error under alert. */
 const ERRORS_TO_ENTER = 2;
+/** T16-003: consecutive ticks without data before it counts. */
+const MISSES_TO_ACT = 3;
+/** T16-003: a firing alert is held this long without data. */
+export const GONE_HOLD_MS = 60 * 60 * 1000;
 
 /** What one tick's result means for the lifecycle (plan #567 §4.2). */
-type Outcome = 'true' | 'false' | 'skip' | 'keepLast' | 'noData' | 'error' | 'pause';
+type Outcome = 'true' | 'false' | 'skip' | 'keepLast' | 'missing' | 'error' | 'pause';
 
 /** A new instance: Normal, nothing notified. */
 export function newInstance(): InstanceState {
@@ -46,6 +50,8 @@ export function newInstance(): InstanceState {
     resolvedAt: 0,
     keepFiringSince: 0,
     absentSince: 0,
+    noDataSince: 0,
+    missed: 0,
     errors: 0,
     flags: 0,
     data: 'ok',
@@ -73,16 +79,17 @@ export function step(
   const s: Mut = { ...prev };
   const from = s.state;
   const fromFlags = s.flags;
-  const fromData = s.data;
+  const fromData = toldData(s);
   const notified = s.notified;
   const notifiedFlags = s.notifiedFlags;
   const notifiedData = s.notifiedData;
 
   const out = classify(input, rule, s);
-  const data = dataOf(input.result, rule);
+  s.data = dataOf(input.result, rule);
   let to = from;
-  if (out === 'skip' && from === 'paused') {
-    // A resume always leaves Paused for Normal, even when its first result is skipped (#616).
+  if (out === 'skip' && base(from, input.result.kind, rule) !== from) {
+    // A resume always leaves Paused for Normal, even when its first result is skipped (#616); so
+    // does a NoData of a rule that no longer tells of it.
     to = 'normal';
   } else if (out === 'skip') {
     // Only the lifecycle timers freeze; flags and the data status still update.
@@ -106,7 +113,7 @@ export function step(
   if (out === 'keepLast') flags |= STALE;
   if (flapCount(s.flaps, input.t) >= FLAP_THRESHOLD) flags |= FLAPPING;
   s.flags = flags;
-  s.data = data;
+  const data = toldData(s);
 
   // Records (§4.5).
   const stateChanged = to !== from;
@@ -116,7 +123,17 @@ export function step(
   const agree = out !== 'skip' && !stateChanged;
   const recs: Transition[] = [];
   const t = input.t;
-  if (!damp) {
+  if (from === 'firing' && to === 'normal') {
+    // Only missing data ends a firing alert so. Damping has nothing to wait for.
+    const outbox = notified === from;
+    recs.push({ t, from, to, flags, data, history: true, outbox, gone: true });
+    if (!outbox && notified !== to) {
+      recs.push({ t, from: notified, to, flags, data, history: false, outbox: true, gone: true });
+    }
+    s.notified = to;
+    s.notifiedFlags = flags;
+    s.notifiedData = data;
+  } else if (!damp) {
     if (stateChanged || marksChanged) {
       recs.push({ t, from, to, flags, data, history: true, outbox: true });
     }
@@ -137,6 +154,14 @@ export function step(
     }
   }
   return [s, recs];
+}
+
+/**
+ * The data status as the records tell it: missing data is told of only as the state NoData. Until
+ * then, and always when the rule doesn't tell of it, it is a fact of the instance alone (`data`).
+ */
+export function toldData(s: Pick<InstanceState, 'state' | 'data'>): DataStatus {
+  return s.data === 'noData' && s.state !== 'nodata' ? 'ok' : s.data;
 }
 
 /** A policy as the core reads it: anything but ignore, keepLast and ok is alert. */
@@ -175,8 +200,13 @@ function dataOf(r: Result, rule: CoreRule): DataStatus {
   }
 }
 
-/** §4.2: the outcome of a result, updating errors and absentSince. */
+/** §4.2: the outcome of a result, updating errors, absentSince and the run without data. */
 function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
+  if (input.result.kind !== 'noSeries') {
+    // An error too: only an unbroken run counts.
+    s.noDataSince = 0;
+    s.missed = 0;
+  }
   switch (input.result.kind) {
     case 'paused':
       s.errors = 0;
@@ -195,16 +225,9 @@ function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
         if (s.absentSince === 0) s.absentSince = input.t;
         return input.t - s.absentSince >= rule.cond.overMs ? 'true' : 'false';
       }
-      switch (policyOf(rule.noData)) {
-        case 'ignore':
-          return 'skip';
-        case 'keepLast':
-          return 'keepLast';
-        case 'ok':
-          return 'false';
-        default:
-          return 'noData';
-      }
+      if (s.missed === 0) s.noDataSince = input.t;
+      s.missed = Math.min(s.missed + 1, MISSES_TO_ACT);
+      return 'missing';
     default:
   }
   // An error: absence must be observed continuously, so every policy restarts its interval.
@@ -267,9 +290,7 @@ function base(cur: State, kind: ResultKind, rule: CoreRule): State {
     case 'error':
       return kind === 'value' || kind === 'noSeries' ? 'normal' : cur;
     case 'nodata':
-      return kind === 'value' || (kind === 'noSeries' && policyOf(rule.noData) !== 'alert')
-        ? 'normal'
-        : cur;
+      return kind === 'value' || !rule.noDataAlert ? 'normal' : cur;
     default:
       return cur;
   }
@@ -279,8 +300,8 @@ function base(cur: State, kind: ResultKind, rule: CoreRule): State {
 function apply(out: Outcome, b: State, s: Mut, t: number, rule: CoreRule): State {
   let to: State;
   switch (out) {
-    case 'noData':
-      to = 'nodata';
+    case 'missing':
+      to = applyMissing(b, s, t, rule);
       break;
     case 'error':
       to = 'error';
@@ -300,6 +321,13 @@ function apply(out: Outcome, b: State, s: Mut, t: number, rule: CoreRule): State
   if (to === b) return to;
   if (b === 'resolved') s.resolvedAt = 0;
   switch (to) {
+    case 'normal':
+      if (b === 'firing') {
+        s.activeAt = 0;
+        s.firedAt = 0;
+        s.keepFiringSince = 0;
+      }
+      break;
     case 'resolved':
       s.resolvedAt = t;
       s.activeAt = 0;
@@ -361,4 +389,21 @@ function applyFalse(b: State, s: Mut, t: number, rule: CoreRule): State {
     default:
       return 'normal';
   }
+}
+
+/**
+ * A tick without data (T16-003). One missed tick, or two, change nothing. Once the data has been
+ * gone for the rule's `for`, and for MISSES_TO_ACT ticks at least, it is NoData, if the rule tells
+ * of missing data, and a Pending alert is given up. A Firing one of a rule that doesn't tell is
+ * held for GONE_HOLD_MS (longer with a longer `for`) and then ends (`gone`).
+ */
+function applyMissing(b: State, s: Mut, t: number, rule: CoreRule): State {
+  const gone = (ms: number): boolean => s.missed >= MISSES_TO_ACT && t - s.noDataSince >= ms;
+  if (rule.noDataAlert && (b === 'nodata' || gone(rule.forMs))) return 'nodata';
+  if (b === 'pending' && !gone(rule.forMs)) return 'pending';
+  if (b === 'firing') {
+    const held = rule.noDataAlert || !gone(Math.max(GONE_HOLD_MS, rule.forMs));
+    return held ? 'firing' : 'normal';
+  }
+  return applyFalse(b, s, t, rule);
 }

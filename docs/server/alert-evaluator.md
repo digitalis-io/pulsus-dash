@@ -343,6 +343,9 @@ are the state for a flag-only record.
 
 A re-run of the same tick therefore writes nothing new.
 
+`quietEnd` is in the body when the event ends an open alert without a message (T16-003), and lists the alert's state: `["firing"]` when its data is
+gone, `["nodata"]` when the rule doesn't tell of missing data (from NoData, or from Paused, since the alert may have been open before the pause).
+
 **Event body v1** (the input of the [dispatcher](alert-dispatcher.md)):
 
 ```json
@@ -416,7 +419,8 @@ An instance absent from a non-empty answer is **idle** when all of these hold:
 - its state is `normal` and it has no flags;
 - its data status is `ok` or `noData`, not `error`;
 - `absentSince` and the error count are 0;
-- damping holds no change.
+- damping holds no change;
+- its rule doesn't tell of missing data, or the instance isn't missing any: else it is on its way to NoData.
 
 The placeholder counts as absent from every series answer. While an instance is absent and idle,
 `idle_since` is set at its first such tick and kept. Any other outcome clears it. Both changes are

@@ -77,6 +77,9 @@ type AlertRule struct {
 	// ManagedBy is the source that manages the rule ("git:<repo>" or "terraform", T11 §4.9; ""
 	// when it is not managed): every change but from that source is refused (T11-019).
 	ManagedBy string
+	// LastEvalAt is the last evaluation (nil before the first) and LastEvalStatus what it found: ok, error or noData.
+	LastEvalAt     *time.Time
+	LastEvalStatus string
 }
 
 // MaxExportDocs is the most rules one export answers (#672 §3.2): past it the export is refused
