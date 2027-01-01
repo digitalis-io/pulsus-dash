@@ -3467,8 +3467,7 @@ export interface components {
             to: number;
             /** @default 5 */
             values: number;
-            /** @default false */
-            shared: boolean;
+            shared?: boolean;
         };
         LogqlFieldValuesRequest: {
             query: string;
@@ -3607,10 +3606,8 @@ export interface components {
             /** Format: int64 */
             to: number;
             filters?: components["schemas"]["LabelFilters"];
-            /** @default 10000 */
-            timeout_ms: number;
-            /** @default false */
-            retry: boolean;
+            timeout_ms?: number;
+            retry?: boolean;
         };
         LogLeftOut: {
             value: string;
@@ -4715,8 +4712,7 @@ export interface components {
             /** Format: int64 */
             to: number;
             baseline?: components["schemas"]["LogqlPatternBaseline"];
-            /** @default false */
-            shared: boolean;
+            shared?: boolean;
             templates?: string[];
             /** @default 30000 */
             timeout_ms: number;

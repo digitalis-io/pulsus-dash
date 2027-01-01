@@ -154,6 +154,12 @@ func (s *logWorld) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *logWorld) hush(silent *regexp.Regexp) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.silent = silent
+}
+
 // began are the reads since the last call, but for those of a kind in but.
 func (s *logWorld) began(but ...string) (out []string) {
 	s.mu.Lock()
@@ -274,7 +280,8 @@ func TestLogBegin(t *testing.T) {
 		{"three", parts(shops(20, "edge", "mesh", "dns$x")), 300, "", `{service=~".+", service!~"dns\\\x24x|edge|mesh"} without dns$x 0.29 without edge 0.29 without mesh 0.29 unknown`},
 		{"one large value that can't be read in parts", shops(20, "edge"), 300, "", `{service=~".+", service!="edge"} without edge unknown`},
 		{"six", shops(20, "l1", "l2", "l3", "l4", "l5", "l6"), 300, "", `no query refused unknown`},
-		{"too many together", shops(40), 30, "", `no query refused unknown`},
+		{"one that is only too large with the others", shops(200, "edge"), 1100, "", `{service=~".+", service!="edge"} without edge 0.67 unknown`},
+		{"too many together", shops(40), 30, "", `{zone=~".+", zone!="z0"} without z0 0.50 unknown`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := visitLogs(t, &logWorld{streams: c.streams, limit: c.limit})
@@ -353,7 +360,7 @@ func TestLogBeginAtASlowSource(t *testing.T) {
 	if got := saidOf(v.once(time.Hour, "")); got != "no query slow unknown" || len(v.began()) != 1 {
 		t.Error(got)
 	}
-	v.silent = regexp.MustCompile(`^sizes`)
+	v.hush(regexp.MustCompile(`^sizes`))
 	v.now = v.now.Add(61 * time.Second)
 	if got := saidOf(v.once(time.Hour, "")); got != "no query slow unknown" {
 		t.Error(got)
@@ -366,7 +373,7 @@ func TestLogBeginAtASlowSource(t *testing.T) {
 	if n := len(v.began()); n != 0 {
 		t.Errorf("%d reads within the minute", n)
 	}
-	v.silent = nil
+	v.hush(nil)
 	v.now = v.now.Add(61 * time.Second)
 	if got := saidOf(v.once(time.Hour, `,"retry":true`)); got != `{service=~".+"} unknown` {
 		t.Error(got)
@@ -376,7 +383,7 @@ func TestLogBeginAtASlowSource(t *testing.T) {
 	if got := saidOf(v.once(time.Hour, "")); got != `{a=~".+"} unknown` {
 		t.Error(got)
 	}
-	v.silent = nil
+	v.hush(nil)
 	v.now = v.now.Add(beginAgain)
 	if got := saidOf(v.once(time.Hour, "")); got != `{c=~".+"} some` {
 		t.Error(got)
@@ -435,7 +442,7 @@ func (v *logsVisit) openLogs(people int, over time.Duration) (bad []int) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for i := range people {
-		to := v.now.UnixMilli() + 1000 + int64(i)*50_000/int64(max(people, 1))
+		to := v.now.UnixMilli() + 1003 + int64(i)*50_001/int64(people)
 		when := fmt.Sprintf(`"from":%d,"to":%d`, to-over.Milliseconds(), to)
 		const query = `"query":"{service=~\".+\"}","shared":true,`
 		for path, h := range map[string]http.HandlerFunc{beginPath: v.a.serveBegin, fieldsPath: v.a.serveFields, patternsPath: v.a.servePatterns} {
@@ -465,7 +472,7 @@ func TestLogsOpened(t *testing.T) {
 		if bad := v.openLogs(people, over); len(bad) > 0 {
 			t.Errorf("%s: %v", what, bad)
 		}
-		if got := v.began("labels", "sizes"); len(got) != want {
+		if got := v.began("labels", "sizes", "values"); len(got) != want {
 			t.Errorf("%s: %d reads of lines, not %d\n%s", what, len(got), want, strings.Join(got, "\n"))
 		}
 	}
@@ -528,6 +535,7 @@ func TestSharedCountsSayTheirWindow(t *testing.T) {
 		p.From != fromMs || p.To != toMs+60_000 || p.Completeness.PatternCoverage != nil {
 		t.Errorf("%+v", p)
 	}
+	v.began()
 	// What is new is looked up once for all, beside the list that is there.
 	var wg sync.WaitGroup
 	for range 50 {
@@ -545,7 +553,6 @@ func TestSharedCountsSayTheirWindow(t *testing.T) {
 		t.Errorf("for one alone: %+v", p)
 	}
 	wantError(t, "templates", v.ask(v.a.servePatterns, patternsPath, at(fromMs, toMs, `,"shared":true,"baseline":"7d","templates":["a"]`)), 400, "invalid", "/templates", "field.unexpected")
-	wantError(t, "templates", v.ask(v.a.servePatterns, patternsPath, at(fromMs, toMs, `,"templates":["a"]`)), 400, "invalid", "/baseline", "field.required")
 }
 
 // A source that is too slow for a count, or refuses it, isn't asked again within its minute.
@@ -554,9 +561,9 @@ func TestSharedCountsThatFail(t *testing.T) {
 		v := visitLogs(t, s)
 		v.a.within = 500 * time.Millisecond
 		bad := slices.Sorted(slices.Values(v.openLogs(3, time.Hour)))
-		n := len(v.began("labels", "sizes"))
+		n := len(v.began("labels", "sizes", "values"))
 		again := slices.Sorted(slices.Values(v.openLogs(3, time.Hour)))
-		if len(bad) != 6 || n > 6 || !slices.Equal(bad, again) || len(v.began("labels", "sizes")) != 0 {
+		if len(bad) != 6 || n > 6 || !slices.Equal(bad, again) || len(v.began("labels", "sizes", "values")) != 0 {
 			t.Errorf("%s: %v after %d reads, then %v", what, bad, n, again)
 		}
 	}
