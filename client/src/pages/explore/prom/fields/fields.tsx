@@ -2,7 +2,7 @@
  * The fields in the row of a function (T09 §4.9): a number or a word to type over, and a choice that opens a list. They say
  * in words what they are; what is chosen is written at once.
  */
-import { useId, useState, type JSX, type ReactNode } from 'react';
+import { useId, useMemo, useState, type JSX, type ReactNode } from 'react';
 import {
   Autocomplete,
   Button as AriaButton,
@@ -11,7 +11,10 @@ import {
   SearchField,
   type Selection,
 } from 'react-aria-components';
+import type { ListScope } from '../../../../explore/lists/useList';
+import { useFilled } from '../../../../explore/lists/useLooked';
 import { findNames } from '../../../../explore/prom/names';
+import { useAnyLabel } from '../../../../explore/prom/reads';
 import { ts } from '../../../../i18n/messages.promSteps';
 import { cx } from '../../../../kit/cx';
 import { Dialog } from '../../../../kit/Dialog';
@@ -244,20 +247,48 @@ export interface LabelTicksProps {
   readonly onSet: (labels: readonly string[]) => void;
   /** Said when there are none. */
   readonly none?: string | null;
+  /** There is no metric: `labels` are some of all there are, and a search asks the source here. */
+  readonly every?: ListScope | null | undefined;
 }
 
 /** Labels to tick, those ticked when it opened on top. */
-export function LabelTicks({
+export function LabelTicks({ every, ...p }: LabelTicksProps): JSX.Element {
+  const [words, setWords] = useState('');
+  const own = { ...p, words, setWords };
+  return every == null ? <Ticks {...own} isPart={false} /> : <EveryTicks {...own} every={every} />;
+}
+
+interface TicksProps extends Omit<LabelTicksProps, 'every'> {
+  readonly words: string;
+  readonly setWords: (words: string) => void;
+  readonly isPart: boolean;
+}
+
+function EveryTicks(p: Omit<TicksProps, 'isPart'> & { readonly every: ListScope }): JSX.Element {
+  const { every, labels, ...rest } = p;
+  const found = useAnyLabel(every, p.words, true);
+  useFilled(found, FEW);
+  const all = useMemo(
+    () => [...new Set([...labels, ...found.rows.map((l) => l.name)])],
+    [labels, found.rows],
+  );
+  return <Ticks {...rest} labels={all} isPart={!found.base.isHere} />;
+}
+
+function Ticks({
   title,
   labels,
   ticked,
   onSet,
   none = null,
-}: LabelTicksProps): JSX.Element {
-  const [words, setWords] = useState('');
+  words,
+  setWords,
+  isPart,
+}: TicksProps): JSX.Element {
   const [first] = useState(ticked);
   const all = [...new Set([...first, ...ticked, ...labels])];
-  if (all.length === 0) return <p className={cx(styles['note'])}>{none ?? ts('labels.empty')}</p>;
+  if (all.length === 0 && words === '')
+    return <p className={cx(styles['note'])}>{none ?? ts('labels.empty')}</p>;
   const found = findNames(
     all.map((name) => ({ name })),
     words,
@@ -286,7 +317,7 @@ export function LabelTicks({
       ))}
     </ListBox>
   );
-  return all.length <= FEW ? (
+  return all.length <= FEW && !isPart ? (
     list
   ) : (
     <Finder label={ts('labels.find')} words={words} onWords={setWords}>

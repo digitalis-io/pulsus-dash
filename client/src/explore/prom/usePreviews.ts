@@ -6,7 +6,8 @@ import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'r
 import type { PromMatcher, PromPreview } from '../../api/promBrowse';
 import { whenFree } from '../../data/whenFree';
 import { canon, KEEP_MS } from './facts';
-import { useVisible, type PromScope } from './reads';
+import { useVisible } from '../lists/rest';
+import type { PromScope } from './reads';
 
 export interface SmallChart extends PromPreview {
   /** The range is longer than what the server draws. */

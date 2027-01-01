@@ -12,18 +12,19 @@ import {
   type PromReading,
   type Selector,
 } from '../../editor/lang/promql/read';
+import { KEEP_MS } from '../lists/useList';
 import { matchersOf } from './asked';
-import { UNREAD_METRICS, type Metrics } from './metrics';
+import type { Metrics } from './metrics';
 
 /** What an answer is good for: as long as the server keeps it. */
-export const KEEP_MS = 5 * 60_000;
+export { KEEP_MS } from '../lists/useList';
 
 type Ask<T> = Omit<T, 'fromMs' | 'toMs' | 'filters'>;
 export type FacetsNeed = Ask<FacetsAsk>;
 export type PairingNeed = Ask<PairingAsk>;
 export type FactNeed =
-  /** The metrics with their types, which are read once for the page. */
-  | { readonly kind: 'start' }
+  /** A metric that no list has shown yet. */
+  | { readonly kind: 'metric'; readonly name: string }
   | { readonly kind: 'facets'; readonly ask: FacetsNeed }
   | { readonly kind: 'pairing'; readonly ask: PairingNeed };
 
@@ -154,9 +155,9 @@ export function factsFor(
     if (p === null) needs.push({ kind: 'pairing', ask });
     return p;
   };
-  const ofStart = <T>(x: T): T => {
-    if (metrics === UNREAD_METRICS) needs.push({ kind: 'start' });
-    return x;
+  const known = (name: string): Metrics => {
+    if (!metrics.knows(name)) needs.push({ kind: 'metric', name });
+    return metrics;
   };
   const facets = (ask: FacetsNeed) => {
     needs.push({ kind: 'facets', ask });
@@ -167,8 +168,8 @@ export function factsFor(
       ? null
       : facets({ metric: s.metric, matchers: othersOf(s, label), label, only });
   return {
-    typeOf: (name) => ofStart(metrics.typeOf(name)),
-    seriesOf: (name) => ofStart(metrics.seriesOf(name)),
+    typeOf: (name) => known(name).typeOf(name),
+    seriesOf: (name) => known(name).seriesOf(name),
     labelsOf,
     seriesWith: (at, label, value) => {
       const s = r.selectors[at];

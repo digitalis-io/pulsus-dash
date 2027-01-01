@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.281-rc · 2027-01-01 |
+| **Version** | 1.282-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -760,6 +760,7 @@ the merge train), nightly (release blocker).
 | `itest:lists-back-off`, `itest:lists-scope` | T07-041: pauses of 1, 2, 4 … 60 minutes after a late read, none after a lost connection or a busy source, by hand once a minute, the old list stays; nothing of another tenant, scope or kind of access, and nothing of boards for who may not read them |
 | `itest:lists-press`, `itest:lists-find`, `itest:lists-labels`, `itest:lists-numbers` | T07-041: a label of three values whole by one read, one of a million said to have too many and not read again an hour later, one of ten million late, with examples that fit the filter; the last value by name of a million found, a longer text in the whole answer to a shorter one; 557 labels, or those of the sample, or of boards alone; twelve numbers one at a time, and none after a slow one |
 | `itest:lists-typing`, `itest:lists-late-label`, `itest:lists-fifty`, `itest:lists-names-first` | T07-041: three texts of a page cost two reads and the last is answered, pages and programs end nobody else's, with sign-in off too; two late texts close a label, then one is tried; fifty people have two long reads at most and a board gets its place; metrics don't wait for labels, and people go before reads that go on by themselves |
+| `unit:use-list`, `unit:metric-book`, `unit:prom-lists-honest` | T07-041 in the browser: a hidden list reads nothing; pages with the times of the first, none twice; the state of each answer; no old answer on a new text, no further page of an old one; numbers twelve at a time; a page that fails is asked for by hand alone; *Enter* takes what it shows, and a press ends one that waits; each list that is late, refused or patched says so. 60 query shapes, whose metrics no list has shown, are edited as with all of them at hand |
 | `itest:lists-boards-unchecked`, `itest:lists-honest` | T07-041: values of boards that the tenant lacks are marked, and not there in a whole list; over each source, with filters and texts, every checked value exists, exact numbers are true, lower bounds aren't above, and `all` has everything |
 | `itest:lists-filters`, `itest:lists-only`, `itest:lists-as-of` | T07-041: examples, labels and marks fit the filter, also when nothing was read before and with few places; nobody gets a name that they didn't ask for, whatever is missing; a number says when it was read, and one over five minutes old is read anew |
 | `itest:log-begin` | T07-042, over made-up streams: the label with the most data, not the one with the fewest values; one, three and six values with too many streams, one that is only too large with the others; the query runs as it is given; the share, or that it can't be read; never that nothing is missing; a source that is silent, wholly or in part, gets 1 to 3 reads and then a rest; what one person looks at, or tries again, decides nothing for another time and takes a good query from nobody; values without names that can be asked for, or with long ones; shares that are read later or anew; 25 reads a look; nothing of another tenant or kind of access |
@@ -2421,17 +2422,18 @@ Meta-testing:
 | 1.265-rc | 2027-01-01 | §7.1: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:log-fields-sheet`, `e2e:log-line-texts` |
 | 1.266-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
 | 1.267-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
-| 1.268-rc | 2027-01-01 | §7.1 `unit:logql-count`, `prop:logql-count`, `itest:logql-count`, `bench:logql-count` |
-| 1.269-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
-| 1.270-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
-| 1.271-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
-| 1.272-rc | 2027-01-01 | #990: §7.1 the gates of the page of a board's history: `unit:change-text`, `unit:change-text-random`, `unit:version-fold`, `unit:board-history-page`, `e2e:board-history`, `e2e:board-history-http`, `golden:board-history` |
-| 1.273-rc | 2027-01-01 | #990: §7.1 `itest:board-restore-conflict`, `itest:board-restore-checks`, `itest:board-restore-links`, `itest:board-undelete`, `itest:board-undelete-links`; `itest:board-history-who` restores and brings back, too |
-| 1.274-rc | 2027-01-01 | §7.1: `unit:logs-open`, `unit:logql-everything`, `e2e:logs-open` |
-| 1.275-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
-| 1.276-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
-| 1.277-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
-| 1.278-rc | 2027-01-01 | §7.1 `itest:lists-logs` |
-| 1.279-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
-| 1.280-rc | 2027-01-01 | §7.1 `itest:lists-logs` |
-| 1.281-rc | 2027-01-01 | §7.1 `itest:lists-traces` |
+| 1.268-rc | 2027-01-01 | §7.1: `unit:use-list`, `unit:metric-book`, `unit:prom-lists-honest` |
+| 1.269-rc | 2027-01-01 | §7.1 `unit:logql-count`, `prop:logql-count`, `itest:logql-count`, `bench:logql-count` |
+| 1.270-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
+| 1.271-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
+| 1.272-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
+| 1.273-rc | 2027-01-01 | #990: §7.1 the gates of the page of a board's history: `unit:change-text`, `unit:change-text-random`, `unit:version-fold`, `unit:board-history-page`, `e2e:board-history`, `e2e:board-history-http`, `golden:board-history` |
+| 1.274-rc | 2027-01-01 | #990: §7.1 `itest:board-restore-conflict`, `itest:board-restore-checks`, `itest:board-restore-links`, `itest:board-undelete`, `itest:board-undelete-links`; `itest:board-history-who` restores and brings back, too |
+| 1.275-rc | 2027-01-01 | §7.1: `unit:logs-open`, `unit:logql-everything`, `e2e:logs-open` |
+| 1.276-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
+| 1.277-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
+| 1.278-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
+| 1.279-rc | 2027-01-01 | §7.1 `itest:lists-logs` |
+| 1.280-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
+| 1.281-rc | 2027-01-01 | §7.1 `itest:lists-logs` |
+| 1.282-rc | 2027-01-01 | §7.1 `itest:lists-traces` |
