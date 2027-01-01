@@ -65,6 +65,17 @@ describe('unit:prom-lists names', () => {
   });
 });
 
+describe('unit:prom-lists a histogram whose parts nobody has told', () => {
+  it('is found by the full name of each', () => {
+    const far = [entry('far_seconds', 'histogram')];
+    expect(pickMetrics(far, 'far_seconds_bucket').map((m) => m.name)).toEqual([
+      'far_seconds_bucket',
+    ]);
+    expect(pickMetrics(far, 'far_seconds_sum')).toMatchObject([{ type: 'counter', series: null }]);
+    expect(pickMetrics(far, 'far seconds').map((m) => m.name)).toEqual(['far_seconds']);
+  });
+});
+
 describe('unit:prom-lists metrics', () => {
   const parts = ['h_bucket', 'h_count', 'h_sum'];
   const all = [

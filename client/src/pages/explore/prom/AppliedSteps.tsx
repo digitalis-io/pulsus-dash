@@ -468,6 +468,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
             title={ts('name.labels', { fn: name })}
             text={names.length === 0 ? muted('', none) : muted(word, names.join(', '))}
             labels={could}
+            every={b.named.length === 0 ? b.scope : null}
             none={
               why === undefined
                 ? null

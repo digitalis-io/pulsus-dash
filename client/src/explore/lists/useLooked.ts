@@ -4,10 +4,11 @@
  * go first, once, and further pages only add rows at the end.
  */
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRested } from './rest';
 import {
   askList,
+  bestOf,
   KEEP,
   keyOf,
   nameOf,
@@ -54,7 +55,7 @@ export function useLooked<K extends ListAsk['kind'], R>(
     enabled && rested !== '' && !base.isHere && (base.isAnswered || base.rows.length > 0);
   const isShort = Array.from(term).length < base.minFind;
   const found = useList(s, ask, { find: term, enabled: asks && !isShort });
-  const others = asks && base.state === 'all' ? (o.alike?.(term) ?? []) : [];
+  const others = asks && base.isListed ? (o.alike?.(term) ?? []) : [];
   const also = useQuery({
     ...KEEP,
     queryKey: keyOf(s, 'alike', ask, others.join('\n')),
@@ -70,7 +71,14 @@ export function useLooked<K extends ListAsk['kind'], R>(
     },
   });
   const nOthers = others.length;
-  const { isPending } = also;
+  const { isPending, isError, refetch } = also;
+  const isLost = nOthers > 0 && isError;
+  const { retry: again } = found;
+  const isFound = found.state !== 'failed';
+  const retry = useCallback(() => {
+    if (isLost) void refetch();
+    if (!isLost || !isFound) again();
+  }, [isLost, isFound, refetch, again]);
   const more = nOthers === 0 ? undefined : also.data;
 
   // What was found of this list stays while another text is looked for: each row is tried by the words as they are now.
@@ -81,21 +89,29 @@ export function useLooked<K extends ListAsk['kind'], R>(
   if (pool.about !== about || isNew) setPool({ about, first, more });
 
   return useMemo(() => {
-    const names = new Set<string>();
     const rows: R[] = [];
-    const add = (...all: readonly (readonly T[] | undefined)[]) => {
-      const isNew = (x: T) => !names.has(nameOf(x)) && names.add(nameOf(x)).size > 0;
-      rows.push(...pick(all.flatMap((x) => x ?? []).filter(isNew), words));
-    };
     if (words === '') {
-      for (const page of base.pages) add(page);
+      for (const page of base.pages) rows.push(...pick(page, words));
       return { ...base, rows, base };
     }
     const mine = pool.about === about ? pool : undefined;
-    add(base.rows, mine?.first, mine?.more?.rows);
     const isRested = rested === words;
-    if (isRested) for (const page of found.pages.slice(1)) add(page);
-    const view = { ...found, rows, base };
+    const parts = [
+      [...base.rows, ...(mine?.first ?? []), ...(mine?.more?.rows ?? [])],
+      ...(isRested ? found.pages.slice(1) : []),
+    ];
+    // What was found has more to say of a thing than the list, where nobody had looked it up.
+    const best = bestOf(parts.flat());
+    for (const part of parts) {
+      const news = part.flatMap((x) => {
+        const name = nameOf(x);
+        const it = best.get(name);
+        best.delete(name);
+        return it === undefined ? [] : [it];
+      });
+      rows.push(...pick(news, words));
+    }
+    const view = { ...found, retry, rows, base };
     const end: ListState = rows.length === 0 ? 'none' : 'all';
     if (base.isHere) return { ...view, state: end, isHere: true, isAnswered: true };
     // What there is further is of the text before.
@@ -109,16 +125,45 @@ export function useLooked<K extends ListAsk['kind'], R>(
     }
     const isAnswered = found.isAnswered && (nOthers === 0 || !isPending);
     const isCut = more?.isCut === true;
-    const isHere = found.isHere && !isCut;
+    const isHere = found.isHere && !isCut && !isLost;
     const state = !isAnswered
       ? 'reading'
       : found.state !== 'all' && found.state !== 'none'
         ? found.state
-        : isHere
-          ? end
-          : found.isHere
-            ? 'some'
-            : 'all';
+        : isLost
+          ? 'failed'
+          : isHere
+            ? end
+            : found.isHere
+              ? 'some'
+              : 'all';
     return { ...view, state, isHere, isAnswered };
-  }, [base, found, pool, about, more, nOthers, isPending, words, rested, pick, asks, isShort]);
+  }, [
+    base,
+    found,
+    pool,
+    about,
+    more,
+    nOthers,
+    isPending,
+    isLost,
+    retry,
+    words,
+    rested,
+    pick,
+    asks,
+    isShort,
+  ]);
+}
+
+/** For a list without a scroll of its own: reads on as long as fewer than `enough` of its rows have the words. */
+export function useFilled(
+  v: Pick<ListView<unknown>, 'rows' | 'hasMore' | 'more'>,
+  enough: number,
+): void {
+  const { hasMore, more } = v;
+  const isShort = v.rows.length < enough;
+  useEffect(() => {
+    if (isShort && hasMore) more();
+  }, [isShort, hasMore, more]);
 }

@@ -338,6 +338,7 @@ A program that needs a complete list must check for `all`; HTTP 200 alone doesn'
 - A histogram is one entry, and `parts` are its names at the source; they are left out where not all of them are known, as for some in a list that isn't whole, or found by their endings (`_sum`); `only` with the entry's name tells them. `find` and `only` know it by any of them.
 - `types` keeps the metrics of some types, such as `["counter", "histogram"]`; `total` counts them alone. `unknown` are those whose type nobody knows.
 - `find` looks in the names, and where the list is whole in `help` too.
+- **While types and descriptions can't be read,** or only a part of them, a list by `types` or `find` is `some`, and `missing` names `types`. Its `total` is then `at_least` and counts what is known for sure, or is left out: that is no 0. Ask again at `retry_at`, or in a moment.
 - `uses` counts the queries on shared boards, for who may read boards. Boards in somebody's Personal area never count.
 - `missing` names what couldn't be read about the entries: `types`, `series` or `uses`.
 - `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.

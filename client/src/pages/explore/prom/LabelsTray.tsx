@@ -317,8 +317,10 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
       />
     </div>
   );
-  const onEnter = useEnter(words, !p.isLooking, () => {
-    const first = items.find((x) => x.what === 'label');
+  const first = items.find((x) => x.what === 'label');
+  // The labels of a metric are all there, whatever is still looked for among the others.
+  const isOwn = b.named.length > 0 && first?.what === 'label' && first.as === 'own';
+  const onEnter = useEnter(words, !p.isLooking || isOwn, () => {
     if (first?.what === 'label') p.onHand(first.l.name);
   });
   const n = p.n === null ? null : countWords(p.n);

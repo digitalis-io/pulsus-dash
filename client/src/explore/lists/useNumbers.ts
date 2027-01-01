@@ -15,6 +15,8 @@ const STILL_MS = 120;
 /** What wasn't read in time is asked for again after this, so often. */
 const AGAIN_MS = 2_000;
 const ROUNDS = 3;
+/** After one that failed they are asked for again, without a word from anybody. */
+const PAUSE_MS = 15_000;
 
 export interface Numbers {
   /** null: nobody can say. */
@@ -99,6 +101,14 @@ export function useNumbers(s: ListScope, ask: ListAsk, wanted: readonly string[]
     setState((old) => ({ ...old, failed: false }));
   }, []);
   const { of, failed } = now;
+  const isWanted = visible && failed && wanted.some((n) => !of.has(n));
+  useEffect(() => {
+    if (!isWanted) return undefined;
+    const t = setTimeout(retry, PAUSE_MS);
+    return () => {
+      clearTimeout(t);
+    };
+  }, [isWanted, retry]);
   return useMemo(() => ({ of, failed, retry }), [of, failed, retry]);
 }
 

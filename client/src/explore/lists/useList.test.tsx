@@ -1,6 +1,6 @@
 // unit:use-list: what a list says of itself, and when it reads (T07-041, SRF-091): late, failed and superseded answers.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListedName, ListPage, ListsApi, NamesRequest } from '../../api/lists';
 import { ApiError } from '../../api/types';
@@ -10,6 +10,9 @@ import { REST_MS } from './rest';
 import { useList, type ListAsk, type ListScope } from './useList';
 import { useLooked } from './useLooked';
 import { useNumbers } from './useNumbers';
+import { leftOf, useListNote } from '../../pages/explore/browse/listWords';
+import { TrayList } from '../../pages/explore/browse/TrayList';
+import { useEnter } from '../../pages/explore/browse/useEnter';
 
 type Page = ListPage<ListedName>;
 type Names = (ask: NamesRequest, signal: AbortSignal) => Promise<Page>;
@@ -45,11 +48,40 @@ function at(names: Names) {
       wrapper,
       initialProps: { ask, enabled },
     });
+  const search = (find: string) =>
+    renderHook(() => useList(s, LABELS, { find, enabled: true }), { wrapper });
   const looked = (words = '') =>
     renderHook((p: { words: string }) => useLooked(s, LABELS, { ...p, enabled: true, pick }), {
       wrapper,
       initialProps: { words },
     });
+  /** With other words, as the metrics have them. */
+  const alike = (words = '') =>
+    renderHook(
+      (p: { words: string }) =>
+        useLooked(s, LABELS, {
+          ...{ ...p, enabled: true, alike: () => ['duration'] },
+          pick: (rows, w) =>
+            w === '' ? rows : rows.filter((x) => x.name.includes(w) || x.name.includes('duration')),
+        }),
+      { wrapper, initialProps: { words } },
+    );
+  /** The list as a card draws it. */
+  function Drawn() {
+    const v = useList(s, LABELS, { enabled: true });
+    return (
+      <>
+        <TrayList
+          {...{ id: 'x', label: 'x', pinned: [], about: '', onKey: () => false }}
+          items={v.rows.map((r) => ({ key: r.name, height: 28 }))}
+          row={(r) => <span role="gridcell">{r.key}</span>}
+          onMore={v.more}
+        />
+        <button onClick={v.retry}>again</button>
+      </>
+    );
+  }
+  const draw = () => render(<Drawn />, { wrapper });
   const numbers = (wanted: readonly string[]) =>
     renderHook(() => useNumbers(s, LABELS, wanted), { wrapper });
   const fits = (ask: ListAsk | null, names: readonly string[]) =>
@@ -62,7 +94,17 @@ function at(names: Names) {
         ),
       { wrapper },
     );
-  return { fits, spy, list, looked, numbers, asks: () => spy.mock.calls.map((c) => c[0]) };
+  return {
+    fits,
+    spy,
+    list,
+    search,
+    looked,
+    alike,
+    draw,
+    numbers,
+    asks: () => spy.mock.calls.map((c) => c[0]),
+  };
 }
 /** In steps, since what a time-out changes is drawn only after each. */
 async function rest(ms: number): Promise<void> {
@@ -77,6 +119,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
 });
 
@@ -209,6 +252,148 @@ describe('unit:use-list', () => {
   });
 });
 
+describe('unit:use-list further pages', () => {
+  it('one that fails is asked for again by hand alone', async () => {
+    let isDown = false;
+    const names = (from: string) => Array.from({ length: 30 }, (_, i) => `${from}${String(i)}`);
+    const { draw, spy } = at(
+      (a) =>
+        new Promise((done, fail) => {
+          setTimeout(() => {
+            if (isDown) fail(new ApiError('unavailable', 'x'));
+            else
+              done(
+                page(
+                  names(a.after ?? 'a'),
+                  a.after === 'c' ? {} : { next: a.after === undefined ? 'b' : 'c' },
+                ),
+              );
+          }, 60);
+        }),
+    );
+    const d = draw();
+    await rest(200);
+    const n = spy.mock.calls.length;
+    isDown = true;
+    const list = d.container.querySelector('[data-scroll-fade]') as HTMLElement;
+    list.scrollTop = 10_000;
+    fireEvent.scroll(list);
+    await rest(6_000);
+    expect(spy.mock.calls.length - n).toBe(1);
+    isDown = false;
+    fireEvent.click(d.getByRole('button', { name: 'again' }));
+    await rest(300);
+    expect(spy.mock.calls.length - n).toBe(2);
+  });
+
+  it('of another list than the first: it isn’t whole, and a name is still asked for', async () => {
+    const { looked, asks } = at((a) =>
+      Promise.resolve(
+        a.find !== undefined
+          ? page(['hidden'])
+          : a.after === undefined
+            ? page(['a'], { listed: 'some', reason: 'slow', next: 'n' })
+            : page(['b'], { changed: true }),
+      ),
+    );
+    const h = looked();
+    await rest(20);
+    act(() => {
+      h.result.current.more();
+    });
+    await rest(20);
+    expect(h.result.current).toMatchObject({ isHere: false, state: 'some' });
+    h.rerender({ words: 'hidden' });
+    await rest(REST_MS + 50);
+    expect(asks().map((a) => a.find)).toContain('hidden');
+    expect(h.result.current.rows.map((x) => x.name)).toEqual(['hidden']);
+  });
+
+  it('a list that was late offers to ask again, also once somebody has scrolled', async () => {
+    const { list } = at((a) =>
+      Promise.resolve(
+        page([a.after ?? 'a'], {
+          listed: 'some',
+          reason: 'reading',
+          ...(a.after ? {} : { next: 'n' }),
+        }),
+      ),
+    );
+    const h = list();
+    await rest(20);
+    act(() => {
+      h.result.current.more();
+    });
+    await rest(20);
+    const note = renderHook(() => useListNote(h.result.current));
+    await rest(1_000);
+    expect(note.result.current?.text).toBe('Still reading.');
+    expect(note.result.current?.onRetry).toBeDefined();
+  });
+
+  it('“reading” is asked again when the server says', async () => {
+    const { list, asks } = at(() =>
+      Promise.resolve(
+        page(['a'], { listed: 'some', reason: 'reading', retryAt: Date.now() + 9_000 }),
+      ),
+    );
+    list();
+    await rest(8_000);
+    expect(asks()).toHaveLength(1);
+    await rest(2_000);
+    expect(asks()).toHaveLength(2);
+  });
+
+  it('how many there are is said as long as it is known, and never as fewer', async () => {
+    const { list } = at(() =>
+      Promise.resolve(
+        page(
+          Array.from({ length: 1_000 }, (_, i) => `l${String(i)}`),
+          { next: 'n', total: { n: 5_000, is: 'exact' } },
+        ),
+      ),
+    );
+    const h = list();
+    await rest(20);
+    expect([h.result.current.hasMore, leftOf(h.result.current)]).toEqual([false, 4_000]);
+    expect(leftOf({ ...h.result.current, total: { n: 5_000, is: 'at_least' } })).toBeNull();
+    expect(leftOf({ ...h.result.current, total: null, state: 'slow' })).toBeNull();
+    expect(leftOf({ ...h.result.current, total: null, state: 'all' })).toBe(0);
+  });
+});
+
+describe('unit:use-list Enter that waits', () => {
+  const entered = () => {
+    const act_ = vi.fn();
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    const h = renderHook(
+      (p: { words: string; isDone: boolean }) => useEnter(p.words, p.isDone, act_),
+      {
+        initialProps: { words: 'api', isDone: false },
+      },
+    );
+    act(() => {
+      h.result.current();
+    });
+    return { ...h, act_ };
+  };
+  it('acts when the answer comes', () => {
+    const h = entered();
+    h.rerender({ words: 'api', isDone: true });
+    expect(h.act_).toHaveBeenCalledOnce();
+  });
+  it.each([
+    ['a press', () => fireEvent.click(document.body)],
+    ['a key elsewhere', () => fireEvent.keyDown(document.body, { key: 'x' })],
+  ])('%s ends it', (_what, other) => {
+    const h = entered();
+    other();
+    h.rerender({ words: 'api', isDone: true });
+    expect(h.act_).not.toHaveBeenCalled();
+  });
+});
+
 describe('unit:use-list with words', () => {
   const some = (names: readonly string[]) =>
     page(names, { next: 'n', total: { n: 9, is: 'exact' } });
@@ -290,7 +475,120 @@ describe('unit:use-list with words', () => {
   });
 });
 
+describe('unit:use-list with words: nothing is missed', () => {
+  const some = (names: readonly string[], more: Partial<Page> = {}) =>
+    page(names, { next: 'n', total: { n: 9, is: 'exact' }, ...more });
+
+  it('what was found takes the place of the same that nobody had looked up', async () => {
+    const { looked } = at((a) =>
+      Promise.resolve(
+        a.find === undefined
+          ? { ...some([]), items: [{ ...entry('pay_failed'), checked: false }] }
+          : { ...page([]), items: [{ ...entry('pay_failed'), series: { n: 3, is: 'exact' } }] },
+      ),
+    );
+    const h = looked();
+    await rest(20);
+    h.rerender({ words: 'pay' });
+    await rest(REST_MS + 50);
+    expect(h.result.current.rows).toMatchObject([{ checked: true, series: { n: 3 } }]);
+  });
+
+  it('a search for other words that fails: it isn’t whole, and that one is asked again', async () => {
+    let isDown = true;
+    const { alike } = at((a) =>
+      a.find === undefined
+        ? Promise.resolve(some(['x']))
+        : a.find === 'duration' && isDown
+          ? Promise.reject(new ApiError('unavailable', 'x'))
+          : Promise.resolve(page(a.find === 'duration' ? ['a_duration'] : [])),
+    );
+    const h = alike();
+    await rest(20);
+    h.rerender({ words: 'latency' });
+    await rest(REST_MS + 100);
+    expect(h.result.current).toMatchObject({ rows: [], state: 'failed', isHere: false });
+    isDown = false;
+    act(() => {
+      h.result.current.retry();
+    });
+    await rest(50);
+    expect(h.result.current.rows.map((x) => x.name)).toEqual(['a_duration']);
+  });
+
+  it('other words are looked for, however far somebody has scrolled', async () => {
+    let n = 0;
+    const { alike, asks } = at((a) => {
+      if (a.find !== undefined)
+        return Promise.resolve(page(a.find === 'duration' ? ['far_duration'] : []));
+      n += 500;
+      return Promise.resolve(some(Array.from({ length: 500 }, (_, i) => `l${String(n + i)}`)));
+    });
+    const h = alike();
+    await rest(20);
+    act(() => {
+      h.result.current.more();
+    });
+    await rest(20);
+    expect(h.result.current.state).toBe('some');
+    h.rerender({ words: 'latency' });
+    await rest(REST_MS + 100);
+    expect(asks().map((a) => a.find)).toContain('duration');
+    expect(h.result.current.rows.map((x) => x.name)).toEqual(['far_duration']);
+  });
+
+  it('a long text is sent and tried whole; only what the server takes is sent', async () => {
+    const long = 'é'.repeat(200);
+    const own = at(() => Promise.resolve(page([`${long}A`, `${long}B`])));
+    const h = own.search(`${long}B`);
+    await rest(50);
+    expect(new TextEncoder().encode(own.asks()[0]?.find).length).toBeLessThanOrEqual(256);
+    expect(own.asks()[0]?.find).toBe('é'.repeat(128));
+    expect(h.result.current.rows.map((x) => x.name)).toEqual([`${long}B`]);
+    const id = at(() => Promise.resolve(page([])));
+    id.search('c'.repeat(80));
+    await rest(50);
+    expect(id.asks()[0]?.find).toHaveLength(80);
+  });
+
+  it('only the refusal of too few letters is one', async () => {
+    const short = new ApiError('unknown', 'x', {
+      fields: [{ pointer: '/find', messageKey: 'lists.find_short' }],
+    });
+    for (const [e, want] of [
+      [new ApiError('unknown', 'HTTP 500'), { state: 'failed', minFind: 1 }],
+      [short, { state: 'some', minFind: 3 }],
+    ] as const) {
+      const h = at(() => Promise.reject(e)).search('zz');
+      await rest(50);
+      expect(h.result.current).toMatchObject(want);
+    }
+  });
+});
+
 describe('unit:use-list numbers', () => {
+  it('after a read that failed they are asked for again, in a while', async () => {
+    let isDown = true;
+    const { numbers, asks } = at((a) =>
+      isDown
+        ? Promise.reject(new ApiError('unavailable', 'x'))
+        : Promise.resolve({
+            ...page([]),
+            items: (a.only ?? []).map((n) => ({
+              ...entry(n),
+              values: { n: 2, is: 'exact' as const },
+            })),
+          }),
+    );
+    const h = numbers(['a']);
+    await rest(1_000);
+    expect([h.result.current.failed, asks().length]).toEqual([true, 1]);
+    isDown = false;
+    await rest(30_000);
+    expect(h.result.current).toMatchObject({ failed: false });
+    expect(h.result.current.of.get('a')).toEqual({ n: 2, is: 'exact' });
+  });
+
   it('twelve at a time, the next after them; those that had no turn again, but not for ever', async () => {
     const names = Array.from({ length: 14 }, (_, i) => `l${String(i)}`);
     const { numbers, asks } = at((a) => {
@@ -326,7 +624,7 @@ describe('unit:use-list those that don’t fit, where too many do to list them',
     const { fits, asks } = at((a) => Promise.resolve(page((a.only ?? []).filter(isEven))));
     const none = fits(null, names);
     await rest(50);
-    expect([none.result.current.size, asks().length]).toEqual([0, 0]);
+    expect([none.result.current.of.size, asks().length]).toEqual([0, 0]);
     const matchers = [{ label: 'x', op: '=' as const, value: '1' }];
     const h = fits({ kind: 'metrics', matchers, filters: [] }, names);
     await rest(50);
@@ -335,13 +633,37 @@ describe('unit:use-list those that don’t fit, where too many do to list them',
       [20, matchers],
       [5, matchers],
     ]);
-    expect(names.map((n) => h.result.current.get(n))).toEqual(names.map(isEven));
+    expect(names.map((n) => h.result.current.of.get(n))).toEqual(names.map(isEven));
   });
 
   it('a source that is late tells nothing of those that it leaves out', async () => {
     const { fits } = at(() => Promise.resolve(page(['a'], { listed: 'some', reason: 'slow' })));
     const h = fits({ kind: 'metrics', matchers: [], filters: [] }, ['a', 'b']);
     await rest(50);
-    expect([...h.result.current]).toEqual([['a', true]]);
+    expect([...h.result.current.of]).toEqual([['a', true]]);
+  });
+
+  it('… and is asked again when it says so, or by hand', async () => {
+    let n = 0;
+    const { fits } = at(() => {
+      n++;
+      if (n === 1) return Promise.reject(new ApiError('unavailable', 'x'));
+      const late = { listed: 'some', reason: 'slow', retryAt: Date.now() + 5_000 } as const;
+      return Promise.resolve(n === 2 ? page([], late) : page(['a']));
+    });
+    const h = fits({ kind: 'metrics', matchers: [], filters: [] }, ['a', 'b']);
+    await rest(50);
+    expect(h.result.current).toMatchObject({ failed: true });
+    act(() => {
+      h.result.current.retry();
+    });
+    await rest(1_000);
+    expect(h.result.current).toMatchObject({ failed: false });
+    expect(h.result.current.of.size).toBe(0);
+    await rest(6_000);
+    expect([...h.result.current.of]).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
   });
 });

@@ -117,6 +117,10 @@ export function RelabelForm({ b, args, onDone }: FormProps): JSX.Element {
           options={b.labels.map((l) => ({ id: l, text: l }))}
           value={from}
           onSet={setFrom}
+          // Without a metric these are some of all there are.
+          {...(b.named.length === 0
+            ? { own: { value: '', placeholder: '', check: badLabel, onSet: setFrom } }
+            : {})}
         />
       </div>
       <div className={cx(styles['line'])}>
@@ -190,7 +194,13 @@ export function JoinForm({ b, args, onDone }: FormProps): JSX.Element {
       }}
     >
       <span className={cx(styles['title'])}>{ts('join.labels')}</span>
-      <LabelTicks title={ts('join.labels')} labels={b.labels} ticked={from} onSet={setFrom} />
+      <LabelTicks
+        title={ts('join.labels')}
+        labels={b.labels}
+        ticked={from}
+        onSet={setFrom}
+        every={b.named.length === 0 ? b.scope : null}
+      />
       {from.length > 0 && (
         <p className={cx(styles['words'])}>
           <small>{from.join(` ${separator} `)}</small>

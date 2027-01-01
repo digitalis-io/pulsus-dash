@@ -74,6 +74,19 @@ describe('unit:prom-browse-api', () => {
     ]);
   });
 
+  it('a further page of another list says so, and a refusal names its field', async () => {
+    const whole = { ...WHOLE, listed: 'all', min_find: 1, missing: [], items: [] };
+    const a = api(200, { ...whole, changed: true });
+    expect(await (await a.lists).names('demo', { ...ASK, what: 'labels' })).toMatchObject({
+      changed: true,
+    });
+    const fields = [{ pointer: '/find', message_key: 'lists.find_short', message: 'x' }];
+    const b = api(400, { error: { code: 'invalid', message: 'x', fields } });
+    await expect((await b.lists).names('demo', { ...ASK, what: 'labels' })).rejects.toMatchObject({
+      fields: [{ pointer: '/find', messageKey: 'lists.find_short' }],
+    });
+  });
+
   it('asks for values, of a label or of all', async () => {
     const v = { value: 'ab', uses: 0, checked: false };
     const all = { ...WHOLE, listed: 'all', min_find: 1, missing: [] };

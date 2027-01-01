@@ -120,6 +120,7 @@ export const promPageMessages = {
   'metrics.failed': 'The metrics couldn’t be read.',
   'metrics.types': 'Types couldn’t be read.',
   'metrics.names': 'The filters couldn’t be looked up, so all metrics show.',
+  'metrics.fits': 'Of some nobody could say whether they fit.',
   'metrics.broad':
     'The filters only leave things out, and too many metrics fit. Add one that says what you want.',
   'list.some': 'There are more than these. Type to find others.',
@@ -175,6 +176,7 @@ export const promPageMessages = {
   'labels.others.title': 'Not on this metric',
   'labels.reading': 'Reading the labels. The first time takes a few seconds.',
   'labels.failed': 'The labels couldn’t be read.',
+  'labels.names': 'The filters couldn’t be looked up, so all labels show.',
   'labels.none': 'No label by that name.',
   'labels.sides': 'Which side of the query',
   'labels.both': 'Both sides',

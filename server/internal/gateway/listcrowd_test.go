@@ -516,14 +516,20 @@ func TestListsSecondSample(t *testing.T) {
 // The page asks for metrics and labels at once, and the names take half a minute: as soon as they are there the sample is renewed, and
 // nobody has to ask for that or to wait for it.
 func TestListsSampleOnceTheNamesAreThere(t *testing.T) {
-	v := visitLists(t, listgen.Large(), listgen.Options{On: func(r *listgen.Read) {
-		if r.Kind == "labels" {
+	sampled := make(chan struct{})
+	v := unhurried(t, listgen.Large(), listgen.Options{On: func(r *listgen.Read) {
+		switch r.Kind {
+		case "labels":
 			r.Status = 503
+		case "names":
+			<-sampled
 		}
 	}})
+	v.a.prom.lists.longest = listLongest
 	var wg sync.WaitGroup
 	wg.Go(func() { v.metrics("") })
 	few := v.labels(`,"limit":200`)
+	close(sampled)
 	wg.Wait()
 	if few.Basis.Of != "sample" || *few.Basis.LookedAt > 10 {
 		t.Fatalf("without the names: %+v", few.Basis)
