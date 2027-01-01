@@ -653,8 +653,9 @@ jq '{traces, node: (.nodes[] | select(.value.value == "made-up-payments")), call
 - **Both sides of a call are one call, and each attempt is one.** `failed` is the share of which one of the sides failed. `waited` is the share that the caller waited for, 0 for messages that are only sent. A value can call itself: then `from` and `to` are the same.
 - **What sent no steps of its own** is there too, with `"recorded": false`: a database, or another company's service. Its `attribute` and `value` are what its callers say of it; without a `value` nobody says what it is. Its numbers are its callers': how often, with what luck and how long they waited.
   Which attribute names it is found by rule, and `outside` lists those that were found, in order. To have another one tried first, send `"outside": {"scope": "span", "key": "…"}`.
-- **If nobody recorded taking a call**, its step is late or lost, or whoever was called is down. It is counted for a value only if the recorded calls tell that it went there: by an address that leads there, or because all others of the same name from the same value did and no more of them lack a taker than have one. `infos` says how many.
-  Else it goes to a box that is named by an attribute, or to the one without a name. So failures in the box without a name may be those of a value that is on the map.
+- **If nobody recorded taking a call**, its step is late or lost, or whoever was called is down. It is counted for a value only if that is proven: by an address with the value's own name, or because recorded calls just like it, of the same step name and from the same value, went there alone, and no more of them lack a taker than have one. `infos` says how many.
+  Else it goes to a box that is named by an attribute, or to the one without a name. `infos` says how many it isn't known of who was called, and how many of them failed; and every value that they may have been to has them as `untold`, such as `{"count": 30, "failed": 1}`. **A value with `untold` failures may be worse off than its numbers say.**
+  Where nothing at all tells two calls apart, a few failures of a service that records nothing can still be counted for the only other one called so.
 
 For all six:
 
