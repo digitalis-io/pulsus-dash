@@ -28,6 +28,9 @@ type (
 	cond    func(*step) bool
 )
 
+// noParent is how the source writes that a step has no parent (asked on 2026-12-31).
+const noParent = "0000000000000000"
+
 var kindNames = []keyword{"unspecified", "internal", "server", "client", "producer", "consumer"}
 var statusNames = []keyword{"unset", "ok", "error"}
 
@@ -73,6 +76,9 @@ func (f field) of(s *step) any {
 	case "span:id":
 		return s.ID
 	case "span:parentID":
+		if s.Parent == "" {
+			return noParent
+		}
 		return s.Parent
 	case "rootName":
 		return s.first.Name
@@ -379,7 +385,8 @@ func (f field) fits(op string, v any) string {
 	return ""
 }
 
-// compareWith is `f op v`; an attribute that isn't there meets only `= nil`.
+// compareWith is `f op v`; an attribute that isn't there meets only `= nil`. The source differs in one thing (asked on
+// 2026-12-31): there `!= "x"` doesn't find a number. The client's tests have the same reader, so both change together.
 func compareWith(f field, op string, v any) (cond, error) {
 	if v == nil {
 		if f.scope == "" {

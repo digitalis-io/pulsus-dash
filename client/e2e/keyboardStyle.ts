@@ -74,8 +74,14 @@ export async function styleSection(s: Script): Promise<void> {
    */
   const everyRadio = async (group: string, stop: RegExp, options: readonly string[]) => {
     const radios = section.getByRole('radiogroup', { name: group, exact: true });
+    const isInside = () => radios.evaluate((e) => e.contains(document.activeElement));
     for (const o of options) {
       await s.focus(stop);
+      // Another group of the editor can have an option of the same name.
+      for (let k = 0; k < 4 && !(await isInside()); k++) {
+        await press('Tab');
+        await s.focus(stop);
+      }
       const want = new RegExp(`^radio "${o}"( #\\d+)?$`);
       for (const key of ['ArrowRight', 'ArrowLeft'] as const) {
         for (let k = 0; k < 3 && !want.test(await h.focusName()); k++) await press(key);

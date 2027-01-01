@@ -194,6 +194,9 @@ function useSelectionIndicator(key: string) {
     const root = nav.current;
     const mark = indicator.current;
     if (root === null || mark === null) return undefined;
+    // The boards' list leaves room for these (`--tree-height`).
+    const entries = root.querySelectorAll('[data-entries] > li').length;
+    root.style.setProperty('--entries', String(entries));
     const scroller = root.querySelector<HTMLElement>('[data-sidebar-groups]');
     let frame = 0;
     let placed: { readonly row: HTMLElement; readonly top: number } | null = null;
@@ -303,12 +306,12 @@ export function Sidebar({ state, onToggle, sheet = false, hidden = false }: Side
             </BoardsNav>
           </ul>
           {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.explore')}</h2>}
-          <ul className={cx(styles['list'])}>
+          <ul className={cx(styles['list'])} data-entries="">
             <NavLink item={METRICS} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={LOGS} collapsed={collapsed} showLabel={showLabel} />
           </ul>
           {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
-          <ul className={cx(styles['list'])}>
+          <ul className={cx(styles['list'])} data-entries="">
             <NavLink item={HISTORY} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={SILENCES} collapsed={collapsed} showLabel={showLabel} />
