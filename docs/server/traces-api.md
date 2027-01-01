@@ -165,7 +165,7 @@ Those of [the other query routes](pulsusdb.md#errors-t06-52), with `planned` on 
 
 ## Tests
 
-`unit:traces-plan`, `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `prop:trace-filters` (texts with odd brackets, quotes and variables find nothing beside a filter that nothing meets), and `itest:traceql`: five small reads of a real source, when
+`unit:traces-plan`, `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `prop:trace-filters` (texts with odd brackets, quotes and variables find nothing beside a filter that nothing meets), and `itest:traceql`: a few small reads of a real source, when
 `DASH_CONTRACT_PULSUSDB_URL` is set; four more for one trace, and three for the lists.
 
 Of the lists: `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`, `unit:held-parity`.

@@ -522,9 +522,12 @@ PromQL queries, data-source check and `/prom/*` reads of #62) and one
 - boards (#61): `conflict` and `invalid`. An `invalid` error carries `fields`
   (`{pointer, messageKey}`), and a stale etag is a `BoardConflictError` carrying the `current`
   board;
-- queries (#62): `queryInvalid`, `tooBroad`, `timeout`, `unavailable`, `busy` and `badResponse`.
+- queries (#62): `queryInvalid`, `tooBroad`, `timeout`, `unavailable`, `busy`, `badResponse` and `partNotLoaded` (the browser
+  couldn't load the code that reads the answer).
   `detail` carries the BFF's `queryId`, the error `position` (a byte offset into the query,
   T09-009) and its `hint`.
+
+A `queryInvalid` carries `fields` too, with the server's reason by its key, such as `traces.two_steps`.
 
 `fields` is `[]` and `detail` is `{}` when there is nothing to carry.
 `createApi()` returns `HttpApi` when `VITE_API_MODE` is `http`, else `StubApi`. It tests the build-time
@@ -592,13 +595,14 @@ The query and check methods map the BFF's answers
 | Response | `ApiError` |
 |---|---|
 | 400 `virtual_unsupported` (a reserved selector) | `queryInvalid`, `detail.hint` |
-| 400 with `fields[0].pointer` `/query` (PulsusDB rejected the query) | `queryInvalid`, `detail.position` (from `hint.position.offset`) and `detail.queryId` when present |
+| 400 with `fields[0].pointer` `/query` (PulsusDB rejected the query) | `queryInvalid`, `fields` with the server's keys, `detail.position` (from `hint.position.offset`) and `detail.queryId` when present |
 | other 400, 413 | `unknown` with the envelope's message |
 | 422 | `tooBroad`, `detail.hint` (`action: narrow`) |
 | 429 | `busy` |
 | 502, 503 | `unavailable`, `detail.hint` (`reason`) |
 | 504 | `timeout` |
 | 200 that the decoder refuses | `badResponse`, the message naming the JSON pointer of the bad element |
+| 200 whose decoder couldn't be loaded | `partNotLoaded`: a reload of the page helps ([code splitting](code-splitting.md)) |
 
 A connection reset in the middle of a range body (the BFF's abort after a failure) is a `network`
 error, never a partial result.

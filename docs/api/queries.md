@@ -667,6 +667,7 @@ jq '. + {query: "{ }", by: [{scope: "resource", key: "service.name"}], usual: tr
 - `usual` is the same length of time a day before. It isn't there when that time has no such step. If it couldn't be read, or not to its end, it isn't there either and `completeness` says so; the same goes for `line`.
 - With `points`, 1 to 48, each row has a `line`: how many steps there were in equal slices of the time. Only slices that lie wholly in it are there, so there may be fewer.
 - **Some hundreds of values are the most.** The source gives at most 1,000 numbers a read, and there is one for each value and status (`unset`, `ok`, `error`) of its steps: so more than 500 values that each have two are refused with 422, and perhaps fewer, as each also has two lengths. Of more than 500 that weren't refused, the 500 with the most steps come back.
+- `stopped` is true when the source didn't count to the end: then the numbers of all rows are too small. When only rows were left out it is false, the numbers of the others are whole, and `completeness` says what is missing.
 - For a few attributes the source writes the text `nil` for steps without them. That is `null` here, and `infos` says so.
 
 **What is different about some requests**: those that began in a time and took a length, against all others of the query.

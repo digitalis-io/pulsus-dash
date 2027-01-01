@@ -1,15 +1,16 @@
 /**
- * The requests of the stub, one every ten seconds, each made up from the second it began. On every other day, from
- * minute 20 to 40 of an hour, one in three is slow: three attempts of the fraud check time out. So such a day has
- * another one before it that is as usual. One request in 41 fails at its first step.
+ * The requests of the stub, one every four seconds, each made up from the second it began. Four in ten are answered from
+ * a cache in some 10 ms, the others take most of a second. On every other day, from minute 20 to 40 of an hour, one in
+ * three is slow: three attempts of the fraud check time out. So such a day has another one before it that is as usual. One
+ * request in 41 fails at its first step.
  */
 import type { TraceAttribute, TraceKeyAttribute, TraceValue } from '../../traces';
 import { attributeText } from '../../traces';
 
-const EVERY = 10;
+const EVERY = 4;
 export const MS = 1e6;
 /** The most requests the stub looks at, the newest ones; past it an answer says that it is cut. */
-const MOST = 100_000;
+const MOST = 25_000;
 
 export const PLACE: TraceKeyAttribute = { scope: 'resource', key: 'service.name' };
 export const REGION: TraceKeyAttribute = { scope: 'resource', key: 'cloud.region' };
@@ -38,18 +39,35 @@ export interface Made {
 /** The duration of the two fixtures the requests are drawn after, in ms: `typical` and `quick`. */
 export const DREW = { slow: 2840, quick: 818 };
 
+/** A number from 0 to 1 that is always the same for `n`. */
+function chance(n: number): number {
+  let t = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+  t = Math.imul(t ^ (t >>> 13), 0xc2b2ae35);
+  return ((t ^ (t >>> 16)) >>> 0) / 2 ** 32;
+}
+
+/** Most are near `ms`, a few far from it. */
+const about = (ms: number, n: number): number =>
+  ms * Math.exp(1.1 * (chance(n) + chance(n + 7e8) + chance(n + 9e8) - 1.5));
+
 export function madeAt(sec: number): Made {
   const n = sec / EVERY;
   const slow =
     n % 3 === 0 && Math.floor(sec / 1200) % 3 === 1 && Math.floor(sec / 86_400) % 2 === 1;
-  const ns = (slow ? DREW.slow : 640 + ((n * 37) % 180)) * MS;
+  const cached = chance(n + 5e8) < 0.4;
+  const ms = slow ? 2050 + 2600 * chance(n) ** 1.5 : about(cached ? 9 : 560, n);
+  const ns = Math.round(ms * MS);
   return { sec, slow, failed: n % 41 === 0, ns, region: REGIONS[n % 3] ?? '' };
 }
+
+/** When the request of a second began, in ms: within the second, so that no slice of time begins with it. */
+export const msOf = (sec: number): number => sec * 1000 + 500;
 
 /** The requests of a time in ms, the most recent first, and whether there were more. */
 export function requests(from: number, to: number, most = MOST) {
   const of: Made[] = [];
-  for (let s = Math.floor(to / 1000 / EVERY) * EVERY; s * 1000 >= from; s -= EVERY) {
+  for (let s = Math.floor(to / 1000 / EVERY) * EVERY; msOf(s) >= from; s -= EVERY) {
+    if (msOf(s) > to) continue;
     if (of.length >= most) return { of, truncated: true };
     of.push(madeAt(s));
   }
@@ -78,12 +96,12 @@ export const PLACES: readonly (readonly [name: string, tier: number, ms: number,
 
 /** The steps of `r` that `by` tells apart; one without a value for an attribute the stub doesn't know. */
 export function callsOf(r: Made, by: TraceAttribute | undefined): readonly Call[] {
-  const scale = r.slow ? 1 : r.ns / (DREW.quick * MS);
+  const scale = r.ns / ((r.slow ? DREW.slow : DREW.quick) * MS);
   const all = { value: null, ns: r.ns, failed: r.failed };
   if (by === undefined) return [all];
   if (isSame(by, REGION)) return [{ ...all, value: text(r.region) }];
   if (isSame(by, ATTEMPT)) {
-    const ns = r.slow ? 604 * MS : Math.round(38 * MS * scale);
+    const ns = Math.round((r.slow ? 604 : 38) * MS * scale);
     return (r.slow ? [1, 2, 3] : [1]).map((n) => ({ value: whole(n), ns, failed: r.slow }));
   }
   if (!isSame(by, PLACE)) return [all];

@@ -63,6 +63,14 @@ const LOGS: NavItem = {
   module: 'logs',
   ids: ['logs'],
 };
+const TRACES: NavItem = {
+  label: 'nav.traces',
+  note: 'nav.tracesNote',
+  icon: 'list-tree',
+  path: 'query/traceql',
+  module: 'traces',
+  ids: ['traces'],
+};
 const HISTORY: NavItem = {
   label: 'nav.alertHistory',
   icon: 'history',
@@ -309,6 +317,7 @@ export function Sidebar({ state, onToggle, sheet = false, hidden = false }: Side
           <ul className={cx(styles['list'])} data-entries="">
             <NavLink item={METRICS} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={LOGS} collapsed={collapsed} showLabel={showLabel} />
+            <NavLink item={TRACES} collapsed={collapsed} showLabel={showLabel} />
           </ul>
           {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
           <ul className={cx(styles['list'])} data-entries="">

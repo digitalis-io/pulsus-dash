@@ -224,7 +224,7 @@ describe('unit:traces-api', () => {
 });
 
 describe('unit:traces-stub', () => {
-  const HOUR = { query: '{ }', from: 1_800_000_000_000, to: 1_800_003_600_000 };
+  const HOUR = { query: '{ nestedSetParent < 0 }', from: 1_800_000_000_000, to: 1_800_003_600_000 };
 
   it('finds requests and opens each of them', async () => {
     const found = await stubTraces.range('demo', { ...HOUR, width_px: 100, limit: 5 });
@@ -238,7 +238,7 @@ describe('unit:traces-stub', () => {
     expect(isApiError(await why(read(stubTraces, 'ff')), 'notFound')).toBe(true);
     const time = await stubTraces.range('demo', {
       ...HOUR,
-      query: '{ } | count_over_time()',
+      query: '{ nestedSetParent < 0 } | count_over_time()',
       width_px: 100,
     });
     expect(time.kind).toBe('series');
@@ -247,7 +247,7 @@ describe('unit:traces-stub', () => {
   it('its numbers agree with each other, and the same time has the same', async () => {
     const by = [{ scope: 'resource', key: 'cloud.region' }] as const;
     const g = await stubTraces.groups('demo', { ...HOUR, by: [...by], usual: true, points: 4 });
-    expect(g.rows.reduce((n, r) => n + r.count, 0)).toBe(361);
+    expect(g.rows.reduce((n, r) => n + r.count, 0)).toBe(900);
     expect(g.rows.every((r) => r.line?.length === 4 && r.usual !== undefined)).toBe(true);
     expect(
       await stubTraces.groups('demo', { ...HOUR, by: [...by], usual: true, points: 4 }),
@@ -285,11 +285,13 @@ describe('unit:traces-stub', () => {
   });
 
   it('a request opens as it is listed: its time, its failures, its region and who held it', async () => {
-    const found = await stubTraces.range('demo', { ...HOUR, width_px: 100, limit: 200 });
+    const found = await stubTraces.range('demo', { ...HOUR, width_px: 100, limit: 1000 });
     if (found.kind !== 'traces') throw new Error('a search answered numbers');
     const ids = found.traces.map((t) => t.trace_id);
+    const slowOnes = found.traces.filter((t) => t.duration_ns > 2e9).map((t) => t.trace_id);
     const { traces } = await stubTraces.held('demo', {
-      trace_ids: ids.slice(0, 50),
+      // The most recent, and some of those that are slow.
+      trace_ids: [...ids.slice(0, 25), ...slowOnes.slice(0, 25)],
       from: HOUR.from,
       to: HOUR.to,
       split: SPLIT,
@@ -328,10 +330,49 @@ describe('unit:traces-stub', () => {
     }
   });
 
+  it('finds what the query asks for: the steps of a place, those that failed, two steps of one request', async () => {
+    const count = async (query: string) => {
+      const by = [{ intrinsic: 'name' }] as const;
+      const { rows } = await stubTraces.groups('demo', { ...HOUR, query, by: [...by], points: 1 });
+      return rows.map((r) => r.values[0]?.value).sort();
+    };
+    expect(await count('{ resource.service.name = "made-up-orders" && kind = server }')).toEqual([
+      'POST /orders',
+    ]);
+    expect(await count('{ span.attempt = 3 && status = error }')).toEqual(['call fraud /score']);
+    expect(await count('{ span.attempt = "3" }')).toEqual([]);
+    const search = async (query: string) => {
+      const a = await stubTraces.range('demo', { ...HOUR, query, width_px: 1, limit: 1000 });
+      return a.kind === 'traces' ? a.traces : [];
+    };
+    const both = await search('{ nestedSetParent < 0 } && { span.attempt = 3 }');
+    expect(both.length).toBeGreaterThan(20);
+    expect(both.every((t) => t.duration_ns > 2e9 && t.matched === 2)).toBe(true);
+    expect(await search('{ nestedSetParent < 0 && duration > 2s }')).toHaveLength(both.length);
+    const rows = await stubTraces.range('demo', {
+      ...HOUR,
+      query: '{ nestedSetParent < 0 && duration > 2s } | histogram_over_time(duration)',
+      width_px: 60,
+    });
+    if (rows.kind !== 'series') throw new Error('durations over time answered a search');
+    // Doublings, the upper end of each.
+    const ends = rows.frames.map((f) => Math.log2(Number(f.labels['__bucket']) * 1e9));
+    expect(ends.sort()).toEqual([31, 32, 33]);
+    const all = rows.frames.flatMap((f) => f.values as number[]);
+    expect(all.reduce((a, b) => a + b, 0)).toBe(both.length);
+  });
+
   it('counts a day whole, and says so when it does not', async () => {
     const day = { ...HOUR, to: HOUR.from + 86_400_000 };
     const by = [{ scope: 'span', key: 'attempt' }] as const;
-    const g = await stubTraces.groups('demo', { ...day, by: [...by], usual: true, points: 6 });
+    const query = '{ span.attempt != nil }';
+    const g = await stubTraces.groups('demo', {
+      ...day,
+      query,
+      by: [...by],
+      usual: true,
+      points: 6,
+    });
     expect(g.rows.length).toBeGreaterThan(1);
     expect(g.completeness.truncated).toBe(false);
     // Every row has what was asked for, whatever the attribute; the first has a number for its value.
@@ -339,12 +380,13 @@ describe('unit:traces-stub', () => {
     expect(g.rows[0]?.values).toEqual([{ type: 'int', value: '1' }]);
     const time = await stubTraces.range('demo', {
       ...day,
-      query: '{ } | count_over_time()',
+      query: '{ nestedSetParent < 0 } | count_over_time()',
       width_px: 100,
     });
     if (time.kind !== 'series') throw new Error('numbers over time answered a search');
     const counts = time.frames[0]?.values as number[];
-    expect(counts.reduce((a, b) => a + b, 0)).toBe(8641);
+    // One of the slice before, whose number is the first.
+    expect(counts.slice(1).reduce((a, b) => a + b, 0)).toBe(21_600);
     expect(counts.every((n) => n > 0)).toBe(true);
     const year = await stubTraces.groups('demo', {
       ...day,

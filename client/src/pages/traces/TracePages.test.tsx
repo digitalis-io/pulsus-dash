@@ -1,15 +1,24 @@
-/** unit:trace-routes (IA-022): the four pages of `query/traceql` by their addresses, and none of them in the menu. */
+/** unit:trace-routes (IA-022): the four pages of `query/traceql` by their addresses, and the first of them in the menu. */
 import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import '../../test/editorDom';
-import { renderApp } from '../../test/renderApp';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { locationOf, renderApp } from '../../test/renderApp';
 
 const ID = '7ACE0000000000000000000000000001';
 
+beforeEach(installResizeObserver);
+
 describe('unit:trace-routes', () => {
+  it.each(['', '/'])('query/traceql%s finds traces', async (path) => {
+    renderApp(`/t/demo/query/traceql${path}`);
+    expect(await screen.findByRole('region', { name: 'What to find' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Traces' })).toBeInTheDocument();
+    const way = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(way.getByText('Query')).toBeInTheDocument();
+  });
+
   it.each([
-    ['', 'Traces'],
-    ['/', 'Traces'],
     ['/compare', 'Two traces'],
     ['/map', 'Map of calls'],
     ['/map/', 'Map of calls'],
@@ -38,11 +47,15 @@ describe('unit:trace-routes', () => {
     },
   );
 
-  it('nothing in the menu leads there', async () => {
-    renderApp('/t/demo/boards');
-    const menu = await screen.findByRole('navigation', { name: 'Main' });
-    for (const a of within(menu).getAllByRole('link')) {
-      expect(a.getAttribute('href')).not.toContain('traceql');
-    }
+  it('TraceQL in the menu leads to the first, and Traces above a trace leads back', async () => {
+    const { user, router } = renderApp(`/t/demo/query/traceql/trace/${ID}?from=now-6h&to=now`);
+    const way = within(await screen.findByRole('navigation', { name: 'Breadcrumb' }));
+    await user.click(way.getByRole('link', { name: 'Traces' }));
+    expect(await screen.findByRole('region', { name: 'What to find' })).toBeInTheDocument();
+    expect(locationOf(router)).toBe('/t/demo/query/traceql?from=now-6h&to=now&refresh=off');
+    const menu = within(screen.getByRole('navigation', { name: 'Main' }));
+    const link = menu.getByRole('link', { name: 'TraceQL traces' });
+    expect(link).toHaveAttribute('aria-current', 'page');
+    expect(link).toHaveAttribute('href', '/t/demo/query/traceql?from=now-6h&to=now&refresh=off');
   });
 });

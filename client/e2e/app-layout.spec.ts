@@ -140,6 +140,7 @@ test.describe('e2e:app-layout', () => {
     for (const [name, path] of [
       ['PromQL metrics', '/t/demo/query/promql'],
       ['LogQL logs', '/t/demo/query/logql'],
+      ['TraceQL traces', '/t/demo/query/traceql'],
       ['Admin', '/t/demo/admin'],
       ['Boards', '/t/demo/boards'],
     ] as const) {
