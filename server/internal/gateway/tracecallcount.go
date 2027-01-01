@@ -261,6 +261,9 @@ func (c *callCount) one(x *callTrace, stopped bool) {
 	}
 	for i := range x.steps {
 		s := &x.steps[i]
+		if s.again {
+			continue
+		}
 		if p := s.parent; p >= 0 && s.in == x.steps[p].in && !arrived[i] && s.kind != tracefacts.Client && s.kind != tracefacts.Producer {
 			c.innerAll++
 			for k, v := range s.texts {

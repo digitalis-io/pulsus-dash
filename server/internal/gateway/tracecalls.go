@@ -92,6 +92,9 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	s := newLeftOut()
 	every, _ := q.steps.AllSteps()
 	countable := every.Whole()
+	if countable { // also the requests whose first step was lost, since the source counts their steps, too
+		q.steps = every
+	}
 
 	// 1. The sample.
 	sample, missed, err := a.sampleTraces(ctx, t, q, q.from, q.to, c.traces, callTimes)
