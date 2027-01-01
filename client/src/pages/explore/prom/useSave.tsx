@@ -53,6 +53,11 @@ export interface SaveInput {
   /** The letter of the query whose line the Inspector is about; null: of none. */
   readonly inspected: RefObject<string | null>;
   readonly announce: (words: string) => void;
+  /** Something is typed that hasn't run. */
+  readonly isTyped: boolean;
+  readonly buttonRef: RefObject<HTMLButtonElement | null>;
+  /** Saves what the page asks for under a name; null: this person may not. */
+  readonly onQuery: (() => void) | null;
 }
 
 export interface Save {
@@ -84,6 +89,7 @@ function ofLine(req: InspectRequest): InspectRequest {
 
 export function useSave(p: SaveInput): Save {
   const { tenant, asks, hand, drawing, vis, rank, sort, filters, inspected, announce } = p;
+  const { buttonRef: saveRef } = p;
   const { queries, cmp, line } = asks;
   const { now } = drawing;
   const time = useTimeContext();
@@ -143,7 +149,6 @@ export function useSave(p: SaveInput): Save {
   const addedLink = useRef<HTMLAnchorElement>(null);
   /** For which query the filters don't fit in. */
   const [cannotAdd, setCannotAdd] = useState<string | null>(null);
-  const saveRef = useRef<HTMLButtonElement>(null);
   const onPanel = forPanel(now);
   const no = whyNoPanel(now);
   const onBoard = () => {
@@ -187,6 +192,7 @@ export function useSave(p: SaveInput): Save {
 
   const letters = onPanel.length > 1 ? onPanel.map((x) => x.letter) : [];
   const noBoard = no === null ? null : noPanelText(no, isSeveral);
+  const hasRun = !(isAlone(queries) && q.trim() === '');
   const isAlertable = mayAlert && q.trim() !== '';
   const notes = [
     ...(isSeveral && isAlertable ? [tq('save.of', { letter })] : []),
@@ -203,7 +209,9 @@ export function useSave(p: SaveInput): Save {
     menu: (
       <SaveMenu
         buttonRef={saveRef}
-        isEnabled={!(isAlone(queries) && q.trim() === '')}
+        isEnabled={hasRun || p.isTyped}
+        hasRun={hasRun}
+        onQuery={p.onQuery}
         onAlert={
           mayAlert
             ? () => {

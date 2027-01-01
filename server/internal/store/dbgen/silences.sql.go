@@ -13,8 +13,8 @@ import (
 
 const activeSilences = `-- name: ActiveSilences :many
 SELECT s.id, s.uid, s.etag, s.scope::text AS scope, s.schedule::text AS schedule, s.alert_keys, s.reason, s.created_by_kind, s.created_by,
-  w.ends_at::timestamptz AS ends_at
-FROM (SELECT x.silence_id, max(x.ends_at) AS ends_at FROM silence_windows x WHERE x.org_id = $1
+  w.ends_at::timestamptz AS ends_at, greatest(w.starts_at, s.updated_at)::timestamptz AS since
+FROM (SELECT x.silence_id, min(x.starts_at) AS starts_at, max(x.ends_at) AS ends_at FROM silence_windows x WHERE x.org_id = $1
     AND x.ends_at > $2::timestamptz AND x.starts_at <= $2::timestamptz GROUP BY x.silence_id) w
 JOIN silences s ON s.org_id = $1 AND s.id = w.silence_id AND s.ended_at IS NULL
 ORDER BY s.uid COLLATE "C"
@@ -36,9 +36,11 @@ type ActiveSilencesRow struct {
 	CreatedByKind string
 	CreatedBy     pgtype.UUID
 	EndsAt        pgtype.Timestamptz
+	Since         pgtype.Timestamptz
 }
 
-// ActiveSilences are those with a window at now, and when that window ends.
+// ActiveSilences are those with a window at now, when that window ends, and since when the silence holds as it is now: the start of the
+// window, or its last change after that.
 func (q *Queries) ActiveSilences(ctx context.Context, arg ActiveSilencesParams) ([]ActiveSilencesRow, error) {
 	rows, err := q.db.Query(ctx, activeSilences, arg.OrgID, arg.Now)
 	if err != nil {
@@ -59,6 +61,7 @@ func (q *Queries) ActiveSilences(ctx context.Context, arg ActiveSilencesParams) 
 			&i.CreatedByKind,
 			&i.CreatedBy,
 			&i.EndsAt,
+			&i.Since,
 		); err != nil {
 			return nil, err
 		}
@@ -399,6 +402,212 @@ func (q *Queries) MessagesOnTheirWay(ctx context.Context, arg MessagesOnTheirWay
 	return n, err
 }
 
+const nextEpisodes = `-- name: NextEpisodes :many
+WITH RECURSIVE f(k, at) AS (
+  SELECT u.k, u.e FROM ROWS FROM (unnest($2::bytea[]), unnest($3::timestamptz[])) AS u(k, e)
+  UNION SELECT a.alert_key, a.ends_at FROM f JOIN notify_alerts a ON a.org_id = $1 AND a.alert_key = f.k AND a.starts_at = f.at
+    AND a.ends_at IS NOT NULL)
+SELECT DISTINCT a.alert_key, a.starts_at, a.state FROM f JOIN notify_alerts a ON a.org_id = $1 AND a.alert_key = f.k AND a.starts_at = f.at
+`
+
+type NextEpisodesParams struct {
+	OrgID     pgtype.UUID
+	AlertKeys [][]byte
+	Ends      []pgtype.Timestamptz
+}
+
+type NextEpisodesRow struct {
+	AlertKey []byte
+	StartsAt pgtype.Timestamptz
+	State    string
+}
+
+// NextEpisodes are the episodes that follow those of the alerts that end at ends without a break, however many, in whatever group they have
+// a copy, each once.
+func (q *Queries) NextEpisodes(ctx context.Context, arg NextEpisodesParams) ([]NextEpisodesRow, error) {
+	rows, err := q.db.Query(ctx, nextEpisodes, arg.OrgID, arg.AlertKeys, arg.Ends)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NextEpisodesRow
+	for rows.Next() {
+		var i NextEpisodesRow
+		if err := rows.Scan(&i.AlertKey, &i.StartsAt, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openEpisodes = `-- name: OpenEpisodes :many
+
+SELECT DISTINCT ON (a.alert_key) a.alert_key, a.starts_at, a.state, a.labels FROM notify_alerts a
+WHERE a.org_id = $1 AND a.ends_at IS NULL ORDER BY a.alert_key, a.starts_at DESC
+`
+
+type OpenEpisodesRow struct {
+	AlertKey []byte
+	StartsAt pgtype.Timestamptz
+	State    string
+	Labels   []byte
+}
+
+// The marks of silenced alerts: what people see. No decision reads them.
+// OpenEpisodes are the alerts that run, each once, as the dispatcher knows them.
+func (q *Queries) OpenEpisodes(ctx context.Context, orgID pgtype.UUID) ([]OpenEpisodesRow, error) {
+	rows, err := q.db.Query(ctx, openEpisodes, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenEpisodesRow
+	for rows.Next() {
+		var i OpenEpisodesRow
+		if err := rows.Scan(
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.State,
+			&i.Labels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openMarks = `-- name: OpenMarks :many
+SELECT m.rule_id, m.labels_hash, m.starts_at, m.state, m.silence_id, m.muted_from,
+  (SELECT w.ends_at FROM silence_windows w WHERE w.org_id = m.org_id AND w.silence_id = m.silence_id AND w.starts_at <= m.muted_from
+    ORDER BY w.starts_at DESC LIMIT 1) AS window_end
+FROM silenced_alerts m WHERE m.org_id = $1 AND m.muted_to IS NULL
+`
+
+type OpenMarksRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	StartsAt   pgtype.Timestamptz
+	State      string
+	SilenceID  pgtype.UUID
+	MutedFrom  pgtype.Timestamptz
+	WindowEnd  pgtype.Timestamptz
+}
+
+// OpenMarks are the marks without an end, with the end of the window that each began in.
+func (q *Queries) OpenMarks(ctx context.Context, orgID pgtype.UUID) ([]OpenMarksRow, error) {
+	rows, err := q.db.Query(ctx, openMarks, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenMarksRow
+	for rows.Next() {
+		var i OpenMarksRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.StartsAt,
+			&i.State,
+			&i.SilenceID,
+			&i.MutedFrom,
+			&i.WindowEnd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openNewMarks = `-- name: OpenNewMarks :exec
+INSERT INTO silenced_alerts (org_id, rule_id, labels_hash, starts_at, state, silence_id, muted_from)
+SELECT $1::uuid, u.r, u.h, u.s, u.st, u.i, greatest(u.f, (SELECT max(m.muted_to) FROM silenced_alerts m WHERE m.org_id = $1
+  AND m.rule_id = u.r AND m.labels_hash = u.h AND (m.silence_id = u.i) IS TRUE))
+FROM ROWS FROM (unnest($2::uuid[]), unnest($3::bytea[]), unnest($4::timestamptz[]),
+  unnest($5::text[]), unnest($6::uuid[]), unnest($7::timestamptz[])) AS u(r, h, s, st, i, f)
+ON CONFLICT DO NOTHING
+`
+
+type OpenNewMarksParams struct {
+	OrgID        pgtype.UUID
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	Starts       []pgtype.Timestamptz
+	States       []string
+	SilenceIds   []pgtype.UUID
+	Froms        []pgtype.Timestamptz
+}
+
+// OpenNewMarks writes marks that begin at froms, but never before the end of the last one of the same alert and silence: under a leader whose clock is
+// behind the last one's a run can take the place, and the start, of the one before. IS TRUE keeps the planner to the primary key: for a table that it
+// has no statistics of it would take the index by silence, and read all marks of a broad one for each new one.
+func (q *Queries) OpenNewMarks(ctx context.Context, arg OpenNewMarksParams) error {
+	_, err := q.db.Exec(ctx, openNewMarks,
+		arg.OrgID,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.Starts,
+		arg.States,
+		arg.SilenceIds,
+		arg.Froms,
+	)
+	return err
+}
+
+const pruneMarks = `-- name: PruneMarks :execrows
+DELETE FROM silenced_alerts d WHERE d.org_id = $1 AND (d.rule_id, d.labels_hash, d.silence_id, d.starts_at, d.state, d.muted_from) IN (
+  SELECT m.rule_id, m.labels_hash, m.silence_id, m.starts_at, m.state, m.muted_from FROM silences s
+  JOIN silenced_alerts m ON m.org_id = s.org_id AND m.silence_id = s.id AND m.muted_from < pulsus_floor('alert_history') AND m.muted_to < pulsus_floor('alert_history')
+  WHERE s.org_id = $1 LIMIT $2::int)
+`
+
+type PruneMarksParams struct {
+	OrgID pgtype.UUID
+	N     int32
+}
+
+// PruneMarks deletes at most n marks that ended before the organisation's alert history begins.
+func (q *Queries) PruneMarks(ctx context.Context, arg PruneMarksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneMarks, arg.OrgID, arg.N)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pruneSilences = `-- name: PruneSilences :execrows
+DELETE FROM silences d WHERE d.org_id = $1 AND d.last_end < pulsus_floor('alert_history') AND NOT d.wake_pending AND d.id IN (
+  SELECT s.id FROM silences s WHERE s.org_id = $1 AND s.last_end < pulsus_floor('alert_history') AND NOT s.wake_pending
+    AND NOT EXISTS (SELECT 1 FROM silenced_alerts m WHERE m.org_id = s.org_id AND m.silence_id = s.id)
+  ORDER BY s.last_end LIMIT $2::int)
+`
+
+type PruneSilencesParams struct {
+	OrgID pgtype.UUID
+	N     int32
+}
+
+// PruneSilences deletes, with their windows, at most n silences whose last window ended before that and that no mark names. One that waits for
+// the leader's wake stays.
+func (q *Queries) PruneSilences(ctx context.Context, arg PruneSilencesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneSilences, arg.OrgID, arg.N)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const putSilenceWindows = `-- name: PutSilenceWindows :exec
 INSERT INTO silence_windows AS w (org_id, silence_id, starts_at, ends_at, planned_end, ended_by_kind, ended_by)
 SELECT $1::uuid, $2::uuid, u.s, u.e, u.p, nullif(u.k, ''), u.b
@@ -467,6 +676,61 @@ func (q *Queries) RuleScopeFacts(ctx context.Context, arg RuleScopeFactsParams) 
 	for rows.Next() {
 		var i RuleScopeFactsRow
 		if err := rows.Scan(&i.ID, &i.Path, &i.Boards); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const runEnds = `-- name: RunEnds :many
+SELECT u.n::bigint AS n, (CASE WHEN c.n > 0 THEN c.at ELSE
+  (SELECT min(t.at) FROM (SELECT x.at FROM alert_transitions x WHERE x.org_id = $1 AND x.rule_id = u.r AND x.labels_hash = u.h
+    AND x.at > u.s AND x.at < u.b AND x.kind = 'state' AND x.to_state <> u.st AND x.to_state <> 'paused' OFFSET 0) t) END)::timestamptz AS ends_at
+FROM ROWS FROM (unnest($2::bytea[]), unnest($3::uuid[]), unnest($4::bytea[]), unnest($5::timestamptz[]),
+  unnest($6::text[]), unnest($7::timestamptz[])) WITH ORDINALITY AS u(k, r, h, s, st, b, n)
+CROSS JOIN LATERAL (SELECT count(*) AS n, max(a.ends_at) AS at FROM notify_alerts a
+  WHERE a.org_id = $1 AND a.alert_key = u.k AND a.starts_at = u.s AND a.state = u.st) c
+`
+
+type RunEndsParams struct {
+	OrgID        pgtype.UUID
+	AlertKeys    [][]byte
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	Starts       []pgtype.Timestamptz
+	States       []string
+	Befores      []pgtype.Timestamptz
+}
+
+type RunEndsRow struct {
+	N      int64
+	EndsAt pgtype.Timestamptz
+}
+
+// RunEnds are the ends of runs of alerts in one state: by their copies, or by the history once no group has one any more; NULL for one that lasts, or that ends
+// after before. A pause ends none.
+func (q *Queries) RunEnds(ctx context.Context, arg RunEndsParams) ([]RunEndsRow, error) {
+	rows, err := q.db.Query(ctx, runEnds,
+		arg.OrgID,
+		arg.AlertKeys,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.Starts,
+		arg.States,
+		arg.Befores,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RunEndsRow
+	for rows.Next() {
+		var i RunEndsRow
+		if err := rows.Scan(&i.N, &i.EndsAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

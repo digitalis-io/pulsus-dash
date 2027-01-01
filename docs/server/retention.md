@@ -20,6 +20,9 @@ Source: `server/migrations/00025_retention_classes.sql`, `server/queries/retenti
 | `alert_history` | `alert_transitions`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | month | 3, 6, 13, 25, 37 | 13 |
 | `eval_health` | `rule_eval_stats` | day | 30, 90 | 30 |
 
+The marks of silenced alerts and the ended silences (`silenced_alerts`, `silences`) aren't partitioned. The dispatcher's daily prune deletes those that ended before the floor of `alert_history`
+([silences](silences.md#what-people-see)).
+
 `eval_health` 90 days is offered from #667. It was staged in #641 (schema, partitions and converge
 support, `PUT` refused with `422`) because the release before #641 counts only class 30 in its
 alerting status; #641's status query counts every class, so with #641 as the previous release

@@ -37,6 +37,8 @@ export interface QueryLineProps {
   readonly editorRef: Ref<PromQLEditorHandle>;
   readonly runButtonRef: Ref<HTMLButtonElement>;
   readonly lines: Lines;
+  /** Over the query; null: nothing. */
+  readonly over: ReactNode;
 }
 
 /** What can be done with the queries. `byKey`: the focus goes along. */
@@ -187,6 +189,7 @@ export function QueryLine({ editorRef, runButtonRef, ...p }: QueryLineProps): JS
         {t('explore.query.title')}
         {!l.isAlone && ` ${letter}`}
       </h2>
+      {p.over}
       {others(0, l.hand)}
       <div
         className={cx(styles['line'])}

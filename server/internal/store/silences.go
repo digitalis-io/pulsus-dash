@@ -40,7 +40,7 @@ type SilenceRow struct {
 	EndedAt                       *time.Time
 }
 
-// ActiveSilence is a silence with a window now, which ends at End.
+// ActiveSilence is a silence with a window now, which ends at End. Since is when that window began, or the last change of the silence after that.
 type ActiveSilence struct {
 	ID              uuid.UUID
 	UID             string
@@ -49,7 +49,7 @@ type ActiveSilence struct {
 	AlertKeys       [][]byte
 	Reason          string
 	By              core.Actor
-	End             time.Time
+	End, Since      time.Time
 }
 
 // RulePlace is where a rule is: the path of its folder ("/" the root) and the live boards it is linked to.
@@ -92,7 +92,7 @@ func (t *OrgTx) ActiveSilences(ctx context.Context, now time.Time) ([]ActiveSile
 	out := make([]ActiveSilence, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, ActiveSilence{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Etag: r.Etag, Scope: []byte(r.Scope), Schedule: []byte(r.Schedule),
-			AlertKeys: r.AlertKeys, Reason: r.Reason, By: actorOf(r.CreatedByKind, r.CreatedBy), End: r.EndsAt.Time.UTC()})
+			AlertKeys: r.AlertKeys, Reason: r.Reason, By: actorOf(r.CreatedByKind, r.CreatedBy), End: r.EndsAt.Time.UTC(), Since: r.Since.Time.UTC()})
 	}
 	return out, nil
 }
@@ -379,6 +379,164 @@ func (t *OrgTx) SetLook(ctx context.Context, group [32]byte, at *time.Time, by [
 		return fmt.Errorf("store: set look: %w", err)
 	}
 	return nil
+}
+
+// NextEpisodes are the episodes that follow those that end at cs' starts without a break, in whatever group.
+func (t *OrgTx) NextEpisodes(ctx context.Context, cs []CopyRef) ([]EpisodeRef, error) {
+	if len(cs) == 0 {
+		return nil, nil
+	}
+	p := dbgen.NextEpisodesParams{OrgID: pgUUID(t.org)}
+	for i := range cs {
+		p.AlertKeys, p.Ends = append(p.AlertKeys, cs[i].Key[:]), append(p.Ends, stamp(cs[i].Start))
+	}
+	rows, err := t.q.NextEpisodes(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: next episodes: %w", err)
+	}
+	out := make([]EpisodeRef, len(rows))
+	for i, r := range rows {
+		copy(out[i].Key[:], r.AlertKey)
+		out[i].Start, out[i].State = r.StartsAt.Time.UTC(), r.State
+	}
+	return out, nil
+}
+
+// EpisodeRef names an alert's run in one state.
+type EpisodeRef struct {
+	Key   [24]byte
+	State string
+	Start time.Time
+}
+
+// OpenEpisode is a run that lasts, with its labels, a JSON object.
+type OpenEpisode struct {
+	EpisodeRef
+	Labels []byte
+}
+
+// OpenEpisodes are the alerts that run, each once.
+func (t *OrgTx) OpenEpisodes(ctx context.Context) ([]OpenEpisode, error) {
+	rows, err := t.q.OpenEpisodes(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: open episodes: %w", err)
+	}
+	out := make([]OpenEpisode, len(rows))
+	for i, r := range rows {
+		copy(out[i].Key[:], r.AlertKey)
+		out[i].Start, out[i].State, out[i].Labels = r.StartsAt.Time.UTC(), r.State, r.Labels
+	}
+	return out, nil
+}
+
+// SilenceMark says that the silence mutes the alert's run from From until To (zero: still). WindowEnd, of one that was read, is the end of the
+// window that it began in; nil when that is gone.
+type SilenceMark struct {
+	EpisodeRef
+	Silence   uuid.UUID
+	From, To  time.Time
+	WindowEnd *time.Time
+}
+
+// OpenMarks are the marks without an end.
+func (t *OrgTx) OpenMarks(ctx context.Context) ([]SilenceMark, error) {
+	rows, err := t.q.OpenMarks(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: open marks: %w", err)
+	}
+	out := make([]SilenceMark, len(rows))
+	for i, r := range rows {
+		copy(out[i].Key[:16], r.RuleID.Bytes[:])
+		copy(out[i].Key[16:], r.LabelsHash)
+		out[i].Start, out[i].State, out[i].Silence = r.StartsAt.Time.UTC(), r.State, uuid.UUID(r.SilenceID.Bytes)
+		out[i].From, out[i].WindowEnd = r.MutedFrom.Time.UTC(), stampPtr(r.WindowEnd)
+	}
+	return out, nil
+}
+
+// CloseMarks ends the marks at To, or at the end of the alert's run if that was before. One that is left without any time in it is deleted.
+func (t *OrgTx) CloseMarks(ctx context.Context, ms []SilenceMark) error {
+	if len(ms) == 0 {
+		return nil
+	}
+	p := dbgen.RunEndsParams{OrgID: pgUUID(t.org)}
+	for i := range ms {
+		m := &ms[i]
+		p.AlertKeys, p.RuleIds, p.LabelsHashes = append(p.AlertKeys, m.Key[:]), append(p.RuleIds, pgUUID(uuid.UUID(m.Key[:16]))), append(p.LabelsHashes, m.Key[16:])
+		p.Starts, p.States, p.Befores = append(p.Starts, stamp(m.Start)), append(p.States, m.State), append(p.Befores, stamp(m.To))
+	}
+	runs, err := t.q.RunEnds(ctx, p)
+	if err != nil {
+		return fmt.Errorf("store: ends of runs: %w", err)
+	}
+	ends := make(map[int64]pgtype.Timestamptz, len(runs))
+	for _, r := range runs {
+		ends[r.N] = r.EndsAt
+	}
+	var closed []dbgen.CloseMarkParams
+	var empty []dbgen.DropMarkParams
+	for i := range ms {
+		m := &ms[i]
+		to := m.To
+		if e := ends[int64(i)+1]; e.Valid && e.Time.Before(to) {
+			to = e.Time
+		}
+		k := dbgen.DropMarkParams{OrgID: pgUUID(t.org), RuleID: pgUUID(uuid.UUID(m.Key[:16])), LabelsHash: m.Key[16:], SilenceID: pgUUID(m.Silence),
+			StartsAt: stamp(m.Start), State: m.State, MutedFrom: stamp(m.From)}
+		if !to.After(m.From) {
+			empty = append(empty, k)
+			continue
+		}
+		closed = append(closed, dbgen.CloseMarkParams{MutedTo: stamp(to), OrgID: k.OrgID, RuleID: k.RuleID, LabelsHash: k.LabelsHash, SilenceID: k.SilenceID,
+			StartsAt: k.StartsAt, State: k.State, MutedFrom: k.MutedFrom})
+	}
+	var first error
+	keep := func(_ int, err error) {
+		if err != nil && first == nil {
+			first = err
+		}
+	}
+	if len(closed) > 0 {
+		t.q.CloseMark(ctx, closed).Exec(keep)
+	}
+	if len(empty) > 0 && first == nil {
+		t.q.DropMark(ctx, empty).Exec(keep)
+	}
+	if first != nil {
+		return fmt.Errorf("store: close marks: %w", first)
+	}
+	return nil
+}
+
+// OpenNewMarks writes marks that begin at From and have no end yet.
+func (t *OrgTx) OpenNewMarks(ctx context.Context, ms []SilenceMark) error {
+	if len(ms) == 0 {
+		return nil
+	}
+	p := dbgen.OpenNewMarksParams{OrgID: pgUUID(t.org)}
+	for i := range ms {
+		m := &ms[i]
+		p.RuleIds, p.LabelsHashes = append(p.RuleIds, pgUUID(uuid.UUID(m.Key[:16]))), append(p.LabelsHashes, m.Key[16:])
+		p.Starts, p.States, p.SilenceIds = append(p.Starts, stamp(m.Start)), append(p.States, m.State), append(p.SilenceIds, pgUUID(m.Silence))
+		p.Froms = append(p.Froms, stamp(m.From))
+	}
+	if err := t.q.OpenNewMarks(ctx, p); err != nil {
+		return fmt.Errorf("store: open marks: %w", err)
+	}
+	return nil
+}
+
+// PruneSilences deletes at most nm marks, and at most ns silences with their windows, that are older than the organisation's alert history.
+// A silence stays as long as it has a window ahead or a mark.
+func (t *OrgTx) PruneSilences(ctx context.Context, nm, ns int) (marks, silences int64, err error) {
+	lim := func(n int) int32 { return int32(min(max(n, 0), 1<<20)) } // #nosec G115 -- bounded
+	if marks, err = t.q.PruneMarks(ctx, dbgen.PruneMarksParams{OrgID: pgUUID(t.org), N: lim(nm)}); err != nil {
+		return 0, 0, fmt.Errorf("store: prune silence marks: %w", err)
+	}
+	if silences, err = t.q.PruneSilences(ctx, dbgen.PruneSilencesParams{OrgID: pgUUID(t.org), N: lim(ns)}); err != nil {
+		return 0, 0, fmt.Errorf("store: prune silences: %w", err)
+	}
+	return marks, silences, nil
 }
 
 // uuidsOrNull is ids, NULL for none.

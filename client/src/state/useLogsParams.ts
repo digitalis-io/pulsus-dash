@@ -6,22 +6,31 @@ import { useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { contextSearchString } from './contextSearch';
 import { readLogsParams, writeLogsParams, type LogsParams } from './logsParams';
+import { readSaved, withSaved, type SavedParam } from './savedParam';
 import { useTimeContext } from './useTimeContext';
+
+/** `saved`: which saved query the address says that is of; absent: as it is. */
+type LogsChange = Partial<LogsParams> & { readonly saved?: SavedParam | null };
 
 export function useLogsParams(): {
   readonly params: LogsParams;
-  readonly set: (p: Partial<LogsParams>, o: { readonly replace: boolean }) => void;
+  readonly saved: SavedParam | null;
+  readonly set: (p: LogsChange, o: { readonly replace: boolean }) => void;
 } {
   const { search, rest } = useTimeContext();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const params = useMemo(() => readLogsParams(rest), [rest]);
+  const saved = useMemo(() => readSaved(rest), [rest]);
   const set = useCallback(
-    (p: Partial<LogsParams>, o: { readonly replace: boolean }) => {
-      const next = contextSearchString(search, writeLogsParams(rest, { ...params, ...p }));
-      void navigate(pathname + next, { replace: o.replace });
+    ({ saved: of, ...p }: LogsChange, o: { readonly replace: boolean }) => {
+      const next = writeLogsParams(rest, { ...params, ...p });
+      void navigate(
+        pathname + contextSearchString(search, of === undefined ? next : withSaved(next, of)),
+        { replace: o.replace },
+      );
     },
     [search, rest, params, navigate, pathname],
   );
-  return useMemo(() => ({ params, set }), [params, set]);
+  return useMemo(() => ({ params, saved, set }), [params, saved, set]);
 }

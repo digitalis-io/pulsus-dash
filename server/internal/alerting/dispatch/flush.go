@@ -94,6 +94,7 @@ type flushed struct {
 	lag      time.Duration
 	rows     []string // the reasons of the rows written
 	jobs     int
+	unmuted  int // the alerts told after a silence held them back
 	skipped  string
 	again    bool // the group is due again (catch-up)
 	// coalesced counts the notifications coalesced into digests, by cause (#633); hostUnknown
@@ -149,6 +150,7 @@ func (d *Dispatcher) decide(ctx context.Context, w writer, org core.OrgID,
 		d.m.sent.WithLabelValues(r).Inc()
 	}
 	d.m.jobs.Add(float64(out.jobs))
+	d.m.unmuted.Add(float64(out.unmuted))
 	for cause, n := range out.coalesced {
 		d.m.coalesced.WithLabelValues(cause).Add(float64(n))
 	}

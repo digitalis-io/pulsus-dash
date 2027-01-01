@@ -1,11 +1,9 @@
 # Saved queries
 
-**In parts.** The table, the service, what turning sign-in on does and the [routes](#the-routes) are there. There is no page yet.
-
 A saved query is what the PromQL or the LogQL page shows, kept under a name: for its owner alone (Personal) or for everybody (Shared). It is one row, without versions
 or folders.
 
-How a program uses them: [the API guide](../api/saved-queries.md).
+How people use them: [Query: PromQL](../user/explore-metrics.md#saved-queries), [Query: LogQL](../user/explore-logs.md#saved-queries). How the pages do it: [the PromQL page](../client/prom-page.md#saved-queries). How a program uses them: [the API guide](../api/saved-queries.md).
 
 Design: SRF-083 in [04](../../designs/product/04-surfaces.md), T06-030 in [T06](../../designs/technical/T06-bff-architecture.md), IA-029 in [02](../../designs/product/02-information-architecture.md), §4.3 and T11-028 in
 [T11](../../designs/technical/T11-postgres-schema.md).

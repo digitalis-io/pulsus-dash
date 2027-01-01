@@ -19,7 +19,8 @@ import { agoMs, LETTERS, PROM_KEYS, readPromAsks } from '../../state/promParams'
 import { readSaved } from '../../state/savedParam';
 import { mulberry32 } from '../../test/random';
 import { T } from '../../test/renderApp';
-import { addressOf, isAsSaved, logSpecOf, promSpecOf, type SavedQuerySpec } from './spec';
+import type { SavedQuerySpec } from '../../api/savedQueries';
+import { addressOf, isAsSaved, logSpecOf, promSpecOf } from './spec';
 
 type Pairs = readonly SearchParamPair[];
 type Rnd = () => number;
@@ -479,7 +480,7 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
 
   it('nor is anything a query that the page reads as nothing', () => {
     for (const lang of ['promql', 'logql'] as const) {
-      const spec = { lang, queries: [{ ref: 'A', text: '\uFEFF' }] };
+      const spec = { lang, queries: [{ ref: 'A' as const, text: '\uFEFF' }] };
       for (const rest of [[], [['q', '\uFEFF']]] as Pairs[])
         expect(isAsSaved(spec, rest), lang).toBe(false);
     }

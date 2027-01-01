@@ -62,10 +62,11 @@ type mute struct {
 // by is the mark of the copies that it mutes (notify_alerts.muted_by).
 func (m *mute) by() string { return "silence:" + m.silence.String() }
 
-// orgSilences is what the dispatcher keeps of an organisation's silences: as they were read last, how many of them can't be read, and
+// orgSilences is what the dispatcher keeps of an organisation's silences: as they were read last, how many of them work and how many can't be read, and
 // which of those were logged, with their version.
 type orgSilences struct {
 	cache  silences.Cache
+	active int
 	bad    int
 	logged map[uuid.UUID]int64
 }
@@ -100,13 +101,14 @@ func (d *Dispatcher) activeSilences(ctx context.Context, tx *store.OrgTx, org co
 			d.log.Error("alerting_silence_unreadable", "org", org.String(), "silence", b.UID, "etag", b.Etag, "error", b.Err.Error())
 		}
 	}
-	if len(bad) != o.bad {
-		o.bad = len(bad)
-		n := 0
+	if len(bad) != o.bad || len(active) != o.active {
+		o.bad, o.active = len(bad), len(active)
+		bad, active := 0, 0
 		for _, o := range d.silences {
-			n += o.bad
+			bad, active = bad+o.bad, active+o.active
 		}
-		d.m.unreadable.Set(float64(n))
+		d.m.unreadable.Set(float64(bad))
+		d.m.active.Set(float64(active))
 	}
 	return active, nil
 }
@@ -135,9 +137,13 @@ func (d *Dispatcher) quietAt(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if err := d.hooks.call(ctx, hookSilencesLock, ""); err != nil {
 		return nil, err
 	}
+	failed := func(err error) (*quietness, error) {
+		d.m.silencesFailed.Inc()
+		return nil, err
+	}
 	t, err := tx.LockSilencesShared(ctx)
 	if err != nil {
-		return nil, err
+		return failed(err)
 	}
 	if test := d.testNow(); test != nil {
 		t = *test
@@ -145,11 +151,11 @@ func (d *Dispatcher) quietAt(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	q := &quietness{w: w, in: in, t: t, rules: rules, memo: map[[33]byte]*mute{}, other: map[[24]byte]*Episode{}, routed: routed,
 		waits: map[[24]byte]*time.Time{}}
 	if q.active, err = d.activeSilences(ctx, tx, org, t); err != nil {
-		return nil, err
+		return failed(err)
 	}
 	if slices.ContainsFunc(q.active, func(s silences.Active) bool { return s.NeedsPlaces() }) {
 		if q.places, err = tx.RulePlaces(ctx, slices.Collect(maps.Keys(rules))); err != nil {
-			return nil, err
+			return failed(err)
 		}
 	}
 	return q, d.hooks.call(ctx, hookSilencesRead, "")
@@ -358,6 +364,7 @@ func memberSet(eps []Episode) map[[33]byte]bool {
 func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]RuleState, contactPoint uuid.UUID, routePath []string) error {
 	carried := memberSet(win.Carried)
 	var rows []store.MutedCopy
+	var ends []store.CopyRef
 	gk := sha256.Sum256([]byte(f.g.GroupKey))
 	for i := range eps {
 		e := &eps[i]
@@ -379,8 +386,14 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 					return err
 				}
 			}
+			if runs && e.End != nil && f.marks[e.Bytes()].MutedBy == "" {
+				ends = append(ends, store.CopyRef{Key: e.Key, Start: *e.End})
+			}
 			e.MutedBy = m.by()
 		}
+	}
+	if err := f.markMoved(ends); err != nil {
+		return err
 	}
 	inherit(eps) // one that follows a copy marked just now, too
 	for i := range eps {
@@ -453,6 +466,7 @@ func (f *flusher) lookNext(eps []Episode, win RoutedWindow, rules map[uuid.UUID]
 		}
 	}
 	f.g.LookAt, f.g.MutedBy = next.at, next.by
+	f.out.unmuted = len(told)
 	if err := f.tx.ToldAfterMute(f.ctx(), f.g.Hash, told); err != nil {
 		return err
 	}

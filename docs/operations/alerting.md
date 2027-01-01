@@ -716,6 +716,11 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_rate_limits_active` | gauge | 1 while rate limits are enforced, else 0 (on the leader) |
 | `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from ([owner-of-origin routing](#owner-of-origin-routing)) |
 | `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a dispatch pass |
+| `dash_alerting_silences_active` | gauge | [silences](../server/silences.md) in effect, without those that can't be read |
+| `dash_alerting_muted_alerts` | gauge; `by` (`silence`) | alerts that nobody is told of now because a silence covers them, each once |
+| `dash_alerting_unmuted_total` | counter | alerts told after a silence held them back. After the end of a silence it rises by those that still fire |
+| `dash_alerting_silence_read_failed_total` | counter | decisions put off because the silences could not be read. The group is stalled and tried again; nothing is sent unasked |
+| `dash_alerting_silence_marks_failed_total` | counter | failed attempts to write which alerts are silenced, as people see it. No message depends on it |
 | `dash_alerting_silences_unreadable` | gauge | active [silences](../server/silences.md) that this release can't read: they mute nothing, their alerts are sent. The log line `alerting_silence_unreadable` names them |
 | `dash_alerting_look_overdue_seconds` | gauge | how late the oldest look at a group with a silenced alert is, else 0. Up to some minutes after the end of a broad silence; over 5 minutes `dispatch_stalled` follows |
 | `dash_alerting_new_lookup_failed_total` | counter | messages sent without saying which of their alerts are new, because the lookup failed or took over 1 s ([new alerts](../server/alert-delivery.md#new-alerts)) |
@@ -779,6 +784,9 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Incident history lost | any `alerting_incident_grouper_pruned` log line (error) | [incident grouping](#incident-grouping): the grouper recovers on its next visit |
 | Dispatch behind | `max(dash_alerting_outbox_oldest_pending_seconds) > 60` | unconsumed `alert_events` ([nothing is sent](#nothing-is-sent)) |
 | Notifications with nowhere to go | `sum(increase(dash_alerting_dispatch_skipped_total[15m])) > 0` | `alerting_dispatch_no_receiver` (hourly per organisation) |
+| A broad silence is left on | `max(dash_alerting_muted_alerts) > 50` for a day | the list of silences: who, why, until when |
+| Silences not read | `sum(increase(dash_alerting_silence_read_failed_total[15m])) > 0`, or `max(dash_alerting_silences_unreadable) > 0` | `alerting_dispatch_failed` with `stage` `flush` or `look`; `alerting_silence_unreadable`. Messages wait in the first case, and are sent in the second |
+| Silenced alerts shown wrongly | `sum(increase(dash_alerting_silence_marks_failed_total[15m])) > 3` | `alerting_dispatch_failed` with `stage` `marks`. Messages aren't affected; the times are put right once it works |
 | Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
 | Deliveries backing up | `max(dash_alerting_delivery_oldest_due_seconds) > 60` | `delivery_jobs` pending count and oldest `due_at`. The messages [after a broad silence](#after-a-broad-silence) aren't counted: they may wait for hours, behind these |
 | Deliveries failing or expiring | `sum(increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m])) > 0` | `alerting_delivery_failed`, `alerting_delivery_expired`; `contactPoints[].health` in the status |

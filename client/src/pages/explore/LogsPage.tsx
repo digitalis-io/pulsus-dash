@@ -12,6 +12,7 @@ import { useExploreAlerts } from '../../alerts/exploreAlerts';
 import { useCan } from '../../app/can';
 import { ApiContext, useApi } from '../../app/providers';
 import { isApiError } from '../../api/types';
+import type { SavedQuerySpec } from '../../api/savedQueries';
 import type { LogLevel } from '../../data/logFrame';
 import { barSteps } from '../../data/step';
 import { levelField, levelValues, type KnownFields } from '../../editor/lang/logql/box';
@@ -44,6 +45,7 @@ import {
   pagerInput,
   type LastLogsResult,
 } from '../../explore/logsRun';
+import { logName } from '../../explore/saved/name';
 import { overQueryLimit } from '../../explore/querySize';
 import { useStepWidth } from '../../explore/stepWidth';
 import { useElementWidth } from '../../explore/useElementWidth';
@@ -68,7 +70,7 @@ import { usePageTitle } from '../../shell/PageTitle';
 import { useCopyLink } from '../../shell/useCopyLink';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
-import type { LogsParams } from '../../state/logsParams';
+import { writeLogsParams, type LogsParams } from '../../state/logsParams';
 import { useExploreFilters } from '../../state/useExploreFilters';
 import { useLogsParams } from '../../state/useLogsParams';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -86,10 +88,13 @@ import type { LogSearchBoxHandle } from './logs/LogSearchBox';
 import { Message, NoLines, Places, SlowRead, Stopped, type Longer } from './logs/LogStates';
 import { LogVolumeCard } from './logs/LogVolumeCard';
 import { LogsMetricCard } from './LogsMetricCard';
+import { SavedButton, SaveQueryButton } from './saved/SavedButton';
+import { nearList, nearSave, useSavedQueries } from './saved/useSavedQueries';
 import { QueryStatus } from './QueryStatus';
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 const NO_NOTICES: readonly Notice[] = Object.freeze([]);
+const nameOfSpec = (s: SavedQuerySpec): string => logName(s.queries[0]?.text ?? '');
 const QUARTER_HOUR = 15 * 60_000;
 /** What each point of an alert made from log lines counts. */
 const ALERT_RANGE = '5m';
@@ -122,7 +127,7 @@ function LogsView(): JSX.Element {
   const { window: win, dispatch, refreshEpoch, manualEpoch, search, timeZone } = time;
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { params, set } = useLogsParams();
+  const { params, saved, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
   const { q, dir } = params;
@@ -151,7 +156,7 @@ function LogsView(): JSX.Element {
     () => (labels.values === null ? undefined : [...labels.values, 'detected_level']),
     [labels.values],
   );
-  const query = useLogQuery(q, set, editorRef, labelNames, tenant);
+  const query = useLogQuery(q, saved, set, editorRef, labelNames, tenant);
   const { draft, apply, run, undo, redo } = query;
 
   // --- the run ---
@@ -481,6 +486,27 @@ function LogsView(): JSX.Element {
   const fix =
     view.kind === 'error' && !dirty && isApiError(runError, 'queryInvalid') ? closed(q) : null;
 
+  const { rest } = time;
+  const pairsOf = useCallback(
+    (text: string) => writeLogsParams(rest, { ...params, q: text }),
+    [rest, params],
+  );
+  const savedQueries = useSavedQueries({
+    lang: 'logql',
+    tenant,
+    saved,
+    names: query.names,
+    settle: query.settle,
+    dirty,
+    pairsOf,
+    nameOf: nameOfSpec,
+    onOpen: () => {
+      setNotices(NO_NOTICES);
+      setWaits(false);
+    },
+  });
+  const isTyped = useDraft(draft, (d) => d.trim() !== '');
+
   const link = useCopyLink();
   const onCopyLink = () => {
     const at = parseViewUrl(pathname, time.anchorMs, timeZone);
@@ -609,17 +635,33 @@ function LogsView(): JSX.Element {
             }
             onNear={onNear}
             narrow={narrow}
+            over={savedQueries.line}
             tools={
-              narrow && layout === 'streams' && !places ? (
-                <Button
-                  onPress={() => {
-                    setSheet(true);
-                  }}
-                >
-                  <Icon name="sliders-horizontal" />
-                  {tl('fields')}
-                </Button>
-              ) : null
+              <>
+                {narrow && layout === 'streams' && !places && (
+                  <Button
+                    onPress={() => {
+                      setSheet(true);
+                    }}
+                  >
+                    <Icon name="sliders-horizontal" />
+                    {tl('fields')}
+                  </Button>
+                )}
+                <SavedButton
+                  buttonRef={savedQueries.listRef}
+                  onPress={savedQueries.onList}
+                  onNear={nearList}
+                />
+                {savedQueries.onSave !== null && (
+                  <SaveQueryButton
+                    buttonRef={savedQueries.saveRef}
+                    onPress={savedQueries.onSave}
+                    onNear={nearSave}
+                    isDisabled={!isTyped}
+                  />
+                )}
+              </>
             }
             onUndo={
               query.canUndo
@@ -729,7 +771,8 @@ function LogsView(): JSX.Element {
                 <Message title={tl('unread.title')} detail={tl('unread.detail')}>
                   <Button
                     onPress={() => {
-                      runText('');
+                      setNotices(NO_NOTICES);
+                      query.clear('');
                     }}
                   >
                     {tl('unread.again')}
@@ -784,6 +827,7 @@ function LogsView(): JSX.Element {
               )}
             </div>
           </div>
+          {savedQueries.dialog}
         </div>
       </InspectorHost>
     </LineActionsContext.Provider>
