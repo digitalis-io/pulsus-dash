@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"regexp"
 	"slices"
@@ -138,6 +142,111 @@ var auditRoutes = map[string]auditRoute{
 	// Not in the API's document.
 	"* /assets/*": reads("the files of the client"),
 	"* /a/*":      reads("the short link of a push message"),
+}
+
+// auditCommands is the same for the commands. "serve" stands for all that a server does by itself.
+var auditCommands = map[string]auditRoute{
+	"serve":                     changes("secret.set", "secret.create", "retention_policy.converge"),
+	"migrate":                   reads("the schema alone once there is an organisation; the first run makes that and its tenant, before anybody can read a log"),
+	"config check":              reads("looks at the configuration"),
+	"version":                   reads("says the version"),
+	"secrets rewrap":            changes("secret.kek_rewrap"),
+	"secrets check":             reads("counts the data keys that need a KEK"),
+	"secrets recover":           changes("secret.dek_retire"),
+	"users add":                 changes("user.create"),
+	"users set-password":        changes("user.password_reset"),
+	"users set-role":            changes("user.update"),
+	"users list":                reads("lists"),
+	"service-accounts add":      changes("service_account.create"),
+	"service-accounts disable":  changes("service_account.update"),
+	"service-accounts enable":   changes("service_account.update"),
+	"service-accounts set-role": changes("service_account.update"),
+	"service-accounts list":     reads("lists"),
+	"tokens add":                changes("token.create"),
+	"tokens revoke":             changes("token.revoke"),
+	"tokens list":               reads("lists"),
+	"sign-in on":                changes("sign_in.on"),
+	"sign-in off":               changes("sign_in.off"),
+	"sign-in status":            reads("says whether it is on"),
+}
+
+// commandsOf is the commands that the function run of a source file takes: the words of its outer switch, each with those that are looked for inside its case.
+func commandsOf(t *testing.T, src []byte) []string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "run.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	words := func(n ast.Node) []string {
+		var found []string
+		ast.Inspect(n, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.Ident: // the lists that stand elsewhere
+				found = append(found, map[string][]string{"accountCommands": accountCommands, "tokenCommands": tokenCommands}[x.Name]...)
+			case *ast.BasicLit:
+				if w := strings.Trim(x.Value, `"`); regexp.MustCompile(`^[a-z][a-z-]*$`).MatchString(w) {
+					found = append(found, w)
+				}
+			}
+			return true
+		})
+		return found
+	}
+	for _, d := range file.Decls {
+		f, ok := d.(*ast.FuncDecl)
+		if !ok || f.Name.Name != "run" {
+			continue
+		}
+		for _, st := range f.Body.List {
+			sw, ok := st.(*ast.SwitchStmt)
+			if !ok {
+				continue
+			}
+			for _, c := range sw.Body.List {
+				clause := c.(*ast.CaseClause) //nolint:forcetypeassert // of a switch
+				for _, name := range clause.List {
+					subs := words(&ast.BlockStmt{List: clause.Body})
+					for _, sub := range subs {
+						out = append(out, words(name)[0]+" "+sub)
+					}
+					if len(subs) == 0 {
+						out = append(out, words(name)[0])
+					}
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// unit:audit-routes, of the commands: each that run takes is in auditCommands, and in the usage; a new one is told.
+func TestAuditCommands(t *testing.T) {
+	src, err := os.ReadFile("run.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := commandsOf(t, src)
+	for _, c := range have {
+		if _, ok := auditCommands[c]; !ok {
+			t.Errorf("%s: does it change something? Enter it in auditCommands (docs/server/audit-log.md#a-new-route)", c)
+		}
+		if !strings.Contains(usage, "<"+c+"|") && !strings.Contains(usage, "|"+c+"|") && !strings.Contains(usage, "|"+c+">") {
+			t.Errorf("%s isn't in the usage", c)
+		}
+	}
+	for c := range auditCommands {
+		if !slices.Contains(have, c) {
+			t.Errorf("%s is in auditCommands, and there is no such command", c)
+		}
+	}
+	// This test tells of a new one, wherever it is put in.
+	for with, change := range map[string][2]string{"users rename": {`"set-role"}`, `"set-role", "rename"}`}, "secrets forget": {`case "recover":`, "case \"forget\":\n\t\t\t\treturn 0\n\t\t\tcase \"recover\":"}, "undo": {"\tcase \"version\":", "\tcase \"undo\":\n\t\treturn 0\n\tcase \"version\":"}} {
+		if !slices.Contains(commandsOf(t, bytes.Replace(src, []byte(change[0]), []byte(change[1]), 1)), with) {
+			t.Errorf("%q wouldn't be found", with)
+		}
+	}
 }
 
 // operations is every operation of api/openapi.yaml as "METHOD path".

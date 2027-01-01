@@ -171,21 +171,31 @@ A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check fo
 
 ## A new route
 
-`auditRoutes` (`server/cmd/pulsus-dash/auditroutes_test.go`) has every route that isn't a GET, and the GETs that write an entry. `TestAuditRoutes` fails for one that isn't there. Enter a new one as
+`auditRoutes` (`server/cmd/pulsus-dash/auditroutes_test.go`) has every route that isn't a GET, and the GETs that write an entry; `auditCommands` has every command that `run` takes. `TestAuditRoutes` and `TestAuditCommands` fail for one that isn't there. Enter a new one as
 
-- `changes(…)` with the actions that it can leave, and add a step with what it does to `auditSteps` in `auditcomplete_itest_test.go`, or to the list that it belongs to;
-- `reads(…)` with the reason why it changes nothing that is kept;
+- `changes(…)` with the actions that it can leave, and add what it does to `auditSteps` or the list that it belongs to, or to `commands`, in `auditcomplete_itest_test.go`;
+- `reads(…)` with the reason why it changes nothing that is kept, and in `auditReads` a body that it answers;
 - `own`, only for a preference that nobody else sees.
 
-`TestAuditEveryChange` carries out each step over HTTP against a whole server, as a person and with a token. It compares the entries: action, resource, subject, version, who, with which token, from which address and by which request. First it tries the step in every way that must leave nothing: by somebody who may not, of something that isn't there, with an old version, with a wrong body,
-and while the log takes no entry, which must undo the change. The commands and the server's own work are done the same way.
+`TestAuditEveryChange` carries out each step against a whole server, as a person and with a token, and a few as anybody while there is no sign-in. It compares
 
-**No change can be forgotten:** a trigger on every table notes each row that changes, with its transaction. One that has no entry in the same transaction fails the test, whatever made it. A table whose rows may change without one is in `unrecorded`, with the reason; a new table with what people decide needs nothing.
+- the entries: action, resource, subject, version, who, with which token, from which address, by which request, and that the diff says something;
+- **the rows that change**, by a trigger on every table: the step names each one (`rows`), so a second change beside the first is told whatever entry is there. With `DASH_AUDIT_ROWS_OUT=1` the log has what each step changed. Read it before you enter it.
+
+First it tries the step in every way that must leave nothing: by somebody who may not, of something that isn't there, with an old version, with a wrong body, and while the log takes no entry, which must undo the change. What only reads must answer and change nothing; `unanswered` has those that can't here, and why.
+
+**What may change without an entry** is in `unrecorded`, and in `byServer` for what a server does for itself (`store.WithSystem`): evaluating, delivering, opening incidents. In the transaction of a request the same tables are held to the step. A new table is held to an entry without being entered anywhere.
+
+**What it doesn't see:**
+
+- a change that no step, command or server makes in the test: a route that changes something only with a certain body needs a step for it;
+- `TRUNCATE` and dropped partitions, which fire no row trigger;
+- the first `migrate`: it makes the organisation and its tenant before anybody can read a log, and leaves no entry.
 
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestAuditRoutes`, `TestAuditEveryChange`, `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestAuditRoutes`, `TestAuditCommands`, `TestAuditEveryChange`, `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 
