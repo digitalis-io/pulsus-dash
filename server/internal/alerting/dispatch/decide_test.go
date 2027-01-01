@@ -36,6 +36,44 @@ func unseen(ev Event, state string) Event {
 	return ev
 }
 
+func left(e Episode, unseen string) Episode {
+	e.Unseen = unseen
+	return e
+}
+
+// TestWindowUnseen: what a deadline tells of an alert that was told and then ended unseen: nothing, while it stays so; that it fires, when it
+// does again, and not that it ended before; and its end when it was seen fine.
+func TestWindowUnseen(t *testing.T) {
+	a := key(ruleR, 1)
+	first := ep(a, "firing", 0, tp(5), 3)
+	last := Last{Found: true, Seq: 1, Firing: []Member{first.Member}, SentAt: at(0)}
+	again := ep(a, "firing", 10, nil, 4)
+	for name, c := range map[string]struct {
+		eps                            []Episode
+		w                              int
+		carried, left, active, resolve int
+		want                           Decision
+	}{
+		"open":                          {[]Episode{left(first, unseenOpen)}, 20, 1, 1, 0, 0, Decision{}},
+		"fine":                          {[]Episode{left(first, unseenFine)}, 20, 0, 0, 0, 1, Decision{Send: true, Reason: "all_resolved", Status: "resolved"}},
+		"firing again":                  {[]Episode{left(first, unseenBack), again}, 20, 0, 0, 1, 0, Decision{Send: true, Reason: "new_alerts", Status: "firing"}},
+		"firing again after the time":   {[]Episode{left(first, unseenBack), again}, 8, 1, 1, 0, 0, Decision{}},
+		"firing again in another group": {[]Episode{left(first, unseenBack)}, 20, 0, 0, 0, 1, Decision{Send: true, Reason: "all_resolved", Status: "resolved"}},
+		"an error":                      {[]Episode{left(first, unseenOpen), ep(a, "error", 10, nil, 4)}, 20, 0, 0, 1, 0, Decision{Send: true, Reason: "new_alerts", Status: "firing"}},
+	} {
+		win := WindowRouted(c.eps, last, at(c.w), nil, 0, nil, nil)
+		if len(win.Carried) != c.carried || len(win.Left) != c.left || len(win.Active) != c.active || len(win.Resolved) != c.resolve {
+			t.Errorf("%s: %+v", name, win)
+		}
+		if got := DecideRouted(last, win, at(c.w), time.Hour, true); got != c.want {
+			t.Errorf("%s: %+v, want %+v", name, got, c.want)
+		}
+		if name == "fine" && !win.Resolved[0].End.Equal(at(20)) {
+			t.Errorf("it ended at %v, want by the deadline", win.Resolved[0].End)
+		}
+	}
+}
+
 // TestFoldTable: every row of the fold table (#601 §4.2).
 func TestFoldTable(t *testing.T) {
 	a := key(ruleR, 1)
@@ -63,6 +101,19 @@ func TestFoldTable(t *testing.T) {
 		{"with all of its unbroken run", []Episode{ep(a, "firing", 0, tp(2), 2), ep(a, "firing", 3, tp(6), 3), ep(a, "nodata", 6, nil, 3)},
 			unseen(evt(4, a, "", 10), "nodata"), []Episode{ep(a, "firing", 0, tp(2), 2)}},
 		{"a hold ends nothing", []Episode{ep(a, "nodata", 0, nil, 2)}, unseen(held(3, a, 10), "nodata"), []Episode{ep(a, "nodata", 0, nil, 3)}},
+		{"nobody saw it fine: all of it stays open", []Episode{ep(a, "firing", 0, tp(5), 3), ep(a, "nodata", 5, nil, 3)}, unseen(evt(4, a, "", 10), "firing"),
+			[]Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen), left(ep(a, "nodata", 5, tp(10), 4), unseenOpen)}},
+		{"and again: nothing new", []Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen)}, unseen(evt(4, a, "", 10), "firing"),
+			[]Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen)}},
+		{"then fine", []Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen)}, evt(4, a, "", 10), []Episode{left(ep(a, "firing", 0, tp(5), 3), unseenFine)}},
+		{"then pending", []Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen)}, Event{ID: 4, Key: a, At: at(10), Pending: true},
+			[]Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen)}},
+		{"then an error", []Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen)}, evt(4, a, "error", 10),
+			[]Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen), ep(a, "error", 10, nil, 4)}},
+		{"then firing", []Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen)}, evt(4, a, "firing", 10),
+			[]Episode{left(ep(a, "firing", 0, tp(5), 3), unseenBack), ep(a, "firing", 10, nil, 4)}},
+		{"and unseen again", []Episode{left(ep(a, "firing", 0, tp(5), 3), unseenBack), ep(a, "firing", 10, nil, 4)}, unseen(evt(5, a, "", 20), "firing"),
+			[]Episode{left(ep(a, "firing", 0, tp(5), 3), unseenOpen), left(ep(a, "firing", 10, tp(20), 5), unseenOpen)}},
 		{"older event", []Episode{ep(a, "firing", 0, nil, 4)}, evt(3, a, "error", 10), []Episode{ep(a, "firing", 0, nil, 4)}},
 	}
 	for _, c := range cases {

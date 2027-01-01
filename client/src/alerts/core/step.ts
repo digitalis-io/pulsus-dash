@@ -338,8 +338,14 @@ function base(from: State, out: Outcome, kind: ResultKind, rule: CoreRule, s: Mu
   let cur = from;
   if (cur === 'paused' && out !== 'pause') cur = s.held === '' ? 'normal' : s.held;
   if (cur === 'error' && kind === 'noSeries') {
-    if (s.unseen === 'nodata') cur = 'nodata';
-    else if (s.openSince === 0) cur = 'normal';
+    if (s.unseen === 'nodata' && rule.noDataAlert) {
+      cur = 'nodata';
+    } else if (s.openSince === 0) {
+      cur = 'normal';
+      // The rule no longer tells of missing data: only the Error was open, if it was told, and the
+      // query works.
+      if (s.unseen === 'nodata' && s.notified !== 'nodata') s.unseen = '';
+    }
   }
   if ((cur === from && cur !== 'error' && cur !== 'nodata') || cur === 'normal') return cur;
   if (s.openSince !== 0 && (out === 'true' || (cur === 'firing' && kind !== 'value'))) {
@@ -392,7 +398,10 @@ function apply(out: Outcome, b: State, s: Mut, t: number, rule: CoreRule): State
     case 'error':
     case 'paused':
       if (b === 'firing') s.openSince = s.activeAt;
-      if (to === 'paused' && (b === 'firing' || b === 'nodata' || b === 'error')) s.held = b;
+      if (to === 'paused' && (b === 'firing' || b === 'nodata' || b === 'error')) {
+        // Damping may have held an Error back.
+        s.held = b === 'error' && s.notified === 'nodata' ? 'nodata' : b;
+      }
       s.activeAt = 0;
       s.firedAt = 0;
       s.resolvedAt = 0;

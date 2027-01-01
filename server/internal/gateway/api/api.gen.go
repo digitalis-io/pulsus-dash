@@ -6625,6 +6625,14 @@ type AlertBacktestRequest struct {
 	To      int64   `json:"to"`
 }
 
+// AlertDataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+type AlertDataStopped struct {
+	Count int64 `json:"count"`
+
+	// Since Since when the first has none
+	Since EpochMs `json:"since"`
+}
+
 // AlertEvent One run of one alert instance in firing, nodata or error (#792, T16-043). at is its address: a time inside the run, its start when that is known. startsBefore: it is over and began before the kept history; start is then only the latest it can have begun.
 type AlertEvent struct {
 	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
@@ -6640,7 +6648,7 @@ type AlertEvent struct {
 	// End Absent while it runs
 	End *EpochMs `json:"end,omitempty"`
 
-	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
+	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 	EndedBy  *AlertEventEndedBy `json:"endedBy,omitempty"`
 	Instance string             `json:"instance"`
 
@@ -6672,7 +6680,7 @@ type AlertEvent struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// AlertEventEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
+// AlertEventEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 type AlertEventEndedBy string
 
 // AlertEventState defines model for AlertEvent.State.
@@ -6700,7 +6708,7 @@ type AlertEventDetail struct {
 	// End Absent while it runs
 	End *EpochMs `json:"end,omitempty"`
 
-	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
+	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 	EndedBy     *AlertEventDetailEndedBy `json:"endedBy,omitempty"`
 	For         *string                  `json:"for,omitempty"`
 	HeadVersion *int64                   `json:"headVersion,omitempty"`
@@ -6776,7 +6784,7 @@ type AlertEventDetail struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// AlertEventDetailEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
+// AlertEventDetailEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 type AlertEventDetailEndedBy string
 
 // AlertEventDetailState defines model for AlertEventDetail.State.
@@ -7343,7 +7351,9 @@ type AlertOverlayStep struct {
 
 // AlertRule defines model for AlertRule.
 type AlertRule struct {
-	Etag string `json:"etag"`
+	// DataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+	DataStopped *AlertDataStopped `json:"dataStopped,omitempty"`
+	Etag        string            `json:"etag"`
 
 	// Folder The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release
 	Folder *string `json:"folder,omitempty"`
@@ -7534,6 +7544,9 @@ type AlertRuleListItem struct {
 	// Counts The rule's instances per non-normal state
 	Counts InstanceCounts `json:"counts"`
 
+	// DataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+	DataStopped *AlertDataStopped `json:"dataStopped,omitempty"`
+
 	// Etag The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too
 	Etag string `json:"etag"`
 	Kind string `json:"kind"`
@@ -7586,6 +7599,9 @@ type AlertRuleOverlay struct {
 
 	// Counts Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error
 	Counts AlertOverlayCounts `json:"counts"`
+
+	// DataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+	DataStopped *AlertDataStopped `json:"dataStopped,omitempty"`
 
 	// For The head spec's for
 	For     string                  `json:"for"`

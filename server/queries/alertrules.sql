@@ -39,8 +39,10 @@ SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        coalesce(r.managed_by, '')::text AS managed_by,
        coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root')::text AS folder_uid,
-       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status
+       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status, ds.n AS stopped, ds.since AS stopped_since
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (SELECT count(*)::bigint AS n, coalesce(min((i.eval_state->>'noDataSince')::bigint), 0)::bigint AS since FROM alert_instances i
+  WHERE i.org_id = r.org_id AND i.rule_id = r.id AND i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0')) ds
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
 
 -- name: MoveRuleHead :exec
@@ -133,7 +135,8 @@ WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id;
 -- standalone: none; unlinked or drifted: at least one row in that state, #579) and states (the rule state, #576 §4.6; empty keeps every rule); "" is absent.
 -- Each row carries its non-normal instance counts, its state (paused, else the worst instance
 -- state firing > error > nodata > pending > resolved, else normal; nodata too when the last evaluation found no data, unless
--- that is what the rule looks for: a rule without data is never shown as healthy, T16-003) and its link rows, distinct
+-- that is what the rule looks for: a rule without data is never shown as healthy, T16-003), how many of its alerts that fire have no data
+-- any more (after three checks, those that went into Error included) and since when the first, and its link rows, distinct
 -- boards, drifted and unlinked rows and the reason of its first unlinked row by (board, panel) (lk). Keyset: newest head first, then uid ascending, strictly after the cursor. Only the
 -- rules the caller may read are listed (T11-024, #530): read_all, or a (read_ids[i],
 -- read_teams[i]) pair matching the rule's id and its head's owner team in this snapshot.
@@ -141,7 +144,8 @@ SELECT r.id, r.uid, r.title, r.kind, coalesce(v.spec->>'severity', '')::text AS 
        v.author_kind, v.author_id, v.author_name, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        lk.links, lk.boards, lk.drifted, lk.unlinked, lk.reason,
        st.state::text AS state, c.pending, c.firing, c.resolved, c.nodata, c.error, c.paused AS paused_instances,
-       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status, coalesce(r.managed_by, '')::text AS managed_by, r.etag
+       r.last_eval_at, coalesce(r.last_eval_status, '')::text AS last_eval_status, coalesce(r.managed_by, '')::text AS managed_by, r.etag,
+       c.stopped, c.stopped_since
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (
   SELECT count(*)::bigint AS links, count(DISTINCT l.board_uid)::bigint AS boards,
@@ -152,7 +156,10 @@ CROSS JOIN LATERAL (
 CROSS JOIN LATERAL (
   SELECT count(*) FILTER (WHERE i.state = 'pending')::bigint AS pending, count(*) FILTER (WHERE i.state = 'firing')::bigint AS firing,
          count(*) FILTER (WHERE i.state = 'resolved')::bigint AS resolved, count(*) FILTER (WHERE i.state = 'nodata')::bigint AS nodata,
-         count(*) FILTER (WHERE i.state = 'error')::bigint AS error, count(*) FILTER (WHERE i.state = 'paused')::bigint AS paused
+         count(*) FILTER (WHERE i.state = 'error')::bigint AS error, count(*) FILTER (WHERE i.state = 'paused')::bigint AS paused,
+         count(*) FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0'))::bigint AS stopped,
+         coalesce(min((i.eval_state->>'noDataSince')::bigint)
+           FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0')), 0)::bigint AS stopped_since
   FROM alert_instances i WHERE i.org_id = r.org_id AND i.rule_id = r.id AND i.state <> 'normal') c
 CROSS JOIN LATERAL (
   SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error'

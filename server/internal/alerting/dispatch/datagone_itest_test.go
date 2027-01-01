@@ -4,8 +4,11 @@ package dispatch
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -39,6 +42,7 @@ func TestDataGoneKeepsPage(t *testing.T) {
 			waitEvents(b.t, b.pd, 2, "firing again")
 			b.src.setNone(errNoSeries)
 			b.tick()
+			b.clock.Add(time.Hour)
 			b.ev.Add(time.Hour)
 			b.tick()
 			b.tick()
@@ -92,6 +96,7 @@ func TestDataGoneKeepsPage(t *testing.T) {
 				b.saveNoData("")
 				b.pd = b.pagerDuty()
 				b.src.set(b.rule, true)
+				b.tick()
 				waitEvents(t, b.pd, 1, "the trigger")
 				b.src.setNone(errNoSeries)
 				b.tick()
@@ -110,6 +115,181 @@ func TestDataGoneKeepsPage(t *testing.T) {
 				}
 				if n := b.n64("SELECT count(*) FROM notify_alerts"); n != 0 {
 					t.Errorf("%d alerts are left", n)
+				}
+			})
+		}
+	}
+}
+
+// itest:data-gone-outside: a ticket of Jira and an alert of incident.io stay open as an incident of PagerDuty does, are used again when the alert
+// fires again, and are closed when it is seen fine. A ticket that a person closed meanwhile stays closed, and the next page is a new one.
+func TestDataGoneOutside(t *testing.T) {
+	type env struct {
+		*henv
+		fire, unseen, fine func(s int)
+	}
+	start := func(t *testing.T, c storetest.Cluster, contact func(e *henv)) *env {
+		e := &env{henv: newEnv(t, c)}
+		contact(e.henv)
+		r := e.rule(t, e.org, "r", nil)
+		d, _ := e.dispatcher(t, tt)
+		w := e.leader(t)
+		t0 := e.clock.Now()
+		labels := map[string]string{"series": "s1"}
+		pass := func(s int) {
+			for i := range 8 { // the deadlines since the last one, one after the other
+				e.passTimes(t, d, w, t0.Add(time.Duration(s)*time.Second), time.Duration(i)*500*time.Millisecond)
+			}
+			e.settle(t)
+		}
+		at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+		e.fire = func(s int) { e.emitL(t, e.org, r, 1, "firing", at(s), labels); pass(s) }
+		e.unseen = func(s int) { e.emitUnseen(t, r, 1, "firing", "normal", at(s), labels); pass(s) }
+		e.fine = func(s int) { e.emitL(t, e.org, r, 1, "normal", at(s), labels); pass(s) }
+		return e
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run("incident.io/"+c.Name, func(t *testing.T) {
+			src := notifytest.IncidentSources().NewSource(t, nil)
+			e := start(t, c, func(e *henv) { e.ioDefault(t, src) })
+			e.fire(0)
+			waitSource(t, src, 1, "the alert")
+			e.unseen(6)
+			if got := actions(src.Events()); got != "firing" {
+				t.Errorf("after the unseen end: %s, want the first event alone", got)
+			}
+			e.fire(12)
+			waitSource(t, src, 2, "firing again")
+			e.fine(18)
+			waitSource(t, src, 3, "the end")
+			if as := src.Alerts(); len(as) != 1 || !as[0].Resolved {
+				t.Errorf("alerts %+v, want one, closed", as)
+			}
+		})
+		for _, closed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("Jira, closed by hand %v/%s", closed, c.Name), func(t *testing.T) {
+				site := notifytest.JiraSites().NewSite(t, notifytest.SiteOptions{})
+				e := start(t, c, func(e *henv) { e.jiraDefault(t, site) })
+				e.fire(0)
+				waitIssues(t, site, "the ticket", issuesAre(1, 0))
+				e.unseen(6)
+				if is := site.Issues(); !issuesAre(1, 0)(is) || len(is[0].Comments) != 0 {
+					t.Errorf("after the unseen end: %+v, want the ticket as it was", is)
+				}
+				tickets, done := 1, 0
+				if closed {
+					site.Edit(0, func(i *notifytest.JiraIssue) { i.Status = "Done" })
+					tickets, done = 2, 1
+				}
+				e.fire(12)
+				waitIssues(t, site, "firing again", issuesAre(tickets, done))
+				e.settle(t)
+				e.fine(18)
+				waitIssues(t, site, "the end", issuesAre(tickets, tickets))
+			})
+		}
+	}
+}
+
+// goneEnv is a routed organisation with two PagerDuty services. want compares what they got.
+type goneEnv struct {
+	*henv
+	a, b *notifytest.EventsRoute
+	t    *testing.T
+	t0   time.Time
+	rule uuid.UUID
+	is   func(lh byte, to string, s int)
+	gone func(lh byte, s int)
+	pass func(s int)
+	tree func(tree string, s int)
+}
+
+func (x *goneEnv) want(a, b string) {
+	x.t.Helper()
+	if ga, gb := actions(x.a.Events()), actions(x.b.Events()); ga != a || gb != b {
+		x.t.Errorf("the services got %q and %q, want %q and %q", ga, gb, a, b)
+	}
+	if ia, ib := len(x.a.Incidents()), len(x.b.Incidents()); ia > 1 || ib > 1 {
+		x.t.Errorf("%d and %d incidents, want one at most at each", ia, ib)
+	}
+}
+
+// itest:data-gone-routes: what a policy or a contact point does meanwhile to an incident whose alert ended unseen.
+func TestDataGoneRoutes(t *testing.T) {
+	const a, b = `{"receiver":"pd-a","groupWait":"1s","groupInterval":"1s"}`, `{"receiver":"pd-b","groupWait":"1s","groupInterval":"1s"}`
+	for name, run := range map[string]func(x *goneEnv){
+		"grouped otherwise: the same incident": func(x *goneEnv) {
+			x.tree(`{"receiver":"pd-a","groupBy":["s"],"groupWait":"1s","groupInterval":"1s"}`, 40)
+			x.is(1, "firing", 60)
+			x.pass(61)
+			x.want("trigger,trigger", "")
+			x.is(1, "normal", 80)
+			x.pass(81)
+			x.want("trigger,trigger,resolve", "")
+		},
+		"to another contact point: the page there is the new one": func(x *goneEnv) {
+			x.tree(b, 40)
+			x.pass(50)
+			x.want("trigger", "")
+			x.is(1, "firing", 60)
+			x.pass(61)
+			x.want("trigger,resolve", "trigger")
+			x.is(1, "normal", 80)
+			x.pass(81)
+			x.want("trigger,resolve", "trigger,resolve")
+		},
+		"to another contact point, and fine": func(x *goneEnv) {
+			x.tree(b, 40)
+			x.is(1, "normal", 60)
+			x.pass(61)
+			x.want("trigger,resolve", "")
+		},
+		"with another alert that goes on": func(x *goneEnv) {
+			x.is(2, "firing", 40)
+			x.pass(41)
+			x.want("trigger,trigger", "")
+			x.is(2, "normal", 50)
+			x.pass(51)
+			x.want("trigger,trigger", "")
+			x.is(1, "normal", 80)
+			x.pass(81)
+			x.want("trigger,trigger,resolve", "")
+		},
+		"its rule no longer notifies: closed, as for one that fires": func(x *goneEnv) {
+			x.oldRuleVersion(x.t, x.org, x.rule, map[string]any{"title": "A", "severity": "", "notify": false})
+			x.pass(50)
+			x.want("trigger,resolve", "")
+		},
+	} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(name+"/"+c.Name, func(t *testing.T) {
+				e := newEnv(t, c)
+				x := &goneEnv{henv: e, t: t, a: notifytest.PagerDutyEvents().NewRoute(t, nil), b: notifytest.PagerDutyEvents().NewRoute(t, nil)}
+				svc := e.pdContacts()
+				e.pdCreate(t, svc, "pd-a", true, nil, pdInteg("pd", x.a.Key))
+				e.pdCreate(t, svc, "pd-b", false, nil, pdInteg("pd", x.b.Key))
+				r := e.ruleT(t, e.org, "a", "A")
+				d, _ := e.dispatcher(t, tt)
+				w := e.leader(t)
+				x.t0, x.rule = e.clock.Now(), r
+				at := func(s int) time.Time { return x.t0.Add(time.Duration(s) * time.Second) }
+				labels := func(lh byte) map[string]string { return map[string]string{"s": fmt.Sprint(lh)} }
+				x.is = func(lh byte, to string, s int) { e.emitL(t, e.org, r, lh, to, at(s), labels(lh)) }
+				x.gone = func(lh byte, s int) { e.emitUnseen(t, r, lh, "firing", "normal", at(s), labels(lh)) }
+				x.pass = func(s int) {
+					e.passTimes(t, d, w, x.t0, time.Duration(s)*time.Second, time.Duration(s+2)*time.Second, time.Duration(s+4)*time.Second)
+					e.settle(t)
+				}
+				x.tree = func(tree string, s int) { e.clock.Set(at(s)); e.route(t, d, w, e.org, tree); x.pass(s + 1) }
+				x.tree(a, 0)
+				x.is(1, "firing", 10)
+				x.pass(11)
+				x.gone(1, 20)
+				x.pass(21)
+				x.want("trigger", "")
+				run(x)
+				if t.Failed() {
+					t.Log(summary(e.sent(t, e.org)))
 				}
 			})
 		}

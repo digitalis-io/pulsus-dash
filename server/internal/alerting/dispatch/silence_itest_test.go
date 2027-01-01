@@ -224,7 +224,13 @@ func TestSilenceDecisions(t *testing.T) {
 			x.pass(t, 61)
 			x.podEndsUnseen(t, 1, "n1", "firing", "normal", 70)
 			x.pass(t, 121, 181, 252)
-			x.heard(t, "after it", "trigger,resolve", first1)
+			x.heard(t, "after it", "trigger", first1)
+			if got := x.incidents(); got != "open" {
+				t.Errorf("incidents %s, want it open", got)
+			}
+			x.podIs(t, 1, "n1", "normal", 260)
+			x.pass(t, 301)
+			x.heard(t, "seen fine", "trigger,resolve", first1, "all_resolved[|shop-1:firing]")
 			x.idle(t)
 		}},
 		{"a silence of the firing state only", silOptions{}, func(t *testing.T, x *silEnv) {

@@ -80,6 +80,14 @@ type AlertRule struct {
 	// LastEvalAt is the last evaluation (nil before the first) and LastEvalStatus what it found: ok, error or noData.
 	LastEvalAt     *time.Time
 	LastEvalStatus string
+	Stopped        *DataStopped
+}
+
+// DataStopped says how many of a rule's alerts that fired and aren't over have no data any more, after three checks in a row, and since when the
+// first has none (T16-003). nil: none.
+type DataStopped struct {
+	Count int64
+	Since time.Time
 }
 
 // MaxExportDocs is the most rules one export answers (#672 §3.2): past it the export is refused

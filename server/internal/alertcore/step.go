@@ -380,10 +380,13 @@ func base(cur State, out outcome, kind ResultKind, rule CoreRule, s *InstanceSta
 		cur = stateOr(s.Held)
 	}
 	switch {
-	case cur == Error && kind == ResultNoSeries && s.Unseen == NoData:
+	case cur == Error && kind == ResultNoSeries && s.Unseen == NoData && rule.NoDataAlert:
 		cur = NoData
 	case cur == Error && kind == ResultNoSeries && s.OpenSince == 0:
-		cur = Normal
+		// The rule no longer tells of missing data: only the Error was open, if it was told, and the query works.
+		if cur = Normal; s.Unseen == NoData && s.Notified != NoData {
+			s.Unseen = ""
+		}
 	}
 	switch {
 	case cur == s.State && cur != Error && cur != NoData, cur == Normal:
@@ -436,7 +439,9 @@ func apply(out outcome, b State, s *InstanceState, t int64, rule CoreRule) State
 			s.OpenSince = s.ActiveAt
 		}
 		if to == Paused && (b == Firing || b == NoData || b == Error) {
-			s.Held = b
+			if s.Held = b; b == Error && s.Notified == NoData {
+				s.Held = NoData // damping held the Error back
+			}
 		}
 		s.ActiveAt, s.FiredAt, s.ResolvedAt, s.KeepFiringSince = 0, 0, 0, 0
 	}

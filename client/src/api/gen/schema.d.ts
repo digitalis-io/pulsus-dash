@@ -5802,6 +5802,7 @@ export interface components {
              * @enum {string}
              */
             lastEvalStatus?: "ok" | "error" | "noData";
+            dataStopped?: components["schemas"]["AlertDataStopped"];
             /** @description The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019) */
             managedBy?: string;
         };
@@ -5849,6 +5850,7 @@ export interface components {
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
+            dataStopped?: components["schemas"]["AlertDataStopped"];
             /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
             managedBy?: string;
             /** @description The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too */
@@ -5978,7 +5980,7 @@ export interface components {
             /** @description Absent while it runs */
             end?: components["schemas"]["EpochMs"];
             /**
-             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
+             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
              * @enum {string}
              */
             endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
@@ -6019,7 +6021,7 @@ export interface components {
             /** @description Absent while it runs */
             end?: components["schemas"]["EpochMs"];
             /**
-             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows
+             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
              * @enum {string}
              */
             endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
@@ -6489,6 +6491,7 @@ export interface components {
              */
             state: "firing" | "error" | "nodata" | "pending" | "silenced" | "maintenance" | "paused" | "normal";
             counts: components["schemas"]["AlertOverlayCounts"];
+            dataStopped?: components["schemas"]["AlertDataStopped"];
             /** @enum {string} */
             problem: "exact" | "unknown";
             /** @description The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap */
@@ -6498,6 +6501,13 @@ export interface components {
             marks: components["schemas"]["AlertOverlayMark"][];
             /** @description A cap was hit: the window or boundary scan (5 000 rows), or the span, step or mark cap */
             truncated: boolean;
+        };
+        /** @description The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003). */
+        AlertDataStopped: {
+            /** Format: int64 */
+            count: number;
+            /** @description Since when the first has none */
+            since: components["schemas"]["EpochMs"];
         };
         AlertOverlayPanel: {
             panel: string;

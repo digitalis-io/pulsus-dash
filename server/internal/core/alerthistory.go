@@ -375,6 +375,7 @@ type RuleListItem struct {
 	Counts         map[string]int64
 	LastEvalAt     *time.Time
 	LastEvalStatus string
+	Stopped        *DataStopped
 	// ManagedBy is the rule's managing source, "" when none (#672, T11-019).
 	ManagedBy string
 	// ETag is the rule's, as its read answers it (#883).

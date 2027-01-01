@@ -202,6 +202,12 @@ type (
 
 		LastEvalAt     *int64  `json:"lastEvalAt,omitempty"`
 		LastEvalStatus *string `json:"lastEvalStatus,omitempty"`
+		// DataStopped are the alerts that fired and have no data any more.
+		DataStopped *dataStoppedJSON `json:"dataStopped,omitempty"`
+	}
+	dataStoppedJSON struct {
+		Count int64 `json:"count"`
+		Since int64 `json:"since"`
 	}
 	ruleFacetsJSON struct {
 		Linked     int64 `json:"linked"`
@@ -245,6 +251,7 @@ type (
 		Counts         ruleCountsJSON    `json:"counts"`
 		LastEvalAt     *int64            `json:"lastEvalAt,omitempty"`
 		LastEvalStatus *string           `json:"lastEvalStatus,omitempty"`
+		DataStopped    *dataStoppedJSON  `json:"dataStopped,omitempty"`
 		ManagedBy      string            `json:"managedBy,omitempty"`
 		ETag           string            `json:"etag"`
 	}
@@ -323,7 +330,7 @@ func toRuleListItemJSON(s core.RuleListItem) ruleListItemJSON {
 			Unlinked: s.LinkSummary.Unlinked, Reason: s.LinkSummary.Reason},
 		Counts: ruleCountsJSON{Pending: c[core.StatePending], Firing: c[core.StateFiring], Resolved: c[core.StateResolved],
 			NoData: c[core.StateNoData], Error: c[core.StateError], Paused: c[core.StatePaused]},
-		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus), ManagedBy: s.ManagedBy,
+		LastEvalAt: msPtr(s.LastEvalAt), LastEvalStatus: strPtr(s.LastEvalStatus), DataStopped: toDataStoppedJSON(s.Stopped), ManagedBy: s.ManagedBy,
 		ETag: strconv.FormatInt(s.ETag, 10)}
 }
 
@@ -338,7 +345,14 @@ func toRuleJSON(r core.AlertRule) ruleJSON {
 	}
 	return ruleJSON{ruleSummaryJSON: toRuleSummaryJSON(r.RuleSummary), ETag: strconv.FormatInt(r.ETag, 10),
 		SchemaVersion: r.SchemaVersion, Spec: json.RawMessage(r.Spec), LinkStatus: links, Folder: r.Folder, ManagedBy: r.ManagedBy,
-		LastEvalAt: msPtr(r.LastEvalAt), LastEvalStatus: strPtr(r.LastEvalStatus)}
+		LastEvalAt: msPtr(r.LastEvalAt), LastEvalStatus: strPtr(r.LastEvalStatus), DataStopped: toDataStoppedJSON(r.Stopped)}
+}
+
+func toDataStoppedJSON(s *core.DataStopped) *dataStoppedJSON {
+	if s == nil {
+		return nil
+	}
+	return &dataStoppedJSON{Count: s.Count, Since: s.Since.UnixMilli()}
 }
 
 func toVersionInfoJSON(v core.RuleVersionInfo) ruleVersionInfoJSON {

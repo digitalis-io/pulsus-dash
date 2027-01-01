@@ -1,6 +1,9 @@
 package alertcore
 
-import "testing"
+import (
+	"math/rand/v2"
+	"testing"
+)
 
 // unseenStep is a result, n times: b bad, f fine, n no data, e a failed query, p paused; m is the minutes to the next.
 type unseenStep struct {
@@ -63,5 +66,98 @@ func TestUnseenEnd(t *testing.T) {
 				t.Errorf("%s at the end, want %s", s.State, c.want)
 			}
 		})
+	}
+}
+
+// TestUnseenRandom: random rules, results, gaps, edits, deletions and restored states. By the records that are told alone: an alert that fired, or was told as
+// without data, is told as over, and as seen fine, only once a value said so (or a failed query, by the policy OK); missing data is only ever told of
+// by a rule that tells of it; each record of a check goes on from the one before; and when all is fine for a while, that is what was told last.
+func TestUnseenRandom(t *testing.T) {
+	for seed := range uint64(20_000) {
+		rng := rand.New(rand.NewPCG(seed, 16)) //nolint:gosec // seeded, reproducible runs
+		rule := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0}, IntervalMs: 60_000, ForMs: rng.Int64N(3) * 120_000,
+			KeepFiringMs: rng.Int64N(2) * 180_000, NoDataAlert: rng.IntN(2) == 0, Damping: rng.IntN(3) == 0, Error: PolicyAlert}
+		absence := rng.IntN(5) == 0
+		if absence {
+			rule.Kind, rule.Cond = KindAbsence, Condition{Type: CondNoData, OverMs: 180_000}
+		}
+		if rng.IntN(3) == 0 {
+			rule.Error = []Policy{PolicyIgnore, PolicyKeepLast, PolicyOK}[rng.IntN(3)]
+		}
+		s, at, told := NewInstance(), t1200, Normal
+		open, last := State(""), Normal // what was told and not seen fine since; the last state told in which an alert is open
+		var run []byte
+		what := byte('f')
+		read := func(recs []Transition, goesOn bool) {
+			for _, r := range recs {
+				if !r.Outbox {
+					continue
+				}
+				if goesOn && r.From != told {
+					t.Fatalf("seed %d, %s: a record from %s, and %s was told last", seed, run, r.From, told)
+				}
+				if told = r.To; told == Firing || told == NoData || told == Error {
+					last = told
+				}
+				switch told {
+				case Firing:
+					open = Firing
+				case NoData:
+					if open == "" {
+						open = NoData
+					}
+				case Normal, Pending, Resolved:
+					if open == Firing && r.Unseen != Firing || open == NoData && r.Unseen == "" && last != Error { // an Error is over once the query works
+						t.Fatalf("seed %d, %s: %s is told as over, %+v", seed, run, open, r)
+					}
+					if open == NoData && r.Unseen == NoData {
+						open = "" // it ended without a word
+					}
+				}
+			}
+		}
+		step := func() {
+			r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[what]
+			run = append(run, what)
+			fine := what == 'f' || absence && what == 'b' || what == 'e' && rule.Error == PolicyOK
+			if fine || what == 'b' && open == NoData {
+				open = ""
+			}
+			was := s.State
+			var recs []Transition
+			s, recs = Step(s, TickInput{T: at, Result: r}, rule)
+			if s.State == NoData && was != NoData && !rule.NoDataAlert {
+				t.Fatalf("seed %d, %s: NoData, of which the rule doesn't tell", seed, run)
+			}
+			read(recs, true)
+		}
+		for range 120 {
+			if rng.IntN(4) == 0 {
+				what = "bbbffnnnep"[rng.IntN(10)]
+			}
+			switch rng.IntN(60) {
+			case 0:
+				rule.NoDataAlert = !rule.NoDataAlert
+			case 1:
+				rule.ForMs = rng.Int64N(3) * 120_000
+			case 2:
+				rule.Damping = !rule.Damping
+			case 3:
+				run = append(run, '|')
+				var recs []Transition
+				s, recs = Restart(s, at)
+				read(recs, false)
+			case 4:
+				at += 70 * 60_000
+			}
+			at += 60_000
+			step()
+		}
+		for what = 'f'; len(run) < 400; at += 60_000 {
+			step()
+		}
+		if s.State != Normal || told != Normal || s.Unseen != "" || s.NotifiedUnseen != "" || open != "" {
+			t.Fatalf("seed %d, %s: %+v at the end, and %s was told last", seed, run, s, told)
+		}
 	}
 }

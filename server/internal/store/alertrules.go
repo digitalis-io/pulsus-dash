@@ -36,6 +36,7 @@ type RuleHead struct {
 	// LastEvalAt is the rule's last evaluation (nil before the first) and LastEvalStatus what it found.
 	LastEvalAt     *time.Time
 	LastEvalStatus string
+	Stopped        *core.DataStopped
 }
 
 // NewRuleVersion is one immutable rule version, written with Source ("" is 'ui'; an import
@@ -150,7 +151,15 @@ func (t *OrgTx) RuleHead(ctx context.Context, uid string) (RuleHead, error) {
 	return RuleHead{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Kind: r.Kind, Version: r.HeadVersion, ETag: r.Etag,
 		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash, UpdatedAt: r.CreatedAt.Time,
 		Author: namedActor(r.AuthorKind, r.AuthorID, r.AuthorName), Links: r.Links, Paused: r.Paused, ManagedBy: r.ManagedBy,
-		Folder: r.FolderUid, LastEvalAt: stampPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus}, nil
+		Folder: r.FolderUid, LastEvalAt: stampPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus, Stopped: dataStopped(r.Stopped, r.StoppedSince)}, nil
+}
+
+// dataStopped is a statement's count of the alerts whose data stopped, and the first time in ms.
+func dataStopped(n, since int64) *core.DataStopped {
+	if n == 0 {
+		return nil
+	}
+	return &core.DataStopped{Count: n, Since: time.UnixMilli(since).UTC()}
 }
 
 // namedActor is a version's author with its stored name (#530 §3.7; NULL is "").
@@ -336,7 +345,8 @@ func (t *OrgTx) ListRules(ctx context.Context, f core.RuleFilter) ([]core.RuleLi
 				Unlinked: r.Unlinked, Reason: r.Reason},
 			State: r.State, Counts: map[string]int64{core.StatePending: r.Pending, core.StateFiring: r.Firing, core.StateResolved: r.Resolved,
 				core.StateNoData: r.Nodata, core.StateError: r.Error, core.StatePaused: r.PausedInstances},
-			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus, ManagedBy: r.ManagedBy, ETag: r.Etag})
+			LastEvalAt: tsPtr(r.LastEvalAt), LastEvalStatus: r.LastEvalStatus,
+			Stopped: dataStopped(r.Stopped, r.StoppedSince), ManagedBy: r.ManagedBy, ETag: r.Etag})
 	}
 	fc, err := t.q.RuleFacets(ctx, dbgen.RuleFacetsParams{OrgID: pgUUID(t.org), Q: f.Q, Board: f.Board, Team: f.Team, Folder: f.Folder,
 		Kinds: kinds, Severities: sevs, ReadAll: readAll, ReadIds: readIDs, ReadTeams: readTeams})

@@ -181,17 +181,17 @@ func TestIdleRetention(t *testing.T) {
 // instance is kept; a rule that doesn't tell of it writes no event, and its firing one goes after the hour (T16-003).
 func TestMissingSeries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const iv = time.Minute
+		const iv, slow = time.Minute, 10 * time.Minute
 		db := newFakeDB()
 		tells := defaultSpec()
 		tells.Interval, tells.For, tells.NoData = "1m", "20m", ptr("alert")
 		quiet := defaultSpec()
-		quiet.Interval = "1m"
+		quiet.Interval = "10m"
 		a, q := db.addRule(t, uuid.UUID{}, tells), db.addRule(t, uuid.UUID{}, quiet)
 		db.setMark(a, before(a, iv, time.Now()))
-		db.setMark(q, before(q, iv, time.Now()))
+		db.setMark(q, before(q, slow, time.Now()))
 		sa := &scripted{iv: iv, steps: []func() (eval.Answer, error){answer(series(jobA, 0), series(jobB, 0)), answer(series(jobB, 0))}}
-		sq := &scripted{iv: iv, steps: []func() (eval.Answer, error){answer(series(jobA, 1), series(jobB, 1)), answer(series(jobB, 1))}}
+		sq := &scripted{iv: slow, steps: []func() (eval.Answer, error){answer(series(jobA, 1), series(jobB, 1)), answer(series(jobB, 1))}}
 		h := newHarness(t, db, &evaltest.FakeSource{Fn: func(r *eval.Rule, at time.Time) (eval.Answer, error) {
 			if r.ID == a {
 				return sa.fn(r, at)
@@ -201,8 +201,9 @@ func TestMissingSeries(t *testing.T) {
 		start := time.Now().Add(time.Millisecond)
 		step := func(id uuid.UUID, i int) {
 			t.Helper()
-			at := grid(id, iv, start).Add(time.Duration(i) * iv)
-			h.until(2*time.Hour, "tick", func() bool { return h.committed(id, at) })
+			every := map[uuid.UUID]time.Duration{a: iv, q: slow}[id]
+			at := grid(id, every, start).Add(time.Duration(i) * every)
+			h.until(8*24*time.Hour, "tick", func() bool { return h.committed(id, at) })
 		}
 		state := func(id uuid.UUID) string {
 			_, st, ok := db.instance(id, jobA, false)
@@ -238,17 +239,22 @@ func TestMissingSeries(t *testing.T) {
 		if got := state(a); got != "nodata" {
 			t.Errorf("20 min without data: %s, want nodata", got)
 		}
-		step(q, 60)
+		step(q, 6)
 		if got, ev := state(q), events(q); got != "firing" || !reflect.DeepEqual(ev, []string{"normal>firing "}) {
-			t.Errorf("59 min without data: %s, events %v; want firing and only its start", got, ev)
+			t.Errorf("50 min without data: %s, events %v; want firing and only its start", got, ev)
 		}
-		step(q, 61)
+		step(q, 7)
 		if got, ev := state(q), events(q); got != "normal" || !reflect.DeepEqual(ev, []string{"normal>firing ", "firing>normal firing"}) {
 			t.Errorf("60 min without data: %s, events %v; want normal by an end without a message", got, ev)
 		}
-		step(q, 77)
+		// It is kept for 7 days from then, and not only for the quarter of an hour of a series that is gone, to tell when it is fine.
+		step(q, 7+7*24*6-1)
+		if got := state(q); got != "normal" {
+			t.Errorf("before 7 days are over: %s, want the instance kept", got)
+		}
+		step(q, 7+7*24*6)
 		if got := state(q); got != "absent" {
-			t.Errorf("a quarter of an hour later: %s, want the instance deleted", got)
+			t.Errorf("after 7 days: %s, want the instance deleted", got)
 		}
 	})
 }

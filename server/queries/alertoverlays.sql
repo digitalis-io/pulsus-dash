@@ -22,9 +22,12 @@ ORDER BY l.rule_id, l.panel_id
 LIMIT sqlc.arg(lim);
 
 -- RuleInstanceCounts counts the live instances of the given rules by state and the silenced and
--- maintenance bits (flags & 6).
+-- maintenance bits (flags & 6), and of each how many of those that fire have no data any more, since when the first (as ListRules does).
 -- name: RuleInstanceCounts :many
-SELECT i.rule_id, i.state, (i.flags & 6)::smallint AS flags, count(*)::bigint AS n
+SELECT i.rule_id, i.state, (i.flags & 6)::smallint AS flags, count(*)::bigint AS n,
+       count(*) FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0'))::bigint AS stopped,
+       coalesce(min((i.eval_state->>'noDataSince')::bigint)
+         FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0')), 0)::bigint AS stopped_since
 FROM alert_instances i
 WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = ANY(sqlc.arg(rule_ids)::uuid[])
 GROUP BY i.rule_id, i.state, (i.flags & 6);

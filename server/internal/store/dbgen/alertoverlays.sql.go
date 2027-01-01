@@ -254,7 +254,10 @@ func (q *Queries) RuleBoundaryRows(ctx context.Context, arg RuleBoundaryRowsPara
 }
 
 const ruleInstanceCounts = `-- name: RuleInstanceCounts :many
-SELECT i.rule_id, i.state, (i.flags & 6)::smallint AS flags, count(*)::bigint AS n
+SELECT i.rule_id, i.state, (i.flags & 6)::smallint AS flags, count(*)::bigint AS n,
+       count(*) FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0'))::bigint AS stopped,
+       coalesce(min((i.eval_state->>'noDataSince')::bigint)
+         FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0')), 0)::bigint AS stopped_since
 FROM alert_instances i
 WHERE i.org_id = $1 AND i.rule_id = ANY($2::uuid[])
 GROUP BY i.rule_id, i.state, (i.flags & 6)
@@ -266,14 +269,16 @@ type RuleInstanceCountsParams struct {
 }
 
 type RuleInstanceCountsRow struct {
-	RuleID pgtype.UUID
-	State  string
-	Flags  int16
-	N      int64
+	RuleID       pgtype.UUID
+	State        string
+	Flags        int16
+	N            int64
+	Stopped      int64
+	StoppedSince int64
 }
 
 // RuleInstanceCounts counts the live instances of the given rules by state and the silenced and
-// maintenance bits (flags & 6).
+// maintenance bits (flags & 6), and of each how many of those that fire have no data any more, since when the first (as ListRules does).
 func (q *Queries) RuleInstanceCounts(ctx context.Context, arg RuleInstanceCountsParams) ([]RuleInstanceCountsRow, error) {
 	rows, err := q.db.Query(ctx, ruleInstanceCounts, arg.OrgID, arg.RuleIds)
 	if err != nil {
@@ -288,6 +293,8 @@ func (q *Queries) RuleInstanceCounts(ctx context.Context, arg RuleInstanceCounts
 			&i.State,
 			&i.Flags,
 			&i.N,
+			&i.Stopped,
+			&i.StoppedSince,
 		); err != nil {
 			return nil, err
 		}

@@ -28,6 +28,8 @@ const (
 	checkpointEvery = 5 * time.Minute
 	// idleHold: an absent, fully idle instance is deleted after this long (alertcore.ResolvedHoldMs).
 	idleHold = alertcore.ResolvedHoldMs * time.Millisecond
+	// unseenHold: one whose alert ended unseen stays so much longer, to tell that it is fine when its data is back.
+	unseenHold = alertcore.UnseenHoldMs * time.Millisecond
 )
 
 // The mark statuses.
@@ -348,7 +350,7 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 	if err := out.record(x.k, &ni, prev.Flags, st.ActiveAt, recs, tick, value); err != nil {
 		return err
 	}
-	// Retention (step 6): absent and fully idle for 15 min is deleted; any other outcome clears
+	// Retention (step 6): absent and fully idle for 15 min, or 7 days after an end that nobody saw, is deleted; any other outcome clears
 	// idle_since.
 	idle := x.absent && st.State == alertcore.Normal && st.Flags == 0 && st.Data != alertcore.DataError && st.AbsentSince == 0 &&
 		st.Errors == 0 && st.Notified == st.State && st.NotifiedFlags == st.Flags && st.NotifiedData == st.ToldData() &&
@@ -362,7 +364,11 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		}
 	}
 	out.next[x.k] = &ni
-	if idle && len(recs) == 0 && !x.isNew && tick.Sub(ni.idleSince) >= idleHold {
+	hold := idleHold
+	if st.Unseen == alertcore.Firing {
+		hold = unseenHold
+	}
+	if idle && len(recs) == 0 && !x.isNew && tick.Sub(ni.idleSince) >= hold {
 		if out.deletes == nil {
 			out.deletes = map[[8]byte]instKey{}
 		}

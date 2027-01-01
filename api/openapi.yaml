@@ -5408,6 +5408,7 @@ components:
         folder: { type: string, description: 'The uid of the rule''s folder (#672): its YAML document''s metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData], description: 'What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing' }
+        dataStopped: { $ref: '#/components/schemas/AlertDataStopped' }
         managedBy: { type: string, description: 'The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)' }
     AlertRuleList:
       type: object
@@ -5438,6 +5439,7 @@ components:
         counts: { $ref: '#/components/schemas/InstanceCounts' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
+        dataStopped: { $ref: '#/components/schemas/AlertDataStopped' }
         managedBy: { type: string, description: 'The source that manages the rule (#672): git:<repo> or terraform; absent when none' }
         etag: { type: string, description: 'The mark that a write of the rule takes as If-Match, as the rule''s own read answers it. It isn''t the version: a pause moves it too' }
     AlertRuleImportReport:
@@ -5571,7 +5573,7 @@ components:
         startsBefore: { type: boolean }
         state: { type: string, enum: [firing, nodata, error] }
         end: { $ref: '#/components/schemas/EpochMs', description: Absent while it runs }
-        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows' }
+        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it' }
         severity: { type: string, description: At the start }
         value: { type: string, description: 'The sample at the start (shortest decimal)' }
         threshold: { type: string }
@@ -5599,7 +5601,7 @@ components:
         startsBefore: { type: boolean }
         state: { type: string, enum: [firing, nodata, error] }
         end: { $ref: '#/components/schemas/EpochMs', description: Absent while it runs }
-        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows' }
+        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it' }
         severity: { type: string, description: At the start }
         value: { type: string, description: 'The sample at the start (shortest decimal)' }
         threshold: { type: string }
@@ -6014,12 +6016,21 @@ components:
         panels: { type: array, items: { $ref: '#/components/schemas/AlertOverlayPanel' } }
         state: { type: string, enum: [firing, error, nodata, pending, silenced, maintenance, paused, normal], description: 'Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that' }
         counts: { $ref: '#/components/schemas/AlertOverlayCounts' }
+        dataStopped: { $ref: '#/components/schemas/AlertDataStopped' }
         problem: { type: string, enum: [exact, unknown] }
         problemKeys: { type: array, items: { type: string, pattern: '^[0-9a-f]{16}$' }, description: 'The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap' }
         spans: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AlertOverlaySpan' } }
         steps: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/AlertOverlayStep' } }
         marks: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/AlertOverlayMark' } }
         truncated: { type: boolean, description: 'A cap was hit: the window or boundary scan (5 000 rows), or the span, step or mark cap' }
+    AlertDataStopped:
+      type: object
+      additionalProperties: false
+      description: 'The alerts of the rule that fired, weren''t seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).'
+      required: [count, since]
+      properties:
+        count: { type: integer, format: int64 }
+        since: { $ref: '#/components/schemas/EpochMs', description: Since when the first has none }
     AlertOverlayPanel:
       type: object
       additionalProperties: false

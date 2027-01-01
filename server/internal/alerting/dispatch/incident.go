@@ -139,6 +139,8 @@ type incidentPlacer struct {
 	// expiredAbove: an episode opened by an event above it was ingested past an expired hold.
 	expiredAbove int64
 	err          error
+	// left are the copies of the alert that is placed, if it ended unseen: what is open outside for it is used again.
+	left []Copy
 	// dry is a cut plan's placer (#635 A1-3): it writes nothing; the incident routes and rule
 	// fallbacks it decides are kept in routes and planned, and read by its later placements.
 	dry     bool
@@ -195,7 +197,7 @@ func (p *incidentPlacer) keyer(rule uuid.UUID, uid string) keyer {
 // place is the group of episode e of rule at an incident node of reference ref (§4.4): its
 // incident's recorded group at ref, else the earliest fallback group of a member episode of that
 // incident at ref, else the incident's own group, recorded once; without an incident, the rule's
-// fallback group, recorded and counted. A dry placer records nothing: it keeps its decisions for
+// fallback group, recorded and counted. The group where the alert ended unseen (left) comes before the last two. A dry placer records nothing: it keeps its decisions for
 // its later placements.
 func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode) (placed, error) {
 	var hash [8]byte
@@ -204,8 +206,20 @@ func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode
 	if err != nil {
 		return placed{}, err
 	}
+	was := ""
+	for _, c := range p.left {
+		if c.Ref == ref {
+			if was, err = p.tx.GroupKeyOf(p.ctx, c.Group); err != nil {
+				return placed{}, err
+			}
+			break
+		}
+	}
 	if !ok {
 		key := policy.RuleKey(ref, rule)
+		if was != "" {
+			key = was
+		}
 		fb := store.RouteFallback{Rule: rule, LabelsHash: hash, Start: e.Start, GroupKey: key}
 		if p.dry {
 			p.planned = append(p.planned, plannedFallback{RouteFallback: fb, ref: ref})
@@ -219,7 +233,11 @@ func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode
 			}
 			p.m.incFallback.WithLabelValues(reason).Inc()
 		}
-		return placed{key: key, labels: map[string]string{"pulsus_rule_uid": uid}}, nil
+		labels := map[string]string{"pulsus_rule_uid": uid}
+		if was != "" {
+			labels, err = p.labelsOf(key)
+		}
+		return placed{key: key, labels: labels}, err
 	}
 	k := incRef{inc, ref}
 	key, found := p.routes[k]
@@ -228,7 +246,9 @@ func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode
 			return placed{}, err
 		}
 	}
-	if !found {
+	if !found && was != "" {
+		key = was
+	} else if !found {
 		key = policy.IncidentKey(ref, inc)
 		fbs, err := p.tx.MemberFallbacks(p.ctx, inc, ref)
 		if err != nil {
@@ -256,15 +276,15 @@ func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode
 				break
 			}
 		}
-		if !p.dry {
-			if err := p.tx.InsertIncidentRoute(p.ctx, inc, ref, key, p.now, p.fence); err != nil {
-				return placed{}, err
-			}
-			if key, found, err = p.tx.IncidentRoute(p.ctx, inc, ref); err != nil {
-				return placed{}, err
-			} else if !found {
-				return placed{}, errIncidentRoute
-			}
+	}
+	if !found && !p.dry {
+		if err := p.tx.InsertIncidentRoute(p.ctx, inc, ref, key, p.now, p.fence); err != nil {
+			return placed{}, err
+		}
+		if key, found, err = p.tx.IncidentRoute(p.ctx, inc, ref); err != nil {
+			return placed{}, err
+		} else if !found {
+			return placed{}, errIncidentRoute
 		}
 	}
 	if p.dry {

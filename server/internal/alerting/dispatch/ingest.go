@@ -304,8 +304,18 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 		rule := ruleOf(ev.Key)
 		info := infoOf(rule, heads[rule])
 		before := placed[ev.Key]
+		// An alert that ended unseen and is back goes on in the groups where it was told, as one that runs does when the policy changes (Place).
+		left := leftCopies(before)
+		pl.left = left
 		placed[ev.Key] = FoldPlaced(before, ev, func(e Episode) []Copy {
 			cs, gp := placeCopies(comp, info, e, pl.keyer(rule, info.UID))
+			if len(left) > 0 {
+				keep, add, _ := Place(left, cs)
+				cs = slices.Concat(keep, add)
+				maps.DeleteFunc(gp, func(h [32]byte, _ groupPlacement) bool {
+					return !slices.ContainsFunc(cs, func(c Copy) bool { return c.Group == h })
+				})
+			}
 			for _, c := range cs {
 				for _, id := range c.RouteIDs {
 					placedAt = append(placedAt, store.RuleRoute{Rule: rule, Route: id})
@@ -402,7 +412,7 @@ func heldCopies(list []Placed, marks map[store.CopyRef]string) map[store.CopyRef
 
 func episodeFromRow(r store.EpisodeRow) (Episode, error) {
 	e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}, End: r.End, EventID: r.EventID, Origin: r.Origin,
-		MutedBy: r.MutedBy, UnmutedAt: r.UnmutedAt}
+		MutedBy: r.MutedBy, UnmutedAt: r.UnmutedAt, Unseen: r.Unseen}
 	if e.End != nil {
 		end := e.End.UTC()
 		e.End = &end
@@ -423,7 +433,7 @@ func episodeRow(gh [32]byte, rule uuid.UUID, e Episode) (store.EpisodeRow, error
 		return store.EpisodeRow{}, fmt.Errorf("dispatch: episode labels: %w", err)
 	}
 	return store.EpisodeRow{GroupHash: gh, Key: e.Key, Start: e.Start, State: e.State, Rule: rule, Labels: b, End: e.End, EventID: e.EventID,
-		Origin: e.Origin}, nil
+		Origin: e.Origin, Unseen: e.Unseen}, nil
 }
 
 // plainOf is the placed episodes without their copies.

@@ -94,7 +94,7 @@ func (t *OrgTx) EchoOverlayParamsForTest(ctx context.Context, rules []uuid.UUID,
 		sql  string
 		args []any
 	}{
-		{"SELECT 1, 1, 1, 1 WHERE $1::uuid IS NULL AND $2::uuid[] IS NULL", []any{org, ids}},
+		{"SELECT 1, 1, 1, 1, 1, 1 WHERE $1::uuid IS NULL AND $2::uuid[] IS NULL", []any{org, ids}},
 		{"SELECT 1, 1, 1, 1, 1, 1, 1 WHERE $1::uuid[] IS NULL AND $2::uuid IS NULL AND $3::timestamptz IS NULL AND $4::timestamptz IS NULL AND $5::int IS NULL",
 			[]any{ids, org, ts(from), ts(to), limit32(window)}},
 		{"SELECT 1, 1, 1, 1, 1, 1, 1 WHERE $1::uuid[] IS NULL AND $2::uuid IS NULL AND $3::timestamptz IS NULL AND $4::int IS NULL",

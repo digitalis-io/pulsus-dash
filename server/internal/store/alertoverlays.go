@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // The board overlay statements (#526 part A, T16-035): the reads of one overlay request, each in
@@ -79,6 +81,8 @@ type InstanceCount struct {
 	State string
 	Flags int16
 	N     int64
+	// Stopped are those of them whose data stopped (core.DataStopped), nil: none.
+	Stopped *core.DataStopped
 }
 
 // RuleInstanceCounts counts the given rules' live instances by state and flags & 6.
@@ -89,7 +93,7 @@ func (t *OrgTx) RuleInstanceCounts(ctx context.Context, rules []uuid.UUID) ([]In
 	}
 	out := make([]InstanceCount, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, InstanceCount{Rule: uuid.UUID(r.RuleID.Bytes), State: r.State, Flags: r.Flags, N: r.N})
+		out = append(out, InstanceCount{Rule: uuid.UUID(r.RuleID.Bytes), State: r.State, Flags: r.Flags, N: r.N, Stopped: dataStopped(r.Stopped, r.StoppedSince)})
 	}
 	return out, nil
 }

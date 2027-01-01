@@ -3,6 +3,8 @@ package overlays
 import (
 	"bytes"
 	"encoding/json"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // The JSON image of BoardAlertOverlays (#526 §3.1): every property present; times in ms.
@@ -25,6 +27,7 @@ type (
 		Panels      []panelJSON     `json:"panels"`
 		State       string          `json:"state"`
 		Counts      countsJSON      `json:"counts"`
+		DataStopped *stoppedJSON    `json:"dataStopped,omitempty"`
 		Problem     string          `json:"problem"`
 		ProblemKeys []string        `json:"problemKeys"`
 		Spans       []spanJSON      `json:"spans"`
@@ -49,6 +52,11 @@ type (
 		Pending     int64 `json:"pending"`
 		NoData      int64 `json:"nodata"`
 		Error       int64 `json:"error"`
+	}
+	// stoppedJSON are the alerts that fired and have no data any more, and since when the first (ms).
+	stoppedJSON struct {
+		Count int64 `json:"count"`
+		Since int64 `json:"since"`
 	}
 	spanJSON struct {
 		From    int64  `json:"from"`
@@ -82,13 +90,22 @@ func nonNil(s []string) []string {
 	return s
 }
 
+// add is s with the alerts of another group; s may be nil.
+func (s *stoppedJSON) add(d core.DataStopped) *stoppedJSON {
+	out := stoppedJSON{Count: d.Count, Since: d.Since.UnixMilli()}
+	if s != nil {
+		out.Count, out.Since = out.Count+s.Count, min(out.Since, s.Since)
+	}
+	return &out
+}
+
 // encodeRule is a readable rule's image: its head fields with the redacted title, its panels,
 // its state and counts, and its history.
-func encodeRule(r *linked, title string, c Counts, h History) ruleJSON {
+func encodeRule(r *linked, title string, c Counts, stopped *stoppedJSON, h History) ruleJSON {
 	out := ruleJSON{UID: r.head.UID, Kind: r.head.Kind, For: r.head.For, Title: title, Severity: r.head.Severity,
 		Paused: r.head.Paused, Condition: condition(r.head.Condition), QueryRefs: nonNil(r.head.QueryRefs),
 		State: RuleState(r.head.Paused, r.head.Missing, c), Problem: h.Problem, ProblemKeys: nonNil(h.ProblemKeys), Truncated: h.Truncated,
-		Counts: countsJSON(c),
+		Counts: countsJSON(c), DataStopped: stopped,
 		Panels: make([]panelJSON, 0, len(r.links)), Spans: make([]spanJSON, 0, len(h.Spans)),
 		Steps: make([]stepJSON, 0, len(h.Steps)), Marks: make([]markJSON, 0, len(h.Marks))}
 	for _, l := range r.links {
