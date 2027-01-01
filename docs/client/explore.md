@@ -899,7 +899,7 @@ build does.
 
 ## Page
 
-Query › PromQL. Its four lists, and how they write the query, are in [The PromQL page](prom-page.md); this section is about
+Query › PromQL. Its lists, and how they write the query, are in [The PromQL page](prom-page.md); this section is about
 the run and the result.
 
 ### Components and state owners

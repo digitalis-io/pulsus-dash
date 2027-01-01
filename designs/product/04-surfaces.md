@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2027-01-01 |
+| **Version** | 1.41-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -644,9 +644,9 @@ The numbers of a metric's labels and values are of the series under the query's 
 #### SRF-082 — Metrics, labels, values and functions beside each other
 **MUST** · M-UI1 · Engineer, SRE, Support
 
-The four lists MUST be there together, be usable in any order and narrow each other. No label MUST be named in the code or chosen for the
+The lists of metrics, labels and values MUST be there together, with the functions a press away; all four MUST be usable in any order and narrow each other. A list that is narrowed MUST say so, and of how many where that is known. No label MUST be named in the code or chosen for the
 person; what comes first is read from the data. The type of a metric MUST show by icon, and in words at once on pointing at it. What a press did beside what
-it was for, and why one can't be done, MUST be said. On a phone one list shows at a time. Whoever may write boards MUST be able to put what the
+it was for, and why one can't be done, MUST be said. With little room the lists are a sheet (SRF-093). Whoever may write boards MUST be able to put what the
 page shows on a board, one that is there or a new one, as a panel that draws the same.
 
 *Acceptance:* The same four choices in any order give one query, over two sources without a label in common; and the first of them can be made by keys alone.
@@ -1438,3 +1438,4 @@ release and in the team channel.
 | 1.38-rc | 2027-01-01 | #990: SRF-092 only people who may edit see the list, which says before that a link is taken and that a board would show to everybody |
 | 1.39-rc | 2027-01-01 | SRF-081: the page opens with the lines of everything |
 | 1.40-rc | 2027-01-01 | SRF-093: one skeleton, built of the parts of a board; lists at the left, *Create alert*, *Share* and *Run* among the actions |
+| 1.41-rc | 2027-01-01 | SRF-082: three lists at the left, the functions a press away; a narrowed list says so |
