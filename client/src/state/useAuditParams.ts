@@ -57,6 +57,13 @@ const KEYS = ['actor', 'token', 'change', 'kind', 'resource', 'subject', 'entry'
 
 const NAME = /^[\w-]{1,64}$/;
 const ID = /^[0-9]{1,17}$/;
+/** As long as the server takes the id in a `resource`, in bytes. */
+const RESOURCE_ID = 200;
+function isResource(s: string): boolean {
+  const kind = AUDIT_KINDS.find((k) => s.startsWith(`${k}:`));
+  const n = kind === undefined ? 0 : new TextEncoder().encode(s.slice(kind.length + 1)).length;
+  return n >= 1 && n <= RESOURCE_ID;
+}
 
 /** What can't be one counts as absent. */
 export function readAuditParams(rest: readonly SearchParamPair[]): AuditParams {
@@ -67,7 +74,7 @@ export function readAuditParams(rest: readonly SearchParamPair[]): AuditParams {
     token: only('token', NAME),
     change: AUDIT_CHANGES.find((c) => c === get('change')) ?? '',
     kind: AUDIT_KINDS.find((k) => k === get('kind')) ?? '',
-    resource: AUDIT_KINDS.some((k) => get('resource').startsWith(`${k}:`)) ? get('resource') : '',
+    resource: isResource(get('resource')) ? get('resource') : '',
     subject: only('subject', NAME),
     entry: only('entry', ID),
   };

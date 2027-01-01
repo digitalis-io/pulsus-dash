@@ -9,6 +9,13 @@
   position: absolute;
 }
 
+/* All below the filters; it takes the focus when what had it goes. */
+.found {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 /* No number before what was done. */
 .list {
   --columns: var(--space-5) calc(var(--space-6) + var(--space-1)) 0 minmax(0, 1fr)

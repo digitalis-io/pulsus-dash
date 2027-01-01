@@ -41,6 +41,7 @@ export function AuditFilters({
   set,
   nameOf,
   hasPeople,
+  toList,
   isExporting,
   onExport,
   onStop,
@@ -50,6 +51,8 @@ export function AuditFilters({
   /** The name of somebody, a token or a thing, as the entries that are there have it. */
   readonly nameOf: (what: 'actor' | 'token' | 'thing') => string | undefined;
   readonly hasPeople: boolean;
+  /** Puts the focus on the list, when what had it goes. */
+  readonly toList: () => void;
   readonly isExporting: boolean;
   readonly onExport: (format: AuditFormat) => void;
   readonly onStop: () => void;
@@ -59,13 +62,13 @@ export function AuditFilters({
   const isListed = f.actor === '' || people.some((p) => p.id === f.actor);
   const any = { id: ALL, label: tau('all') } as const;
   const one = f.subject !== '' ? 'subject' : 'resource';
-  const [kind = ''] = f.resource.split(':');
+  const [kind = '', ...id] = f.resource.split(':');
   return (
     <Bar
       label={tau('actions')}
       chosen={
         <ChipRow>
-          {hasPeople && (
+          {(hasPeople || f.actor !== '') && (
             <Select
               isChip
               label={tau('who')}
@@ -101,11 +104,15 @@ export function AuditFilters({
           {f[one] !== '' && (
             <SetChip
               name={tau('only')}
-              value={nameOf('thing') ?? (kind === '' ? tau('thisThing') : thing({ kind }))}
+              value={
+                nameOf('thing') ??
+                (kind === '' ? tau('thisThing') : thing({ kind, id: id.join(':') }))
+              }
               press={null}
               remove={{
                 label: tau('only.remove'),
-                run: () => {
+                run: (byKey) => {
+                  if (byKey) toList();
                   set({ subject: '', resource: '' });
                 },
               }}
@@ -118,7 +125,8 @@ export function AuditFilters({
               press={null}
               remove={{
                 label: tau('only.remove'),
-                run: () => {
+                run: (byKey) => {
+                  if (byKey) toList();
                   set({ token: '' });
                 },
               }}

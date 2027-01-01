@@ -142,8 +142,14 @@ export const auditThings: Readonly<Record<AuditKind, readonly [string, string]>>
   secret: ['the secret {name}', 'a secret'],
   data_key: ['a key', 'a key'],
   redaction_policy: ['what is masked', 'what is masked'],
-  retention_policy: ['the alert history', 'the alert history'],
+  retention_policy: ['some of the data', 'some of the data'],
   organisation: ['the organisation', 'the organisation'],
+};
+
+/** How long these are kept, by the id of the policy. */
+export const auditKept: Readonly<Record<string, string>> = {
+  alert_history: 'the alert history',
+  eval_health: 'the health of alert evaluations',
 };
 
 export const auditKinds: Readonly<Record<AuditKind, string>> = {
@@ -179,13 +185,14 @@ export const auditChanges: Readonly<Record<AuditChange, string>> = {
 };
 
 export const auditMessages = {
+  found: 'What was found',
   list: 'Changes, newest first',
   loading: 'Loading the audit log…',
   failed: 'The audit log can’t be read now.',
   slow: 'Reading the audit log took too long. Choose a shorter time.',
   old: 'The audit log can’t be read again now. What you see may be old.',
   'older.failed': 'Older changes can’t be read now.',
-  signInOff: 'Sign-in is off: every entry says Local user.',
+  signInOff: 'Sign-in is off: what is done now is by Local user.',
 
   // The row on top.
   actions: 'Actions',
@@ -211,6 +218,14 @@ export const auditMessages = {
     'The export was broken off, so no file was saved. Export again, or choose a shorter time.',
   'export.busy': 'Somebody else is exporting now. Try again in a minute.',
   'export.failed': 'The audit log can’t be exported now.',
+
+  wrong: 'The address asks for something that isn’t a filter of the audit log.',
+
+  // The entry that the address names, when the list doesn't have it.
+  linked: 'The entry of this address',
+  'linked.gone': 'It isn’t there: it is older than the log is kept, or never was.',
+  'linked.failed': 'This entry can’t be read now.',
+  'linked.close': 'Close',
 
   'empty.filtered': 'Nobody did this between {from} and {to}',
   empty: 'Nothing was changed between {from} and {to}',
@@ -241,6 +256,14 @@ export const auditMessages = {
   is: '{what}: {to}',
   removed: '{what} was removed',
   added: '{what} was added: {to}',
+  'added.empty': '{what} was added, empty',
+  emptied: '{what} is empty now',
+  was: '{what} was {to}',
+  'empty.are': 'Empty: {all}',
+  'empty.were': 'Empty before: {all}',
+  nothing: 'The log has nothing more about it.',
+  version: 'Version {to}',
+  versions: 'From version {from} to {to}',
   yes: 'yes',
   no: 'no',
 
@@ -266,6 +289,8 @@ export const auditMessages = {
   everywhere: 'on every device',
   months: 'from {from} to {to} months',
   days: 'from {from} to {to} days',
+  numbers: 'from {from} to {to}',
+  kept: 'the data “{id}”',
   csv: 'as a table',
   jsonl: 'as lines of JSON',
 } as const;

@@ -8,6 +8,7 @@ import { Button } from '../../../kit/Button';
 import { ButtonLink } from '../../../kit/ButtonLink';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
+import { BOARD_LINK_STATE } from '../../../shell/SidebarBoards';
 import { sentences, type When } from '../../shared/history/changeText';
 import { Mark, type RowKind } from '../../shared/history/Mark';
 import { At, Fact, More, Who } from '../../shared/history/Parts';
@@ -15,7 +16,8 @@ import rows from '../../shared/history/Rows.module.css';
 import type { AuditParams } from '../../../state/useAuditParams';
 import styles from './Audit.module.css';
 import { refusedLines, refusedOf } from './refused';
-import { beside, exactly, pageOf, sentence } from './auditText';
+import { beside, pageOf, sentence } from './auditText';
+import { exactly } from './exactly';
 import { tau } from './words';
 
 export interface AuditContext extends When {
@@ -24,8 +26,8 @@ export interface AuditContext extends When {
   /** The address of a page below the tenant. */
   readonly to: (path: string) => { readonly pathname: string; readonly search: string };
   readonly filter: (p: Partial<AuditParams>) => void;
-  /** False: sign-in is off, and everybody is the local user. */
-  readonly hasPeople: boolean;
+  /** Puts the focus on the list, when what had it goes. */
+  readonly toList: () => void;
 }
 
 const MARKS: Readonly<Record<AuditEntry['change'], RowKind>> = {
@@ -45,13 +47,7 @@ const Plain = ({ text }: { readonly text: string }): JSX.Element => (
   </span>
 );
 
-function What({
-  entry: e,
-  context,
-}: {
-  entry: AuditEntry;
-  context: AuditContext;
-}): JSX.Element | null {
+function What({ entry: e, context }: { entry: AuditEntry; context: AuditContext }): JSX.Element {
   const api = useApi();
   const facts = sentences(e.facts?.items ?? [], context);
   // The list has all of it.
@@ -73,9 +69,12 @@ function What({
       <p aria-busy="true">{tau('loading')}</p>
     );
   const words =
-    refused === null ? exactly(q.data?.diff, context) : refusedLines(refused, context.timeZone);
+    refused !== null
+      ? refusedLines(refused, context.timeZone)
+      : facts.length > 0
+        ? []
+        : exactly(q.data?.diff, e, context);
   const more = e.facts?.more ?? 0;
-  if (facts.length === 0 && words.length === 0) return null;
   return (
     <ul className={cx(rows['list'])}>
       {facts.map((s, i) => (
@@ -119,10 +118,18 @@ function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContex
         ))}
       </dl>
       <div className={cx(styles['does'])}>
-        {page !== null && <ButtonLink to={context.to(page)}>{tau('openIt')}</ButtonLink>}
+        {page !== null && (
+          <ButtonLink
+            to={context.to(page)}
+            {...(resource.kind === 'board' ? { state: BOARD_LINK_STATE } : {})}
+          >
+            {tau('openIt')}
+          </ButtonLink>
+        )}
         {resource.id !== '' && (
           <Button
             onPress={() => {
+              context.toList();
               const isOwn = resource.subject !== undefined;
               context.filter({
                 subject: resource.subject ?? '',
@@ -133,9 +140,10 @@ function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContex
             {tau('onlyThis')}
           </Button>
         )}
-        {context.hasPeople && who !== undefined && (
+        {who !== undefined && (
           <Button
             onPress={() => {
+              context.toList();
               context.filter({ actor: who });
             }}
           >

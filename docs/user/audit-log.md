@@ -8,7 +8,7 @@ Open it from **Admin**, then **Open the audit log**. It shows the last 30 days; 
 ## Reading it
 
 The newest change is on top, by day. Each row says what was done, by whom and at what time, and a thing or two that matter most: the first changes of a board, a user's role from and to, until when a silence lasts.
-**Show older** reads on.
+**Show older** reads on. The refresh at the top of the page, if you turn it on, brings what is new while no row is open and you haven't read older ones.
 
 | Colour and mark | What it is |
 |---|---|
@@ -24,6 +24,7 @@ The newest change is on top, by day. Each row says what was done, by whom and at
 Click the arrow before a row to open it:
 
 - **What changed exactly**, a line for each part. The log mostly knows what something is **now**, and says what it was before where it does. What a board looked like before is in [its history](boards.md#the-history-of-a-board).
+  "Empty" is a part that was left empty; what has no words here stands as the log has it, and "and 5 more" says that the rest is in the export.
 - **When** to the second, **From** which network address, with which access token, and the id of the thing and of the request. An address is there once the server knows [its proxies](../operations/sign-in.md#servertrusted_proxies).
 - **Open** leads to the thing, if it is still there. **Only this** shows everything that was done with it, and **Only** with a name everything that this person or program did.
 
@@ -31,7 +32,7 @@ Things have the name that they have now. E-mail addresses are masked, as are lab
 
 ## Finding something
 
-**Who**, **Change** and **Kind** above the list hold together. They are in the address of the page, with the time and the row that is open, so a link shows somebody else the same. If nothing is found the page says for which time; **Show everything** takes the filters away.
+**Who**, **Change** and **Kind** above the list hold together. They are in the address of the page, with the time and the row that is open, so a link shows somebody else the same. An entry that the list doesn't have, as it is older or the filters leave it out, stands above the list, or the page says that it isn't there any more. If nothing is found the page says for which time; **Show everything** takes the filters away.
 
 There are ways in from elsewhere, each called **Show in the audit log**:
 
@@ -67,4 +68,4 @@ What the columns are, and how a program does the same, is in [the API guide](../
 
 ## While sign-in is off
 
-Every entry says "Local user", and there is no **Who**.
+What is done then is by "Local user". Entries from a time when sign-in was on keep their names; **Only** with a name in an open row shows what that person did.
