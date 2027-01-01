@@ -431,14 +431,14 @@ describe('unit:prom-page-press a press that waits its turn means what was presse
     await waitText(p, SLOW);
   });
 
-  it('× on a label takes off what is left of it', async () => {
+  it('× on what is chosen: each goes by itself, in its own column', async () => {
     const q =
       'sum by (service, route) (rate(http_requests_total{route="/pay",service="checkout"}[5m]))';
     const p = await at(q, SLOW);
-    await row('label', 'Take service out');
+    await row('label', 'Take out: grouped by service');
     await p.slow();
-    await press('label', 'Group by service');
-    await press('label', 'Take service out');
+    await press('label', 'Take out: grouped by service');
+    await press('value', 'Take out: service is checkout');
     await p.go();
     await waitText(p, `sum(${SLOW})`);
   });
@@ -577,7 +577,7 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
   });
 });
 
-describe('unit:prom-page-press what is ticked goes off', () => {
+describe('unit:prom-page-press what is chosen goes off', () => {
   it.each([
     ['up{job="$v"}', 'up'],
     ['up{job=~"shop|"}', 'up'],
@@ -588,7 +588,7 @@ describe('unit:prom-page-press what is ticked goes off', () => {
     const p = await openProm(q);
     await press('label', /^job, filtered/);
     const ticked = await waitFor(() => {
-      const el = card('value').querySelector<HTMLElement>('[aria-selected="true"] [data-main]');
+      const el = card('value').querySelector<HTMLElement>('[aria-label^="Take out: job"]');
       if (el === null) throw new Error('nothing ticked');
       return el;
     });
@@ -596,12 +596,14 @@ describe('unit:prom-page-press what is ticked goes off', () => {
     await waitText(p, want);
   });
 
-  it('a filter that a step writes over stays, also from Labels', async () => {
+  it('a filter that a step writes over stays', async () => {
     const q =
       'label_replace(http_requests_in_flight{service="checkout"}, "service", "$1", "job", "(.*)")';
     const p = await openProm(q);
     fireEvent.click(
-      await waitFor(() => within(card('label')).getByRole('button', { name: 'Take service out' })),
+      await waitFor(() =>
+        within(card('value')).getByRole('button', { name: 'Take out: service is checkout' }),
+      ),
     );
     await waitFor(() => {
       expect(said()).toBe('This part is written by hand. Change it in the text.');

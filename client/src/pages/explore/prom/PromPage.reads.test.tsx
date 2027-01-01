@@ -293,12 +293,10 @@ describe('unit:prom-states', () => {
     await waitText(p, 'max(up)');
   });
 
-  it('a value that is gone stays ticked', async () => {
+  it('a value that is gone stays on top', async () => {
     await openProm('http_requests_in_flight{service="gone"}');
-    expect(await row('value', /^service gone/)).toBeInTheDocument();
-    expect(card('value').querySelector('[data-key="service=gone"]')).toContainElement(
-      card('value').querySelector('[aria-selected="true"]'),
-    );
+    const gone = await row('value', 'service is gone');
+    expect(gone.closest('[aria-selected="true"]')).not.toBeNull();
   });
 
   it('no line is left: the filter that does it is named', async () => {

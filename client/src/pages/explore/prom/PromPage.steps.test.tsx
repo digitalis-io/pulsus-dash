@@ -632,7 +632,7 @@ describe('unit:pattern-form', () => {
     expect(await screen.findByText(/^Fits \d+ of \d+ series$/)).toBeInTheDocument();
     fireEvent.keyDown(text, { key: 'Escape' });
     expect(screen.queryByRole('textbox', { name: /^Text to look for/ })).toBeNull();
-    await user.click(await screen.findByRole('button', { name: 'Change: starts with ca' }));
+    await user.click(await screen.findByRole('button', { name: 'Change: service starts with ca' }));
     const old = await screen.findByRole('textbox', { name: /^Text to look for/ });
     expect(old).toHaveValue('ca');
     fireEvent.change(old, { target: { value: 'ch' } });
@@ -645,7 +645,7 @@ describe('unit:pattern-form', () => {
     await press('label', /^service/);
     await row('value', /^service checkout/);
     search('value', 'ca');
-    await press('value', 'All with “ca”');
+    await press('value', 'contains ca');
     await waitText(p, `${G}{service=~".*ca.*"}`);
   });
   it('opens by P', async () => {

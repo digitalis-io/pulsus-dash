@@ -310,7 +310,7 @@ describe('unit:prom-lists', () => {
     expect(rows('metric')).toContain('node_disk_io_time_seconds_total, counter');
   });
 
-  it('values: ticked on top with their series, a second tick, and Not', async () => {
+  it('values: chosen on top, ticked where they stand, a second tick, and Not', async () => {
     const p = await openProm('http_requests_in_flight');
     await press('label', /^service,/);
     await press('value', /^service checkout, /);
@@ -318,7 +318,9 @@ describe('unit:prom-lists', () => {
     await press('value', /^service cart, /);
     await waitText(p, 'http_requests_in_flight{service=~"checkout|cart"}');
     await waitFor(() => {
-      expect(keys('value').slice(0, 2)).toEqual(['service=checkout', 'service=cart']);
+      expect(rows('value')[0]).toBe('service is checkout or cart');
+      const ticked = card('value').querySelectorAll('[data-state="on"]');
+      expect(ticked).toHaveLength(2);
     });
     await press('value', 'Not search');
     await waitText(p, 'http_requests_in_flight{service!="search"}');
