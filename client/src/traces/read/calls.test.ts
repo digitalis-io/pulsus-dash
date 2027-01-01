@@ -1,4 +1,4 @@
-/** `unit:trace-calls-rows` (T23-042, T23-043): the steps as rows: their order, runs of like ones, callers, and what the colour tells. */
+/** `unit:trace-rows` (T23-042, T23-043): the steps as rows: their order, runs of like ones, callers, and what the colour tells. */
 import { describe, expect, it } from 'vitest';
 import { broken, deep, job, single, wide } from '../../api/stub/traces/large';
 import { readSteps, step, type ReadTrace } from '../../test/traceKit';

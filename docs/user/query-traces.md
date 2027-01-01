@@ -50,9 +50,31 @@ for a step below. A red end is a failure, hatching a step whose caller wasn't re
 
 On a touch screen one finger moves along the time and two zoom.
 
+## One row for each step
+
+A trace whose steps all ran in the same place has no lanes to tell apart. It is shown as rows, from the top down: the first step, and below each step those that it called, one level further in. At the left are the name and how long it took, at the right the bar.
+
+- **Full colour** is the time in which the step held the request, pale is the rest. The thin lines lead from one to the next. A grey name held nothing.
+- **The colour** is the kind of step: calls another, own work, serves a call and so on. If nearly all steps are of one kind, it is their name. The line above the rows says which.
+- **18 × SELECT stock** is eight or more like steps, one after the other, in one row. Press its name to open or fold it. The time beside it is how long at least one of them was at work. If a step has called very many others by turns, like ones are together in one row, where the first of them began.
+- **A red cross** is a failure. Beside like steps stands how many failed.
+- **Hatched, at the far left** below all others: the step that called it wasn't received, so nobody is named as its caller.
+
+Of a trace with 5,000 steps or more you see first who held it longest; all others begin at the top.
+
+Any trace can be shown so, and any trace can have lanes: press **one row for each step**, or what the lanes are, and choose. If an attribute splits the trace, such as `service.name`, the colour of the rows is that.
+
+| To | With the mouse | With the keys |
+|---|---|---|
+| go up and down | wheel over the names, drag up or down, the bar at the right | `↑`, `↓`, `Page Up`, `Page Down` |
+| open or fold like steps | press their name | `Space` |
+| open a step | press its name or its bar | `Enter` |
+
+All else is as in the lanes.
+
 ## What the lanes are
 
-Beside the number of steps stands what the lanes are, such as **8 service.name**. It was chosen from the data: what changes when one step calls another somewhere else. Press it for another choice. The next trace
+Beside the number of steps stands what the lanes are, such as **8 service.name**. It was chosen from the data: what changes when one step calls another somewhere else. If nothing does, there is a row for each step. Press it for another choice. The next trace
 starts with your choice, if it can be split by it.
 
 ## A step
@@ -66,6 +88,7 @@ The details of a step show who called it, from the first step down (press one to
 | It says | It means |
 |---|---|
 | **99,999 steps drawn as how many work at once** | A lane with 150 steps in sight or more is a hill: the higher, the more work at once. Go closer to see each |
+| **30 steps folded into 2 rows** | Like steps, and all that they called, are in one row each. Press its name to open it |
 | **12 steps share a pixel with others** | They are too short to be told apart at this distance |
 | **100,000 of 143,210 steps shown** | The rest is left out, the deepest first. The sentence is about all of them |
 | **At least 187,000 steps. Too large to read whole** | Reading stopped at the limit, so nobody is named |

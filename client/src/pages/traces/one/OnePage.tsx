@@ -1,6 +1,6 @@
 /**
- * One trace (SRF-042, SRF-086, T23-040 to T23-045): who held the request, as a sentence, as lanes one moves through, and as
- * the chain of waiting at a moment. The trace is read and worked out in a worker (ADR-0099). The picture stands as soon as
+ * One trace (SRF-042, SRF-086, T23-040 to T23-045): who held the request, as a sentence, as lanes or rows one moves through, and at
+ * a moment. The trace is read and worked out in a worker (ADR-0099). The picture stands as soon as
  * the steps are there; attributes, usual durations and the changes of the hour before come after it.
  */
 import { useCallback, useState, type JSX } from 'react';
