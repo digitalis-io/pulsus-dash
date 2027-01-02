@@ -90,7 +90,8 @@ func TestLeaderCatchupWritesPaused(t *testing.T) {
 			failing.Store(true)
 			hook.set(func(int) error {
 				if failing.Load() {
-					time.Sleep(50 * time.Millisecond) // the test sees the call before the evaluator sees it fail
+					// Forces the order that used to fail: the test sees the call before the evaluator sees it fail.
+					time.Sleep(50 * time.Millisecond)
 					return errors.New("writes paused (test)")
 				}
 				return nil
