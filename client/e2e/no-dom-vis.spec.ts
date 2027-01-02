@@ -32,8 +32,17 @@ test.describe('e2e:no-dom-vis', () => {
       const own = leg.tier === 't1' ? ['probe-webgpu', 'gpu-probe'] : ['probe'];
       test.skip(!own.includes(info.project.name), `a leg of ${own.join(' and ')}`);
       await page.addInitScript(() => {
-        const seen: { el: string; type: string }[] = [];
-        (window as unknown as { __pageContexts: typeof seen }).__pageContexts = seen;
+        const seen: { canvas: HTMLCanvasElement | OffscreenCanvas; el: string; type: string }[] =
+          [];
+        // Of the canvases that charts draw on now: one that stood in while the engine booted is retired.
+        (window as unknown as { __pageContexts: () => unknown }).__pageContexts = () =>
+          seen
+            .filter(
+              ({ canvas }) =>
+                !(canvas instanceof HTMLCanvasElement) ||
+                (canvas.isConnected && !('retired' in canvas.dataset)),
+            )
+            .map(({ el, type }) => ({ el, type }));
         for (const proto of [HTMLCanvasElement.prototype, OffscreenCanvas.prototype]) {
           const orig = Reflect.get(proto, 'getContext') as (
             this: unknown,
@@ -46,7 +55,7 @@ test.describe('e2e:no-dom-vis', () => {
                 this instanceof HTMLCanvasElement
                   ? (this.closest('[data-gallery-id]')?.getAttribute('data-gallery-id') ?? '')
                   : 'offscreen';
-              seen.push({ el: host, type });
+              seen.push({ canvas: this, el: host, type });
               return orig.call(this, type, ...rest);
             },
           });
@@ -65,9 +74,10 @@ test.describe('e2e:no-dom-vis', () => {
           page.locator(`[data-gallery-id="${id}"] canvas:not([data-retired])`),
         ).toHaveAttribute('data-engine', l.type === 'webgpu' ? 'wasm-webgpu' : 'wasm-webgl2');
       }
-      const pageCtx = await page.evaluate(
-        () =>
-          (window as unknown as { __pageContexts: { el: string; type: string }[] }).__pageContexts,
+      const pageCtx = await page.evaluate(() =>
+        (
+          window as unknown as { __pageContexts: () => { el: string; type: string }[] }
+        ).__pageContexts(),
       );
       expect(pageCtx.filter((c) => ENGINE_PANELS.includes(c.el) && c.type === '2d')).toEqual([]);
       const hooks = await page.evaluate(async () => {

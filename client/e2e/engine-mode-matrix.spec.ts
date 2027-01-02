@@ -23,6 +23,7 @@ import {
   RELEASE_URL,
   tierOf,
   TIERS,
+  expectAdapter,
 } from './engine.ts';
 import { decodePng, type Rgba } from './png.ts';
 
@@ -337,7 +338,7 @@ test.describe('e2e:mode-matrix', () => {
       await legOf(page, ENGINE_URL);
       const html = page.locator('html');
       await expect(html).toHaveAttribute('data-dash-status', '1');
-      await expect(html).toHaveAttribute('data-dash-adapter', tierOf(info).adapter);
+      await expectAdapter(page, tierOf(info));
       expect(await engines(page)).toEqual(lines('wasm-webgpu'));
       const ids = await Promise.all(
         LINE_IDS.map((id) =>

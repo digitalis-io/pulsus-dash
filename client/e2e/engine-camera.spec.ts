@@ -21,7 +21,7 @@ import type {
 } from '../src/engine/api.ts';
 import { fy, valueLimits, zoomAbout, type Span } from '../src/engine/canvas2d/camera.ts';
 import { mulberry32 } from '../src/test/random.ts';
-import { decodePng, framesReady, leg, liveCanvas, tierOf } from './engine.ts';
+import { decodePng, framesReady, leg, liveCanvas, tierOf, expectWithin } from './engine.ts';
 import { frame, GALLERY_URL, galleryReady, open, plotOf } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 10, 19, 12);
@@ -156,7 +156,7 @@ async function step(
 /** A step inside a gesture: it must settle before the wheel-idle timer. */
 async function gstep(page: Page, n: number, acts: Act[]): Promise<FrameSummary> {
   const r = await step(page, n, acts);
-  expect(r.ms, 'settle inside a gesture').toBeLessThan(STEP_MS);
+  expectWithin(test.info(), r.ms, STEP_MS, 'settle inside a gesture');
   for (const p of r.prevented) expect(p, 'the wheel is consumed').toBe(true);
   return r.s;
 }
@@ -580,7 +580,7 @@ test.describe('e2e:engine-camera', () => {
     test.setTimeout(60_000);
     await leg(info, async () => {
       await open(page, `${GALLERY_URL}${tierOf(info).query}`);
-      await galleryReady(page);
+      await framesReady(page);
       const f = frame(page, 'line-50');
       await expect(liveCanvas(page, 'line-50')).toHaveAttribute('data-engine', tierOf(info).engine);
       await f.scrollIntoViewIfNeeded();

@@ -21,6 +21,8 @@ import {
   liveCanvas,
   nativeRender,
   tierOf,
+  NATIVE,
+  expectAdapter,
 } from './engine.ts';
 import { decodePng } from './png.ts';
 
@@ -64,7 +66,6 @@ const PAGES = [
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
-const LIMITS = { max: 0.001, tileMax: 0.05 };
 
 function url(query: string, shiftMs = 0, extra = ''): string {
   const iso = (ms: number): string => enc(new Date(ms).toISOString());
@@ -92,7 +93,7 @@ async function versusNative(
     await expect(liveCanvas(page, o.id)).toHaveAttribute('data-engine', tier.engine);
     const html = page.locator('html');
     await expect(html).toHaveAttribute('data-dash-status', tier.status);
-    await expect(html).toHaveAttribute('data-dash-adapter', tier.adapter);
+    await expectAdapter(page, tier);
     await expect(html).toHaveAttribute('data-dash-mode', tier.mode);
     await liveCanvas(page, o.id).scrollIntoViewIfNeeded();
     const box = await liveCanvas(page, o.id).boundingBox();
@@ -137,7 +138,7 @@ async function versusNative(
     const device = css.map((c) => Math.round(c * o.scale));
     expect(size(got), `${tag}: browser image size`).toEqual(device);
     expect(size(want), `${tag}: native image size`).toEqual(device);
-    return compareImages(want, got, LIMITS);
+    return compareImages(want, got, tier.goldens ? NATIVE.own : NATIVE.other);
   } finally {
     await ctx.close();
   }
@@ -160,8 +161,8 @@ test.describe('golden:engine-line', () => {
       for (const c of cases) {
         const r = await versusNative(browser, info, { ...c, target: url(tier.query) });
         const what = `${c.id} ${c.theme} ×${String(c.scale)}: ${r.out.trim()}`;
-        if (tier.goldens) expect.soft(r.code, what).toBe(0);
-        else console.log(`golden:engine-line report-only (${info.project.name}): ${what}`);
+        expect.soft(r.code, what).toBe(0);
+        if (!tier.goldens) console.log(`golden:engine-line ${info.project.name}: ${what}`);
       }
     });
   });
@@ -185,14 +186,8 @@ test.describe('golden:engine-line', () => {
         scale: 1,
         target: url(tier.query, 0, '&fault=gap'),
       });
-      if (tier.goldens) {
-        expect(shifted.code, shifted.out).toBe(1);
-        expect(gap.code, gap.out).toBe(1);
-      } else {
-        console.log(
-          `golden:engine-line negatives report-only (${info.project.name}): shift ${String(shifted.code)}, gap ${String(gap.code)}`,
-        );
-      }
+      expect(shifted.code, shifted.out).toBe(1);
+      expect(gap.code, gap.out).toBe(1);
     });
   });
 });

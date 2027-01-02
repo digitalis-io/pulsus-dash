@@ -15,7 +15,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
-import { TIERS, leg, liveCanvas, tierOf } from './engine.ts';
+import { TIERS, leg, liveCanvas, tierOf, drawn } from './engine.ts';
 import { open } from './helpers.ts';
 import { SET_3D, chart } from './view3d.ts';
 
@@ -249,6 +249,7 @@ test.describe('e2e:panel-tooltip (engine)', () => {
     await expect(liveCanvas(page, 'line-multi')).toHaveAttribute('data-engine', engine, {
       timeout: 20_000,
     });
+    await drawn(frame);
     const box = await frame.locator('canvas:not([data-retired])').first().boundingBox();
     const [px = 0, py = 0, pw = 0, ph = 0] = ((await frame.getAttribute('data-plot')) ?? '')
       .split(',')

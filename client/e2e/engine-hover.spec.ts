@@ -14,8 +14,8 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import type { FrameSummary, HoverEvent, SelectEvent, VisSpec } from '../src/engine/api.ts';
 import { seriesPalette } from '../src/styles/tokens.ts';
-import { decodePng, leg, liveCanvas, tierOf, type Rgba } from './engine.ts';
-import { frame, GALLERY_URL, galleryReady, open, plotOf } from './helpers.ts';
+import { decodePng, leg, liveCanvas, tierOf, type Rgba, framesReady } from './engine.ts';
+import { frame, GALLERY_URL, open, plotOf } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 10, 19, 12);
 const T1 = Date.UTC(2026, 10, 19, 13);
@@ -339,7 +339,7 @@ test.describe('e2e:engine-hover', () => {
     await leg(info, async () => {
       const tip = async (query: string): Promise<string[]> => {
         await open(page, `${GALLERY_URL}${query}`);
-        await galleryReady(page);
+        await framesReady(page);
         const f = frame(page, 'line-50');
         await f.scrollIntoViewIfNeeded();
         const plot = await plotOf(f);

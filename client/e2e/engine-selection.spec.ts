@@ -23,6 +23,7 @@ import {
   tierOf,
   webgpuReportOnly,
   type Rgba,
+  NATIVE,
 } from './engine.ts';
 import { GALLERY_URL, open } from './helpers.ts';
 
@@ -786,7 +787,7 @@ test.describe('e2e:engine-selection', () => {
                 clip: { x: 0, y: 0, width: 1118, height: 240 },
               }),
             );
-            r = compareImages(want, got, { max: 0.001, tileMax: 0.05 });
+            r = compareImages(want, got, tier.goldens ? NATIVE.own : NATIVE.other);
             return r.code;
           },
           { message: 'S7 vs native', timeout: 10_000 },

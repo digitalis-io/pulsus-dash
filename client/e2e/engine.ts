@@ -22,8 +22,13 @@ export interface Tier {
   readonly engine: 'wasm-webgl2' | 'wasm-webgpu';
   readonly status: '1' | '2';
   readonly adapter: RegExp;
-  /** Gated pixel goldens (false: report-only). */
+  /**
+   * The native renderer's own rasteriser (lavapipe): the browser's picture is held to `NATIVE.own`, on
+   * another one to `NATIVE.other`.
+   */
   readonly goldens: boolean;
+  /** Draws at a screen's pace, so that times are held to their limits; SwiftShader only prints them. */
+  readonly isPaced: boolean;
   /** `<html data-dash-mode>`: the shared-memory engine or the single-thread one (plan #68 C2d2). */
   readonly mode: 'mt' | 'st';
 }
@@ -35,6 +40,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '2',
     adapter: /llvmpipe/,
     goldens: true,
+    isPaced: true,
     mode: 'mt',
   },
   swiftshader: {
@@ -43,6 +49,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '1',
     adapter: /swiftshader/i,
     goldens: false,
+    isPaced: false,
     mode: 'mt',
   },
   // A real adapter, whatever the machine has (`make engine-e2e-gpu`): never one on the CPU.
@@ -52,6 +59,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '1',
     adapter: REAL_ADAPTER,
     goldens: false,
+    isPaced: true,
     mode: 'mt',
   },
 };
@@ -95,6 +103,37 @@ export async function leg(info: TestInfo, body: () => Promise<void>): Promise<vo
     info.annotations.push({ type: REPORT_ONLY, description: line });
   }
 }
+/** The limits of a comparison with the native renderer (mean ꟻLIP, and of the worst 8 × 8 tile). */
+export const NATIVE = {
+  own: { max: 0.001, tileMax: 0.05 },
+  other: { max: 0.01, tileMax: 0.05 },
+} as const;
+
+/** The page draws on the tier's adapter. WebGPU gives `data-dash-adapter` no name, so the page is asked. */
+export async function expectAdapter(page: Page, tier: Tier): Promise<void> {
+  if (tier.engine === 'wasm-webgl2') {
+    await expect(page.locator('html')).toHaveAttribute('data-dash-adapter', tier.adapter);
+    return;
+  }
+  const name = await page.evaluate(async () => {
+    const a = await (navigator as { gpu?: GPU }).gpu?.requestAdapter();
+    const i = a?.info;
+    return i === undefined ? '' : [i.vendor, i.architecture, i.device, i.description].join(' ');
+  });
+  expect(name).toMatch(tier.adapter);
+}
+
+/** The engine has drawn the frame: what the pointer does to it before that is lost. */
+export const drawn = (f: Locator): Promise<void> =>
+  expect(f).toHaveAttribute('data-frame-drawn', 'true', { timeout: 20_000 });
+
+/** A time within its limit, on a tier that draws at a screen's pace; else it is printed. */
+export function expectWithin(info: TestInfo, ms: number, limit: number, what: string): void {
+  if (tierOf(info).isPaced) expect(ms, what).toBeLessThan(limit);
+  else if (ms >= limit)
+    console.log(`${info.project.name}: ${what}: ${ms.toFixed(0)} ms, over ${String(limit)}`);
+}
+
 /** The gallery entries the engine draws (line specs); the rest stay on Canvas 2D (D-ROUTE). */
 export const LINE_IDS = GALLERY_IDS.filter((id) => id.startsWith('line-'));
 export const NOTICE = 'Recovered from an error: this chart uses the basic renderer.';
