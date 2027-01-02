@@ -172,7 +172,18 @@ describe('engine restart policy (T03 §9.2)', () => {
       tier({});
       await flush();
       expect(shown()).toBe('');
-      expect(asked).toHaveBeenCalledTimes(3);
+      // An older browser's adapter has no `info`.
+      tier({ tier: 't2', status: 2, adapter: 'llvmpipe (LLVM 20)' });
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      asked.mockResolvedValueOnce({} as never);
+      tier({});
+      await flush();
+      await new Promise((r) => setTimeout(r));
+      process.off('unhandledRejection', unhandled);
+      expect(shown()).toBe('');
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(asked).toHaveBeenCalledTimes(4);
     } finally {
       vi.unstubAllGlobals();
     }

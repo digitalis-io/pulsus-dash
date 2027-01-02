@@ -284,18 +284,15 @@ describe('engine', () => {
   it('a pointer that rests on the chart before its first frame is hovered once it is there', () => {
     const t0 = 1_000_000;
     const ts = Array.from({ length: 10 }, (_, i) => t0 + i * 1_000);
-    const drawn = (left: boolean) => {
-      const h = harness(Canvas2DEngine);
-      h.frame.setSpec(LINE_NONE);
-      pointer(h.canvas, 'pointermove', 400, 100);
-      if (left) pointer(h.canvas, 'pointerleave', -10, -10);
+    const drawn = (rests: { x: number; y: number } | null) => {
+      const h = harness(Canvas2DEngine, { pointerOn: () => rests });
       show(h, LINE_NONE, seriesData(seriesFrame(K(1), ts, ts)), { fromMs: t0, toMs: t0 + 9_000 });
       h.flush();
       h.flush();
       return h.hover.filter((x) => x !== null);
     };
-    expect(drawn(false).at(-1)?.rows).toHaveLength(1);
-    expect(drawn(true)).toEqual([]);
+    expect(drawn({ x: 400, y: 100 }).at(-1)?.rows).toHaveLength(1);
+    expect(drawn(null)).toEqual([]);
   });
 
   it('stat: the formatted value, — for NaN, and the summary', () => {

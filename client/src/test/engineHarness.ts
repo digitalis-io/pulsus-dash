@@ -67,6 +67,8 @@ export function harness(
     media?: (query: string) => boolean;
     /** Whether category patterns are drawn; default the engine's (the preference). */
     patterns?: () => boolean;
+    /** Where the pointer rests over the canvas; default the engine's. */
+    pointerOn?: () => { x: number; y: number } | null;
   } = {},
 ): Harness {
   const queue = new Map<number, () => void>();
@@ -117,6 +119,7 @@ export function harness(
     ...(o.loadGeo === undefined ? {} : { loadGeo: o.loadGeo }),
     ...(o.media === undefined ? {} : { media: o.media }),
     ...(o.patterns === undefined ? {} : { patterns: o.patterns }),
+    ...(o.pointerOn === undefined ? {} : { pointerOn: o.pointerOn }),
   });
   const canvas = document.createElement('canvas');
   const frame = engine.createFrame(canvas, {

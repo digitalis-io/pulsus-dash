@@ -134,6 +134,8 @@ interface Setup {
   /** Plan #68 C2b: the canvas is its key target; the flush's scheduler (default: at once). */
   keys?: boolean;
   defer?: (cb: () => void) => void;
+  /** Where the pointer rests over the canvas before anything told the canvas of it. */
+  rests?: () => { x: number; y: number } | null;
 }
 
 function setup(o: Setup = {}) {
@@ -148,6 +150,7 @@ function setup(o: Setup = {}) {
       ((cb) => {
         cb();
       }),
+    pointerOn: o.rests ?? (() => null),
   });
   const commits: CommitEvent[] = [];
   const brushes: BrushEvent[] = [];
@@ -177,33 +180,61 @@ afterEach(() => {
 });
 
 describe('ControlledFrame (plan #68 C2a2)', () => {
-  describe('a pointer that rests on the chart before its first frame', () => {
+  describe('a pointer that rests on the chart', () => {
     const at = (inner: FakeInner) => inner.overlays.at(-1)?.hover;
+    const P = { kind: 'pointer', x: 320, y: 108 };
 
-    it.each(['pointermove', 'pointerenter'])('is hovered once the frame is there (%s)', (type) => {
-      const { canvas, inner } = setup({ stage: null });
-      pointer(canvas, type, 320, 108);
+    it('before its first frame, under the cover, is hovered once the frame is there', () => {
+      const { canvas, inner } = setup({ stage: null, rests: () => ({ x: 320, y: 108 }) });
       expect(inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
       inner.show(S1);
-      expect(at(inner)).toEqual({ kind: 'pointer', x: 320, y: 108 });
+      expect(at(inner)).toEqual(P);
       expect(canvas.dataset['zone']).toBe('plot');
-      // Once: a later stage doesn't bring back a pointer that left.
-      pointer(canvas, 'pointerleave', -10, -10);
-      inner.show(null);
+    });
+
+    it('is not where it left, has something over it, or is beside the plot', () => {
+      for (const rests of [() => null, () => ({ x: 10, y: 108 })]) {
+        const { inner } = setup({ stage: null, rests });
+        inner.show(S1);
+        expect(inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+      }
+    });
+
+    it('is hovered as what lay over the chart goes, but a finger is not', () => {
+      const { canvas, inner } = setup();
+      pointer(canvas, 'pointerenter', 320, 108);
+      expect(at(inner)).toEqual(P);
+      const touch = setup();
+      pointer(touch.canvas, 'pointerenter', 320, 108, { pointerType: 'touch' });
+      expect(touch.inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+    });
+
+    it('is hovered again after the layout changed, until it has moved', () => {
+      const { canvas, inner, f } = setup({ stage: null, rests: () => ({ x: 320, y: 108 }) });
       inner.show(S1);
+      f.resize(1000, 200, 1);
+      expect(at(inner)).toEqual({ kind: 'none' });
+      inner.show({ ...S1 });
+      expect(at(inner)).toEqual(P);
+      pointer(canvas, 'pointermove', 330, 108);
+      f.resize(1000, 240, 1);
+      inner.show({ ...S1 });
       expect(at(inner)).toEqual({ kind: 'none' });
     });
 
-    it('is not when it left meanwhile, or rests beside the plot', () => {
-      const gone = setup({ stage: null });
-      pointer(gone.canvas, 'pointermove', 320, 108);
-      pointer(gone.canvas, 'pointerleave', -10, -10);
-      gone.inner.show(S1);
-      expect(gone.inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
-      const beside = setup({ stage: null });
-      pointer(beside.canvas, 'pointermove', 10, 108);
-      beside.inner.show(S1);
-      expect(beside.inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+    it('is forgotten as the chart goes to 3D, where its leaving is not heard', () => {
+      for (const type of ['pointerenter', 'pointermove']) {
+        const { canvas, inner, f } = setup();
+        pointer(canvas, type, 320, 108);
+        expect(at(inner)).toEqual(P);
+        f.setView('3d', 'cut');
+        expect(canvas.dataset['zone']).toBeUndefined();
+        pointer(canvas, 'pointerleave', -10, -10);
+        f.setView('2d', 'cut');
+        f.setTheme('light');
+        inner.show({ ...S1 });
+        expect(at(inner), type).toEqual({ kind: 'none' });
+      }
     });
   });
 
