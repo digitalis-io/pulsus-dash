@@ -64,6 +64,7 @@ describe('unit:audit-words', () => {
   it.each<[string, string, Record<string, unknown>, string]>([
     ['user.update', 'user', { role: ['viewer', 'admin'] }, 'from Viewer to Admin'],
     ['user.update', 'user', { active: false, name: true }, 'disabled, a new name'],
+    ['user.update', 'user', { name: ['Vic', 'Vi'] }, 'from “Vic” to “Vi”'],
     ['user.update', 'user', { active: true }, 'enabled'],
     ['silence.create', 'silence', { until: Date.UTC(2026, 10, 19, 15, 0) }, 'until 15:00'],
     ['silence.end', 'silence', { until: 1 }, ''],
@@ -83,7 +84,7 @@ describe('unit:audit-words', () => {
 
   it('leads to what is there and has a page', () => {
     const at = (kind: string, id: string, exists?: boolean) =>
-      pageOf({ kind, id, ...(exists === undefined ? {} : { exists }) });
+      pageOf({ kind, id, ...(exists === undefined ? {} : { exists }) }, 'ada');
     expect(at('board', 'a/b', true)).toBe('board/a%2Fb');
     expect(at('alert_rule', 'r', true)).toBe('alerts/rules/r');
     expect([at('board', 'a', false), at('secret', 's', true), at('annotation', 'n')]).toEqual([
@@ -91,6 +92,18 @@ describe('unit:audit-words', () => {
       null,
       null,
     ]);
+  });
+
+  it('a thing of somebody’s Personal area says whose, and opens to them alone', () => {
+    const resource = { kind: 'board', id: 'b', exists: true, owner: { id: 'ada', name: 'Ada' } };
+    expect([pageOf(resource, 'ada'), pageOf(resource, 'ben')]).toEqual(['board/b', null]);
+    expect(beside(entry('board.move', 'board', { resource }), WHEN)).toBe(
+      'in the Personal area of Ada',
+    );
+    const gone = { ...resource, owner: { id: 'ada', name: '' } };
+    expect(beside(entry('board.move', 'board', { resource: gone }), WHEN)).toBe(
+      'in the Personal area of somebody',
+    );
   });
 
   it('finds the reason of a refusal', () => {

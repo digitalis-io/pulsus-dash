@@ -184,9 +184,25 @@ function ofObject(d: Readonly<Record<string, unknown>>, of: Of, when: When): str
     Array.isArray(v) && v.length === 2;
   if (kind === 'user' || kind === 'service_account') {
     if (isPair(rest['role'])) fromTo(['role'], take('role') as readonly unknown[], roleName);
+    if (isPair(rest['name'])) fromTo(['name'], take('name') as readonly unknown[], String);
     if (rest['name'] === true && take('name') === true) out.push(upper(tau('renamed')));
     if (typeof rest['active'] === 'boolean')
       out.push(upper(tau(take('active') === true ? 'enabled' : 'disabled')));
+  }
+  if (Array.isArray(rest['list'])) {
+    // The boards of somebody who left; `more` of them have no title here.
+    const titles = (take('list') as readonly { title: string }[]).map((b) => b.title);
+    const more = Number(take('more') ?? 0);
+    const all = few(titles);
+    out.push(
+      tau('boards', {
+        n: String(take('boards')),
+        all: (more > 0 && all.length === titles.length
+          ? [...all, tau('more', { n: more })]
+          : all
+        ).join(', '),
+      }),
+    );
   }
   if (of.action === 'retention_policy.update' && 'from' in rest && 'to' in rest)
     out.push(upper(keptFor(id, take('from'), take('to'))));

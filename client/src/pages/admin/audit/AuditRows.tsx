@@ -60,9 +60,8 @@ function What({ entry: e, context }: { entry: AuditEntry; context: AuditContext 
     // An entry never changes; what may be told of it does.
     staleTime: 60_000,
   });
-  // What the list was told may be older: by now it may be in Personal.
-  if (e.withheld || (isAsked && q.data?.withheld === true))
-    return <p>{tau(e.resource.kind === 'silence' ? 'withheld.silence' : 'withheld')}</p>;
+  // What the list was told may be older: by now the masks may be out of order.
+  if (e.withheld || (isAsked && q.data?.withheld === true)) return <p>{tau('withheld.silence')}</p>;
   if (isAsked && q.data === undefined)
     return q.isError ? (
       <p role="alert">{tau('entry.failed')}</p>
@@ -96,12 +95,15 @@ function What({ entry: e, context }: { entry: AuditEntry; context: AuditContext 
 function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContext }): JSX.Element {
   const ms = Date.parse(e.at);
   const { actor, token, resource } = e;
-  const page = pageOf(resource);
+  const page = pageOf(resource, context.self);
   const about: readonly (readonly [string, ReactNode])[] = [
     [tau('when'), `${formatDate(ms, context.timeZone)}, ${formatTime(ms, context.timeZone)}`],
     ...(e.address === undefined || refusedOf(e) !== null
       ? []
       : [[tau('from'), e.address] as const]),
+    ...(resource.owner === undefined
+      ? []
+      : [[tau('areaOf'), resource.owner.name || tau('unknown')] as const]),
     ...(token === undefined ? [] : [[tau('withToken'), token.name ?? token.id] as const]),
     ...(resource.id === '' ? [] : [[tau('id'), resource.id] as const]),
     ...(e.requestId === undefined ? [] : [[tau('request'), e.requestId] as const]),

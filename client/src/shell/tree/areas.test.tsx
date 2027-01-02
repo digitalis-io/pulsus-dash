@@ -18,6 +18,8 @@ import {
 import { readTreeMemory } from '../boardsNavState';
 import { boardTreeLoader } from '../BoardsNav';
 
+const IN_LOG =
+  'Only you can open it. What you do in it is in the organisation’s audit log, with names.';
 const NOTICE =
   'Not private yet. Until sign-in is set up, everyone who can open this site sees these boards.';
 
@@ -172,7 +174,7 @@ describe('unit:tree-areas', () => {
     });
   });
 
-  it('the notice is on Personal until the server says it is private', async () => {
+  it('the notice on Personal says that it isn’t private yet, then that the audit log tells of it', async () => {
     const first = await show('/t/demo/admin');
     expect(row('Personal')).toHaveAccessibleDescription(NOTICE);
     await first.user.click(screen.getByRole('button', { name: 'About Personal', hidden: true }));
@@ -180,8 +182,7 @@ describe('unit:tree-areas', () => {
     expect(row('Personal')).toHaveAttribute('aria-expanded', 'false');
     first.view.unmount();
     await show('/t/demo/admin', [], personalApi({ private: true }));
-    expect(row('Personal')).not.toHaveAccessibleDescription();
-    expect(screen.queryByRole('button', { name: 'About Personal', hidden: true })).toBeNull();
+    expect(row('Personal')).toHaveAccessibleDescription(IN_LOG);
   });
 
   it('a board of Personal has a mark in Starred, read as Personal', async () => {

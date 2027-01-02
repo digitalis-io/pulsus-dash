@@ -35,10 +35,16 @@ export function beside(e: AuditEntry, { now, timeZone }: When): string {
   const role = pair('role');
   if (role !== null) out.push(tau('role', { from: roleName(role[0]), to: roleName(role[1]) }));
   if (typeof v['active'] === 'boolean') out.push(tau(v['active'] ? 'enabled' : 'disabled'));
+  const name = pair('name');
+  if (name !== null) out.push(tau('renamedTo', { from: String(name[0]), to: String(name[1]) }));
+  // Entries from before the log told names.
   if (v['name'] === true) out.push(tau('renamed'));
   if (v['everywhere'] === true) out.push(tau('everywhere'));
   if (e.action === 'retention_policy.update') out.push(keptFor(e.resource.id, v['from'], v['to']));
   if (v['format'] === 'csv' || v['format'] === 'jsonl') out.push(tau(v['format']));
+  const { owner } = e.resource;
+  if (owner !== undefined)
+    out.push(tau('personalOf', { name: owner.name || tau('unknown').toLowerCase() }));
   return out.join(', ');
 }
 
@@ -51,7 +57,12 @@ const PAGES: Readonly<Record<string, (id: string) => string>> = {
   user: () => 'admin/users',
   service_account: () => 'admin/users',
 };
-/** Where the thing is, below the tenant; null: it is gone, or has no page. */
-export function pageOf({ kind, id, exists }: AuditEntry['resource']): string | null {
-  return exists === true ? (own(PAGES, kind)?.(encodeURIComponent(id)) ?? null) : null;
+/** Where the thing is, below the tenant; null: it is gone, has no page, or is in the Personal area of somebody else than `self`, whom alone it opens to. */
+export function pageOf(
+  { kind, id, exists, owner }: AuditEntry['resource'],
+  self: string,
+): string | null {
+  return exists === true && (owner === undefined || owner.id === self)
+    ? (own(PAGES, kind)?.(encodeURIComponent(id)) ?? null)
+    : null;
 }

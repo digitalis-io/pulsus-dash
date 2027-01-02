@@ -235,6 +235,37 @@ describe('unit:audit-exactly', () => {
       { role: ['viewer', 'admin'], name: true, active: false },
       ['Role: from Viewer to Admin', 'A new name', 'Disabled'],
     ],
+    [
+      'a new name',
+      'service_account.update',
+      { name: ['ci', 'deploy'] },
+      ['Name: from ci to deploy'],
+    ],
+    [
+      'the boards of somebody who left',
+      'user.boards_share',
+      {
+        boards: 3,
+        folder: 'f',
+        list: [
+          { uid: 'a', title: 'A' },
+          { uid: 'b', title: 'B' },
+        ],
+        more: 1,
+      },
+      ['Boards (3): A, B, and 1 more', 'Folder: f'],
+    ],
+    [
+      'a folder that crosses between the areas',
+      'folder.move',
+      [
+        { op: 'test', path: '/area', value: 'personal' },
+        { op: 'replace', path: '/area', value: 'shared' },
+        { op: 'test', path: '/parent', value: 'personal' },
+        { op: 'replace', path: '/parent', value: 'infra' },
+      ],
+      ['Area: from personal to shared', 'Parent: from personal to infra'],
+    ],
     ['two values that aren’t old and new', 'secret.set', { tags: ['a', 'b'] }, ['Tags: a, b']],
     ['a diff without a part', 'sign_in.off', {}, ['The log has nothing more about it.']],
     ['no diff', 'board.delete', undefined, ['The log has nothing more about it.']],

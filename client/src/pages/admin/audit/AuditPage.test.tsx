@@ -358,29 +358,30 @@ describe('unit:audit-page: a row', () => {
     expect(router.state.location.state).toMatchObject({ applySavedTime: true });
   });
 
-  it('says why a change isn’t shown: Personal, or a masking that doesn’t work', async () => {
-    const { user, entry } = await open();
-    const board = row('Changed a board');
+  it('tells of somebody’s Personal area in full, whose it is, and opens it to them alone', async () => {
+    const { user } = await open();
+    const board = row('Made the board Salary costs');
+    expect(board).toHaveTextContent('in the Personal area of Ben Falk');
     await unfold(user, board);
-    expect(board).toHaveTextContent('it is in somebody’s Personal area');
-    expect(board).not.toHaveTextContent('redaction');
+    await within(board).findByText('Title: Salary costs');
+    expect(board).toHaveTextContent('Personal area ofBen Falk');
     expect(within(board).queryByRole('link', { name: 'Open' })).toBeNull();
-    const silence = rows()
-      .filter((r) => /Made a silence/.test(r.textContent))
-      .at(-1);
-    if (silence === undefined) throw new Error('no silence');
-    await unfold(user, silence);
-    expect(silence).toHaveTextContent('Save the redaction policy again, and it is back.');
-    expect(silence).not.toHaveTextContent('Personal');
-    expect(entry).not.toHaveBeenCalled();
+    // From before the log told it.
+    const query = row('Changed the query Who signed in late');
+    await unfold(user, query);
+    expect(query).toHaveTextContent('The log has nothing more about it.');
   });
 
-  it.each([
-    ['Renamed the folder Payments', 'it is in somebody’s Personal area'],
-    [/^Made a silence/, 'it can’t be masked now'],
-  ])('says why when it is withheld only since the list was read: %s', async (text, says) => {
+  it('says why a silence isn’t shown, also when it is withheld only since the list was read', async () => {
     const { user, entry, store } = await open();
-    const r = row(text);
+    const silences = (): HTMLElement[] =>
+      rows().filter((r) => /Made a silence/.test(r.textContent));
+    const last = silences().at(-1);
+    if (last === undefined) throw new Error('no silence');
+    await unfold(user, last);
+    expect(last).toHaveTextContent('Save the redaction policy again, and it is back.');
+    expect(entry).not.toHaveBeenCalled();
+    const r = row(/^Made a silence/);
     // As the server has it: no diff, and the reason is withheld.
     entry.mockResolvedValueOnce({
       ...(await store.entry(r.dataset['entry'] ?? '')),
@@ -388,7 +389,7 @@ describe('unit:audit-page: a row', () => {
       withheld: true,
     });
     await unfold(user, r);
-    await within(r).findByText(new RegExp(says));
+    await within(r).findByText(/it can’t be masked now/);
     expect(r).not.toHaveTextContent('nothing more about it');
   });
 

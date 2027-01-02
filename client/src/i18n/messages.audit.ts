@@ -329,8 +329,6 @@ export const auditMessages = {
   hide: 'Hide what changed',
   more: 'and {n} more',
   'entry.failed': 'This can’t be read now.',
-  withheld:
-    'What changed isn’t shown: it is in somebody’s Personal area, or nobody can tell any more which one it was.',
   'withheld.silence':
     'What changed isn’t shown: it can’t be masked now. Save the redaction policy again, and it is back.',
   unknown: 'Somebody',
@@ -339,6 +337,7 @@ export const auditMessages = {
   withToken: 'With the access token',
   request: 'Request',
   id: 'Id',
+  areaOf: 'Personal area of',
   openIt: 'Open',
   onlyThis: 'Only this',
   onlyWho: 'Only {name}',
@@ -354,6 +353,7 @@ export const auditMessages = {
   was: '{what} was {to}',
   'empty.are': 'Empty: {all}',
   'empty.were': 'Empty before: {all}',
+  boards: 'Boards ({n}): {all}',
   nothing: 'The log has nothing more about it.',
   version: 'Version {to}',
   versions: 'From version {from} to {to}',
@@ -379,6 +379,8 @@ export const auditMessages = {
   disabled: 'disabled',
   enabled: 'enabled',
   renamed: 'a new name',
+  renamedTo: 'from “{from}” to “{to}”',
+  personalOf: 'in the Personal area of {name}',
   everywhere: 'on every device',
   months: 'from {from} to {to} months',
   days: 'from {from} to {to} days',

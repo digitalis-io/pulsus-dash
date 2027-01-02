@@ -25,6 +25,8 @@ export interface StubAuditEntry extends Partial<
   readonly on: string;
   readonly name?: string;
   readonly exists?: boolean;
+  /** Whose Personal area it is in. */
+  readonly owner?: Person;
 }
 
 const PAGE = 50;
@@ -212,7 +214,28 @@ function made(self: Person, now: number): readonly StubAuditEntry[] {
         addresses: [{ address: '203.0.113.9', atLeast: 40 }],
       },
     },
-    { minutesAgo: D, by: self, action: 'board.update', on: 'board:b-priv', withheld: true },
+    {
+      minutesAgo: D,
+      by: ben,
+      action: 'board.create',
+      on: 'board:b-priv',
+      name: 'Salary costs',
+      exists: true,
+      owner: ben,
+      diff: [
+        { op: 'add', path: '', value: { title: 'Salary costs', panels: [], sections: [] } },
+        { op: 'add', path: '/folder', value: 'personal' },
+      ],
+    },
+    {
+      minutesAgo: D + 10,
+      by: ben,
+      action: 'saved_query.update',
+      on: 'saved_query:q-priv',
+      name: 'Who signed in late',
+      exists: true,
+      owner: ben,
+    },
     {
       minutesAgo: D + 30,
       by: ben,
@@ -325,7 +348,7 @@ export class StubAudit implements AuditApi {
   /** Newest first. */
   reset(all: readonly StubAuditEntry[]): void {
     const start = this.now();
-    this.entries = all.map(({ minutesAgo, by, on, name, exists, diff, ...e }, i) => {
+    this.entries = all.map(({ minutesAgo, by, on, name, exists, owner, diff, ...e }, i) => {
       const ms = start - minutesAgo * 60_000;
       const [kind = '', ...rest] = on.split(':');
       const id = rest.join(':');
@@ -346,6 +369,7 @@ export class StubAudit implements AuditApi {
           id,
           ...(isOwn ? { subject: `own-${id}` } : {}),
           ...(name === undefined ? {} : { name }),
+          ...(owner?.id === undefined ? {} : { owner: { id: owner.id, name: owner.name } }),
           ...(NOT_LOOKED_UP.includes(kind) ? {} : { exists: exists === true }),
         },
         hasDiff: diff !== undefined,

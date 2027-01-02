@@ -6,6 +6,7 @@ export const boardTreeMessages = {
   aboutPersonal: 'About Personal',
   notPrivate:
     'Not private yet. Until sign-in is set up, everyone who can open this site sees these boards.',
+  inLog: 'Only you can open it. What you do in it is in the organisation’s audit log, with names.',
   add: 'New board or folder',
   newBoard: 'New board',
   newFolder: 'New folder',

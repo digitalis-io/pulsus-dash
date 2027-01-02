@@ -26,7 +26,7 @@ export interface TreeRowsContext {
   /** A board's address, with the time Context. */
   readonly href: (uid: string) => string;
   /** What to know about Personal before trusting it (#879); null once it is private. */
-  readonly notice: string | null;
+  readonly notice: string;
   /** Else boards and folders are to look at only, by the user's role (#60). */
   readonly mayWrite: boolean;
   /** What the filter looks for, folded; '': no filter. */
@@ -110,7 +110,7 @@ const Row = memo(function Row({ node, at, of, lit }: RowProps) {
       aria-current={marked ? 'page' : undefined}
       aria-selected={marked ? true : undefined}
       aria-labelledby={`${id}-name`}
-      aria-description={node.kind === 'area' && node.personal ? (notice ?? undefined) : undefined}
+      aria-description={node.kind === 'area' && node.personal ? notice : undefined}
       className={cx(styles['item'])}
       data-depth={node.level}
       data-tree-key={node.key}
@@ -150,7 +150,7 @@ function More({ title }: { title: string }) {
 
 /** Quieter than the folders under it: a heading that opens and closes, which stays in view. */
 function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean }) {
-  const { view, notice, mayWrite, query } = useTree();
+  const { view, mayWrite, query } = useTree();
   const moving = view.animate && visibleNodes(node.items, view.isOpen).length <= MOVING_ROWS_MAX;
   const { inPage, phase } = useUnfold(open, moving);
   return (
@@ -162,7 +162,7 @@ function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean
             {node.title}
           </span>
         </span>
-        {node.personal && notice !== null && (
+        {node.personal && (
           <button
             type="button"
             tabIndex={-1}

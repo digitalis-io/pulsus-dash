@@ -1275,7 +1275,7 @@ export interface paths {
         };
         /**
          * Who changed what, and when
-         * @description The entries of the audit log, newest first (ENT-018). All filters hold together. Everybody who may read the log gets the same: of a board, folder or saved query that isn't in Shared now, or of which nobody can tell, an entry says only that it was changed (withheld). Hand-written handler; excluded from server generation.
+         * @description The entries of the audit log, newest first (ENT-018). All filters hold together. Everybody who may read the log gets the same, and all of it: what was done in Personal areas too (ADR-0106). Entries from before that have no diff of what was personal then. Hand-written handler; excluded from server generation.
          */
         get: operations["listAuditEntries"];
         put?: never;
@@ -5701,8 +5701,16 @@ export interface components {
             subject?: string;
             /** @description Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used */
             name?: string;
-            /** @description It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up */
+            /** @description It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up, and of an old entry that may be about an earlier thing with the uid */
             exists?: boolean;
+            owner?: components["schemas"]["AuditOwner"];
+        };
+        /** @description Whose Personal area a board, folder or saved query is in now. Absent for what is in Shared. Only they can open it */
+        AuditOwner: {
+            /** Format: uuid */
+            id: string;
+            /** @description Their name now, empty if nobody knows it */
+            name: string;
         };
         AuditEntry: {
             /** @description The entry's time in microseconds since 1970, which no other entry has */
@@ -5728,7 +5736,7 @@ export interface components {
             values?: Record<string, never>;
             /** @description GET /audit/{id} has the diff */
             hasDiff: boolean;
-            /** @description It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell, or about a silence while the redaction policy can't be used: no name, facts, values and diff */
+            /** @description It is about a silence while the redaction policy that masks it can't be used: no facts, values and diff */
             withheld: boolean;
             requestId?: string;
             /** @description Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export */
@@ -14796,7 +14804,7 @@ export interface operations {
                 change?: components["schemas"]["AuditChange"][];
                 /** @description About these kinds of things; repeat it for more than one */
                 kind?: components["schemas"]["AuditKind"][];
-                /** @description About one thing, as kind:id with the id of its resource. Of a board, folder, contact point or saved query it is the one in Shared that has the uid now, not an earlier one */
+                /** @description About one thing, as kind:id with the id of its resource. Of a board, folder, contact point or saved query it is the one that has the uid now, in whichever area, not an earlier one */
                 resource?: string;
                 /** @description About the board, folder, contact point or saved query with this resource.subject */
                 subject?: string;
