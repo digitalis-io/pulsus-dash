@@ -246,7 +246,8 @@ export function useAuditCheck(
               </Button>
             ) : (
               <Button
-                key="close"
+                // Another element once it may be pressed: no press that began before goes on there.
+                key={`close ${String(mayClose)}`}
                 isDisabled={!mayClose}
                 onPress={() => {
                   toButton();

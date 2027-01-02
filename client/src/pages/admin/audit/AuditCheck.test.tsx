@@ -116,12 +116,13 @@ describe('unit:audit-check-page', () => {
     await screen.findByText(/^30 entries checked, up to/);
     await user.dblClick(within(region()).getByRole('button', { name: 'Stop' }));
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
-    const shut = within(region()).getByRole('button', { name: 'Close' });
-    expect(shut).toBeDisabled();
+    const shut = () => within(region()).getByRole('button', { name: 'Close' });
+    await user.click(shut());
+    expect(screen.getByText('Stopped.')).toBeInTheDocument();
     await waitFor(() => {
-      expect(shut).toBeEnabled();
+      expect(shut()).toBeEnabled();
     });
-    await user.click(shut);
+    await user.click(shut());
     expect(screen.queryByText('Stopped.')).toBeNull();
   });
 
