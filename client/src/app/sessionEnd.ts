@@ -6,7 +6,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '../api/types';
 import { createSessionGate, LOCAL_USER, type SessionEnd } from '../api/sessionGate';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { clearUserKeys, ownStorage, RELOADED_KEY } from '../state/storageKeys';
 import { hasUnsaved, letUnsavedGo, onUnsaved } from '../state/unsaved';
 import { sessionChannel, type SessionChannel } from '../signin/channel';

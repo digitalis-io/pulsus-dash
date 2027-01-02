@@ -22,11 +22,11 @@ import { ChangeDialog, Failure } from '../../../shell/tree/ChangeDialog';
 import dialog from '../../../shell/tree/TreeDialogs.module.css';
 import { RuleStateMark } from '../../alerts/RuleStateMark';
 import { NOTE_MAX } from '../noteMax';
-import type { When } from './changeText';
-import styles from './History.module.css';
-import { Fact } from './HistoryRows';
+import type { When } from '../../shared/history/changeText';
+import { Fact } from '../../shared/history/Parts';
+import styles from '../../shared/history/Rows.module.css';
+import { tbh } from '../../shared/history/text';
 import { restoreSentences } from './restoreText';
-import { tbh } from './text';
 
 /** The live board as it was last read: a restore goes over this one and no other. */
 export interface Head {

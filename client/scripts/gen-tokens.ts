@@ -1,11 +1,12 @@
 /**
- * Generates `src/styles/tokens.css`, `src/styles/tokens.ts` and the engine's
+ * Generates `src/styles/tokens.css`, `src/styles/tokens.ts`, `src/styles/measures.ts` and the engine's
  * `engine/crates/dash-tokens/src/tokens.rs` from `../design/tokens.toml` (VL-001, VL-021, T08-022,
  * T01-010). `tokens.ts` also carries `seriesPalette`, `sequentialRamp` and `valueRamp` (T30-002), the `series-N`,
  * `ramp-N` and `value-ramp-N` colours of each theme as ordered arrays for the chart engine (T02-004); `tokens.rs`
  * carries every token, colours as sRGB-encoded `Rgba8` bytes equal to the CSS hex (T08 §4.7).
  * `font.tracking` is signed letter spacing in em (within ±0.05, `--tracking-*`); `elevation` and
  * `material` are string tables (`--elevation-*`, `--material-*`; #282).
+ * `measures.ts` has the tokens the initial JS reads, `space`, `size` and `motion`, without the colours; `tokens.ts` passes them on.
  * `--check` compares in memory instead of writing (`ci:token-lint`).
  *
  * Exit: 0 written or up to date, 1 stale generated file, 2 unreadable or invalid tokens.
@@ -20,6 +21,7 @@ export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const TOKENS_TOML = join(CLIENT_ROOT, '..', 'design', 'tokens.toml');
 export const TOKENS_CSS = join(CLIENT_ROOT, 'src', 'styles', 'tokens.css');
 export const TOKENS_TS = join(CLIENT_ROOT, 'src', 'styles', 'tokens.ts');
+export const MEASURES_TS = join(CLIENT_ROOT, 'src', 'styles', 'measures.ts');
 export const TOKENS_RS = join(
   CLIENT_ROOT,
   '..',
@@ -292,24 +294,28 @@ function literal(v: Record<string, unknown>, indent: string): string {
 }
 
 export function generateTs(tk: Tokens): string {
-  const out = [`// ${HEADER}`, ''];
+  const out = [`// ${HEADER}`, '', "export * from './measures';", ''];
   out.push(`export const colour = ${literal(tk.colour, '')} as const;`, '');
   out.push('export type ColourToken = keyof typeof colour.dark;', '');
-  out.push(`export const space = ${literal(tk.space, '')} as const;`, '');
-  out.push(`export const size = ${literal(tk.size, '')} as const;`, '');
   out.push(`export const radius = ${literal(tk.radius, '')} as const;`, '');
   out.push(`export const opacity = ${literal(tk.opacity, '')} as const;`, '');
   out.push(`export const border = ${literal(tk.border, '')} as const;`, '');
   out.push(`export const font = ${literal(tk.font, '')} as const;`, '');
   out.push(`export const elevation = ${literal(tk.elevation, '')} as const;`, '');
   out.push(`export const material = ${literal(tk.material, '')} as const;`, '');
-  out.push(`export const motion = ${literal(tk.motion, '')} as const;`, '');
   for (const { prefix, name } of PALETTES) {
     const lines = (['dark', 'light'] as const).map(
       (t) => `  ${JSON.stringify(t)}: ${JSON.stringify(ordered(tk.colour[t], prefix))},`,
     );
     out.push(`export const ${name} = {\n${lines.join('\n')}\n} as const;`, '');
   }
+  return out.join('\n');
+}
+
+export function generateMeasures(tk: Tokens): string {
+  const out = [`// ${HEADER}`, ''];
+  for (const name of ['space', 'size', 'motion'] as const)
+    out.push(`export const ${name} = ${literal(tk[name], '')} as const;`, '');
   return out.join('\n');
 }
 
@@ -411,9 +417,19 @@ export function generateRs(tk: Tokens): string {
 }
 
 /** The generated files for the TOML text. Throws `InputError` on invalid tokens. */
-export function generate(tomlText: string): { css: string; ts: string; rs: string } {
+export function generate(tomlText: string): {
+  css: string;
+  ts: string;
+  measures: string;
+  rs: string;
+} {
   const tk = parseTokens(tomlText);
-  return { css: generateCss(tk, parse(tomlText)), ts: generateTs(tk), rs: generateRs(tk) };
+  return {
+    css: generateCss(tk, parse(tomlText)),
+    ts: generateTs(tk),
+    measures: generateMeasures(tk),
+    rs: generateRs(tk),
+  };
 }
 
 function readText(path: string): string {
@@ -426,11 +442,12 @@ function readText(path: string): string {
 
 /** `--check`: findings for each generated file that differs from what the TOML produces. */
 export function checkGenerated(read: (path: string) => string = readText): Finding[] {
-  const { css, ts, rs } = generate(readFileSync(TOKENS_TOML, 'utf8'));
+  const { css, ts, measures, rs } = generate(readFileSync(TOKENS_TOML, 'utf8'));
   const findings: Finding[] = [];
   for (const [path, want, rel] of [
     [TOKENS_CSS, css, 'src/styles/tokens.css'],
     [TOKENS_TS, ts, 'src/styles/tokens.ts'],
+    [MEASURES_TS, measures, 'src/styles/measures.ts'],
     [TOKENS_RS, rs, 'engine/crates/dash-tokens/src/tokens.rs'],
   ] as const) {
     if (read(path) !== want) {
@@ -448,9 +465,10 @@ export function checkGenerated(read: (path: string) => string = readText): Findi
 export function main(argv: readonly string[]): number {
   try {
     if (argv.includes('--check')) return report(checkGenerated());
-    const { css, ts, rs } = generate(readFileSync(TOKENS_TOML, 'utf8'));
+    const { css, ts, measures, rs } = generate(readFileSync(TOKENS_TOML, 'utf8'));
     writeFileSync(TOKENS_CSS, css);
     writeFileSync(TOKENS_TS, ts);
+    writeFileSync(MEASURES_TS, measures);
     writeFileSync(TOKENS_RS, rs);
     return 0;
   } catch (e) {

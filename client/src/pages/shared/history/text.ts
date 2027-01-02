@@ -1,6 +1,6 @@
 /** The strings of a board's history: `t` over `i18n/messages.boardHistory.ts`, and lists in words. */
 import { boardHistoryMessages } from '../../../i18n/messages.boardHistory';
-import { fill } from '../../../i18n/t';
+import { fill } from '../../../i18n/start';
 
 export type HistoryTextId = keyof typeof boardHistoryMessages;
 

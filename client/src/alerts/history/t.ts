@@ -1,6 +1,6 @@
 /** The alert history's strings (#792): `t` over `i18n/messages.history.ts`, loaded with it. */
 import { historyMessages } from '../../i18n/messages.history';
-import { fill } from '../../i18n/t';
+import { fill } from '../../i18n/start';
 
 export type HistoryMessageId = keyof typeof historyMessages;
 

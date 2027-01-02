@@ -7,7 +7,7 @@
  * the nearest element around that can have it.
  */
 import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { useAnyUnsaved } from '../state/unsaved';
 import { Button } from './Button';
 import { cx } from './cx';

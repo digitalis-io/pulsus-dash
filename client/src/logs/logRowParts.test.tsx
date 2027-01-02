@@ -1,5 +1,5 @@
 // unit:line-parts (T09-029): a row of the log page: the text is the line with its codes, and what was found out of sight stands at its end.
-import { render } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { LinePartsContext, LineRoomContext, litOf } from './lineParts';
 import type { LogRow } from './logBuffer';
@@ -45,5 +45,37 @@ describe('unit:line-parts in a row', () => {
     const panel = draw(false, 50);
     expect([panel.found, panel.lit]).toEqual([null, null]);
     expect(panel.line?.textContent).toBe(LINE);
+  });
+
+  it('rows for which there was no time are lit in the end, all of them', async () => {
+    const lit = litOf([{ isPattern: true, anyCase: false, texts: ['(a+ )+k|k\\d'] }]);
+    const rows = Array.from({ length: 80 }, (_, i) => ({
+      ...row,
+      ord: i,
+      line: `${'aaaaaaa '.repeat(1_500)}k${String(i)}`,
+    }));
+    const { container } = render(
+      <LinePartsContext.Provider value={{ lit }}>
+        {rows.map((r) => (
+          <LogRowContent
+            key={r.ord}
+            row={r}
+            tz="UTC"
+            match={false}
+            mute={false}
+            level="tag"
+            rowLabels={[]}
+          />
+        ))}
+      </LinePartsContext.Provider>,
+    );
+    const isLit = () =>
+      [...container.querySelectorAll('[data-log-line]')].filter((x) =>
+        x.querySelector('[data-lit]'),
+      ).length;
+    expect(isLit()).toBeLessThan(80);
+    await waitFor(() => {
+      expect(isLit()).toBe(80);
+    });
   });
 });

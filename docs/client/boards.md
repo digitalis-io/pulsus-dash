@@ -156,16 +156,17 @@ widget never reaches anything on this page.
 
 ## The history of a board (#990, SRF-023)
 
-`board/:uid/history/*` is one lazy route; `HistoryPages` tells its pages apart. All below `pages/board/history/`.
+`board/:uid/history/*` is one lazy route; `HistoryPages` tells its pages apart. Its own files are below `pages/board/history/`. The rows are parts in `pages/shared/history/`, which [the audit log's page](audit-log.md) has too. `useToAudit` is the way there, for a board that is known to be in Shared.
 
 | File | What |
 |---|---|
 | `HistoryPage.tsx` | Reads the pages of 50 (`useInfiniteQuery`, `['boardHistory', tenant, uid]`, never taken as fresh), groups the rows by day in the page's time zone, and says what was written in Personal |
 | `fold.ts` | `rowsOf`: versions and events in one order, with runs of saves; `writtenInPersonal` |
-| `changeText.ts` | `sentences`: the server's facts in words, each with the part of the board that gives it its hue; `together`: the facts of several saves as those of one |
+| `shared/history/changeText.ts` | `sentences`: the server's facts in words, each with the part of the board that gives it its hue; `together`: the facts of several saves as those of one |
 | `RestoreDialog.tsx`, `restoreText.ts` | The dialog of a restore, and what it will change, in words; `HistoryPage` has the line with **Undo** |
-| `HistoryRows.tsx`, `Mark.tsx` | The rows, their marks and tiles |
-| `i18n/messages.boardHistory.ts`, `text.ts` | The strings, loaded with the page |
+| `HistoryRows.tsx` | A version, a run of saves and an event, each with its buttons |
+| `shared/history/Parts.tsx`, `Mark.tsx`, `days.ts`, `Rows.module.css` | Who, when, one change, the marks and tiles, the days, and the look of all rows. `--columns` and `--acts` say which columns a list has |
+| `i18n/messages.boardHistory.ts`, `shared/history/text.ts` | The strings, loaded with the page |
 | `api/boardHistory.ts`, `api/http/`, `api/stub/` | The client's half, on demand (`Api.boardHistory`) |
 
 - **Order.** An event stands above the version that the board had at that moment (`version`), also when that one doesn't show.
@@ -850,7 +851,7 @@ Board spec v5 ([the boards API](../server/boards-api.md#widgets-text-and-clock-v
 optional and adds the widget kinds `text` and `clock`. `PanelSpec` is the union
 `DataPanelSpec | WidgetPanelSpec` (`api/types.ts`): a data panel has a `query`, a widget has none
 (`query?: never`). Every reader of `query` takes a `DataPanelSpec` and gets one through
-`isDataPanel` (`widgets/spec.ts`), with no `!` and no cast, so `npm run typecheck` finds any new
+`isDataPanel` (`widgets/kinds.ts`), with no `!` and no cast, so `npm run typecheck` finds any new
 reader that forgets the widgets:
 
 | Reader | Takes |

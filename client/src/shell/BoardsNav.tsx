@@ -15,7 +15,7 @@ import {
 import { Dialog, DialogTrigger } from 'react-aria-components';
 import { chunkLoader } from '../app/chunkLoader';
 import { useChunk } from '../app/useChunk';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';

@@ -107,6 +107,7 @@ var AuditActions = []AuditAction{
 	{"user.update", "user", AuditUpdate},
 	{"user.password_reset", "user", AuditUpdate},
 	{"user.password_change", "user", AuditUpdate},
+	{"user.unlock", "user", AuditUpdate},
 	{"user.boards_share", "user", AuditUpdate},
 	{"user.boards_delete", "user", AuditDelete},
 	{"service_account.create", "service_account", AuditCreate},
@@ -173,6 +174,72 @@ type AuditLog interface {
 	AuditEntry(ctx context.Context, rc *RequestCtx, at time.Time) (AuditView, error)
 	// AuditExport writes the entry audit.export, with the format and the filter, and gives all entries before it that f leaves. Resource is the thing that it means when the first page is read, whatever becomes of it.
 	AuditExport(ctx context.Context, rc *RequestCtx, f AuditFilter, format string) (AuditPages, error)
+	// AuditCheck follows the chain from the oldest entry, or on from the one that q names, for one part of it, up to the first fault. It may be ErrAuditSlow or ErrAuditAfter.
+	AuditCheck(ctx context.Context, rc *RequestCtx, q AuditCheckQuery) (AuditCheck, error)
+}
+
+// ErrAuditAfter is a check that should go on after an entry that isn't there.
+var ErrAuditAfter = errors.New("there is no entry to go on after")
+
+// AuditStart is what the oldest entry that is left follows on from.
+type AuditStart string
+
+// The starts: it is the very first of the log, or follows on from one that isn't kept any more.
+const (
+	AuditFirst     AuditStart = "first"
+	AuditContinues AuditStart = "continues"
+)
+
+// AuditFault is why the chain of the audit log is broken.
+type AuditFault string
+
+// The faults: an entry isn't as it was written; it doesn't follow on from the one before; the last one isn't the last that was written.
+const (
+	AuditChanged AuditFault = "changed"
+	AuditGap     AuditFault = "gap"
+	AuditEnd     AuditFault = "end"
+)
+
+// AuditBreak is the first fault. At is the time of the entry where it shows, zero if none is left; After that of the sound one before it, zero if there is none.
+type AuditBreak struct {
+	Why       AuditFault
+	At, After time.Time
+}
+
+// AuditCheckQuery is what part to check: after the entry of a time, zero from the oldest on. Expect is a hash that somebody kept, nil for none: which entry has it?
+type AuditCheckQuery struct {
+	After  time.Time
+	Expect []byte
+}
+
+// AuditSome is how many entries there are of a kind, and the times of the first MaxAuditSome.
+type AuditSome struct {
+	Count int
+	At    []time.Time
+}
+
+// MaxAuditSome is how many entries an AuditSome names.
+const MaxAuditSome = 20
+
+// Add counts one more.
+func (s *AuditSome) Add(at time.Time) {
+	if s.Count++; len(s.At) < MaxAuditSome {
+		s.At = append(s.At, at)
+	}
+}
+
+// AuditCheck is what a part of the audit log is like: From to To are the entries that were looked at without a fault, Checked is how many. Next is the time of the entry after which to go on, zero when
+// all is done. Start is there only for a part that begins with the oldest entry. Hash is that of the last of them, hidden ones too, if there is any.
+// Of the entries in Unclear, of a release before, nobody can tell whether they are as they were written. Those in Late have a hash as that release wrote it, long after this one began to write. Expected is the
+// time of the entry with the hash that was asked for, zero if it isn't in this part.
+type AuditCheck struct {
+	From, To, Next time.Time
+	Checked        int
+	Start          AuditStart
+	Hash           []byte
+	Broken         *AuditBreak
+	Unclear, Late  AuditSome
+	Expected       time.Time
 }
 
 // AuditPages gives the next entries of an export with their diffs, the newest first, as they are to be told at that moment, and whether there are more. It holds
@@ -182,6 +249,7 @@ type AuditPages func(ctx context.Context) ([]AuditView, bool, error)
 // AuditValues is what a sentence about an action needs of its diff: these members of it, and no others.
 var AuditValues = map[string][]string{
 	"user.update":             {"role", "active", "name"},
+	"service_account.update":  {"role", "active", "name"},
 	"silence.create":          {"until", "minutes"},
 	"silence.update":          {"until", "minutes"},
 	"silence.extend":          {"until", "minutes"},

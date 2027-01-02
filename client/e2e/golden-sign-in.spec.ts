@@ -53,6 +53,7 @@ for (const theme of ['dark', 'light'] as const) {
       await shot(page, `wrong-${theme}`);
       await page.unroute('**/auth/password');
       await answer(page, 429, 'sign_in.throttled', { 'Retry-After': '840' });
+      await page.clock.setFixedTime(new Date()); // after 5 s the button is on again
       await fillIn(page, ADA);
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled();
       await shot(page, `wait-${theme}`);

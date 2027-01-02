@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { Dialog, DialogTrigger, Modal, ModalOverlay } from 'react-aria-components';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { cx } from '../kit/cx';
 import { IconButton } from '../kit/IconButton';
 import { usePhone } from '../state/usePhone';

@@ -172,6 +172,13 @@
   mask: url('../../../icons/undo-2.svg') center / contain no-repeat;
 }
 
+@media (forced-colors: active) {
+  .glass,
+  .undoIcon {
+    forced-color-adjust: preserve-parent-color;
+  }
+}
+
 .key {
   flex: none;
   padding: 0 calc(var(--space-1) + var(--border-hairline));

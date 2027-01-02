@@ -60,7 +60,6 @@ function Basic(): JSX.Element {
       state={state}
       onState={setState}
       title={t('tableGallery.basic')}
-      panelId={null}
       timeZone="UTC"
       selection={null}
     />
@@ -97,7 +96,6 @@ function Cells(): JSX.Element {
       state={state}
       onState={setState}
       title={t('tableGallery.cells')}
-      panelId={null}
       timeZone="UTC"
       selection={null}
     />
@@ -136,7 +134,6 @@ function TenK(): JSX.Element {
         state={state}
         onState={setState}
         title={t('tableGallery.tenK')}
-        panelId="gallery-10k"
         timeZone="UTC"
         selection={null}
       />

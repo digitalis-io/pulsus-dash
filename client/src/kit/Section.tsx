@@ -28,6 +28,11 @@ export interface SectionProps extends Omit<
   readonly undo?: ReactNode;
   /** At the right of the strip. */
   readonly actions?: ReactNode;
+  /**
+   * What is new since: said at the right of the strip, as a status. Given, also as `false` while there is none, the strip stays
+   * in sight in every browser. Where there is no room for both it takes the place of the title, so nothing below moves.
+   */
+  readonly news?: ReactNode;
   readonly isFolded?: boolean;
   /** Folds and unfolds it; absent: it has no arrow. */
   readonly onToggle?: () => void;
@@ -36,6 +41,10 @@ export interface SectionProps extends Omit<
   readonly isFilled?: boolean;
   /** … with room around it, as a chart has. */
   readonly isPadded?: boolean;
+  /** Below the strip, also of a folded one: what must be seen of it in any case. */
+  readonly always?: ReactNode;
+  /** That says nothing now: it takes no room, and is there all the same, so that it is heard when it does. */
+  readonly isQuiet?: boolean;
   /** On a narrow page the actions go under the title, whole, where they have no room beside it. */
   readonly isWrapped?: boolean;
   /** A field over the title and the actions. */
@@ -50,6 +59,7 @@ export function Section({
   count,
   undo,
   actions,
+  news,
   isFolded = false,
   onToggle,
   isToggleDisabled = false,
@@ -57,19 +67,26 @@ export function Section({
   isPadded = false,
   isWrapped = false,
   over,
+  always,
+  isQuiet = false,
   children,
   ...rest
 }: SectionProps): JSX.Element {
   const id = useId();
+  const hasAlways = always != null && always !== false;
+  const isSlim = isFolded && (!hasAlways || isQuiet);
+  const isNews = news != null && news !== false;
   const swatch = <span aria-hidden="true" className={cx(styles['sectionSwatch'])} />;
   return (
     <section
       {...(rest['aria-label'] === undefined ? { 'aria-labelledby': `${id}-heading` } : {})}
       {...rest}
-      data-collapsed={isFolded ? '' : undefined}
+      data-collapsed={isSlim ? '' : undefined}
+      data-folded={isFolded ? '' : undefined}
       data-filled={isFilled ? '' : undefined}
       data-padded={isPadded ? '' : undefined}
       data-wrapped={isWrapped ? '' : undefined}
+      data-news={news === undefined ? undefined : isNews ? 'some' : 'none'}
       data-hue={hue}
       className={cx(styles['section'])}
     >
@@ -105,14 +122,24 @@ export function Section({
           {actions != null && actions !== false && (
             <div className={cx(styles['sectionActions'])}>{actions}</div>
           )}
+          {news !== undefined && (
+            <div role="status" className={cx(styles['sectionNews'])}>
+              {news}
+            </div>
+          )}
           {over != null && over !== false && (
             <div className={cx(styles['sectionOver'])}>{over}</div>
           )}
         </div>
       </div>
-      {!isFolded && (
-        <div id={`${id}-grid`} className={cx(styles['sectionBody'])}>
-          {children}
+      {(!isFolded || hasAlways) && (
+        <div
+          id={`${id}-grid`}
+          className={cx(styles['sectionBody'])}
+          data-quiet={isSlim ? '' : undefined}
+        >
+          {always}
+          {!isFolded && children}
         </div>
       )}
     </section>

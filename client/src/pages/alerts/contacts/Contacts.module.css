@@ -1,11 +1,8 @@
-/* Alerts › Contact points and their editor (#763 §4.2): cards of 8 px on the card sheen and
-   elevation, controls of 32 px with 6 px corners, chips of 4 px, 40 px rows. An integration's card
-   has a 3 px edge and a faint wash in its kind's hue; state colour comes only from StateEncoding.
-   Tokens only. */
+/* Alerts › Contact points and their editor (#763 §4.2), in the kit's sections. An integration is a section too: its kind has
+   its hue on the icon alone. State colour comes only from StateEncoding. Tokens only. */
 
 .page,
 .editor {
-  --size-control: var(--space-8);
   /* A field's label and the gap under it: what stands beside its input starts this far down. */
   --label-line: calc(var(--font-size-sm) * 1.5 + var(--space-1));
 }
@@ -16,73 +13,15 @@
 
 /* ---- The list ---- */
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.search {
-  display: inline-flex;
-  align-items: center;
-  width: calc(var(--space-16) * 5);
-  max-width: 100%;
-  min-height: var(--size-control);
-  padding: 0 var(--space-2);
-  border: var(--border-hairline) solid var(--border-field);
-  border-radius: var(--radius);
-  background: var(--field);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--card-shade);
-}
-
-.search[data-focus-within],
-.search:focus-within {
-  outline: var(--size-focus-ring) solid var(--focus);
-  outline-offset: 0;
-}
-
-.searchInput {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--space-6);
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-size-md);
-  outline: none;
-}
-
-.searchInput::placeholder {
-  color: var(--text-muted);
-}
-
-.searchInput::-webkit-search-cancel-button {
-  appearance: none;
+.find {
+  flex: 1 1 calc(var(--space-16) * 3);
+  max-width: calc(var(--space-16) * 5);
 }
 
 .spacer {
   flex: 1;
 }
 
-.primaryLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--size-control);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius);
-  background: linear-gradient(180deg, var(--accent-sheen), transparent 50%), var(--accent-fill);
-  box-shadow:
-    inset 0 var(--border-hairline) 0 var(--accent-sheen),
-    inset 0 0 0 var(--border-hairline) var(--card-shade);
-  color: var(--text-on-accent);
-  font-weight: var(--font-weight-medium);
-  text-decoration: none;
-}
-
-.primaryLink:focus-visible,
 .link:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);
@@ -95,37 +34,14 @@
   font-weight: var(--font-weight-medium);
 }
 
-.table {
-  width: 100%;
-  overflow: hidden;
-  border-collapse: separate;
-  border-spacing: 0;
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-  table-layout: fixed;
+.room {
+  container-type: inline-size;
 }
 
-.table th {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--border-hairline) solid var(--hairline);
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  text-align: start;
-}
-
-.table td {
-  height: var(--space-10);
-  padding: var(--space-1) var(--space-3);
-}
-
-.table tbody tr + tr td {
-  border-top: var(--border-hairline) solid var(--hairline);
-}
-
-.table tbody tr:hover td {
-  background: var(--row-hover);
+/* Names and kinds may need more than one line. */
+.table tbody td {
+  padding-block: var(--space-1);
+  white-space: normal;
 }
 
 .colName {
@@ -136,12 +52,26 @@
   width: 27%;
 }
 
+.colUsed {
+  width: calc(var(--space-16) * 1.5);
+}
+
+/* A day, a year and a time. */
+.colUpdated {
+  width: calc(var(--space-16) * 2.5);
+}
+
 .nameCell {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
   min-width: 0;
+}
+
+.nameCell > a {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .reserved {
@@ -174,7 +104,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.table .meta {
+.table tbody .meta {
   white-space: nowrap;
 }
 
@@ -199,7 +129,9 @@
 }
 
 .showMore {
-  align-self: center;
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-2);
 }
 
 .failed,
@@ -211,45 +143,6 @@
   margin: 0;
 }
 
-/* No contact point yet: the page's one purpose, lit from above. */
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-12) var(--space-6);
-  border-radius: var(--radius-md);
-  background:
-    linear-gradient(180deg, var(--accent-wash), transparent 70%), var(--material-card),
-    var(--surface-1);
-  box-shadow: var(--elevation-card);
-  text-align: center;
-}
-
-.emptyMark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--space-12);
-  height: var(--space-12);
-  border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--accent-fill);
-  box-shadow: var(--elevation-2);
-  color: var(--text-on-accent);
-}
-
-.emptyTitle {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-}
-
-.emptyBody {
-  max-width: calc(var(--space-16) * 8);
-  margin: 0;
-  color: var(--text-muted);
-}
-
 /* ---- The editor ---- */
 
 .editor {
@@ -258,20 +151,23 @@
   gap: var(--space-3);
 }
 
-/* The name and the actions stay in reach while the forms scroll. */
+/* The name and the actions stay in reach while the forms scroll, and the heads of the sections stop below them, on however
+   many lines they are (`--bar-px`, measured by the page). */
+.editor {
+  --bar-px: 36;
+  --below-bar: calc(var(--size-header) + var(--bar-px) * var(--border-hairline));
+}
+
 .head {
   position: sticky;
-  top: calc(var(--size-header) + var(--space-1));
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background:
-    linear-gradient(180deg, var(--accent-wash), transparent), var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
+  top: var(--size-header);
+  z-index: 2;
+  padding-block: var(--space-1);
+  background: var(--canvas);
+}
+
+.editor .grid {
+  --size-header: var(--below-bar);
 }
 
 .name {
@@ -279,8 +175,15 @@
   max-width: 100%;
 }
 
-.head > :not(.name, .srOnly) {
-  margin-top: var(--label-line);
+/* Its name stands before the field, as in a chip of the other rows. */
+.name > div {
+  flex-flow: row wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+}
+
+.name input {
+  flex: 1;
 }
 
 .facts {
@@ -367,76 +270,22 @@
   letter-spacing: var(--tracking-lg);
 }
 
-.card {
-  position: relative;
+.cardSays {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
 }
 
-/* The kind's edge, and its hue washing in from the left under the content. */
-.integration {
-  isolation: isolate;
-  padding-left: var(--space-4);
-  overflow: hidden;
+.cardSays:not(:last-child, [data-quiet]) {
+  margin-bottom: var(--space-3);
 }
 
-.integration::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--border-hairline) * 3);
-  background: var(--kind-hue);
-  content: '';
-}
-
-.integration::after {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(70% calc(var(--space-16) * 3) at 0% 0%, var(--kind-hue), transparent);
-  content: '';
-  opacity: var(--opacity-plane);
-  pointer-events: none;
-}
-
-.cardHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.cardTitle {
-  flex: 1 1 calc(var(--space-16) * 3);
-  min-width: 0;
-  margin: 0;
-  font-size: var(--font-size-md);
-}
-
-.cardToggle {
-  justify-content: flex-start;
-  width: 100%;
-  padding: 0 var(--space-2);
-}
-
-.cardName {
-  flex: none;
-  font-weight: var(--font-weight-semibold);
-}
-
+/* A long address ends in "…", and is whole in its tooltip. */
 .cardSummary {
-  flex: 1;
-  min-width: 0;
+  display: block;
   overflow: hidden;
-  color: var(--text-muted);
-  font-weight: var(--font-weight-regular);
-  text-align: start;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cardBody {
@@ -567,10 +416,16 @@
 }
 
 /* In a narrow cell the date goes, so Replace keeps its place. */
-@container (width < 300px) {
+@container (width < 360px) {
   .saved > .hint {
     display: none;
   }
+}
+
+.saved > span:not(.dots, .spacer) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .saved > button {
@@ -636,7 +491,7 @@
 
 /* A test's answer: its words in text colour, its state on the glyph and the edge. */
 .answer:empty {
-  display: none;
+  position: absolute;
 }
 
 .answer p {
@@ -682,82 +537,19 @@
 }
 
 /* The first integration: the kinds as large targets. */
-.choose {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-.chooseTitle {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-}
-
 .choices {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-16) * 4.25)), 1fr));
   gap: var(--space-3);
 }
 
-/* A kind on offer: a card lit in the kind's own colour, which rises to the pointer. */
+/* A kind on offer: a button with a line on what it does. */
 .choice {
-  position: relative;
-  isolation: isolate;
   justify-content: flex-start;
-  gap: var(--space-4);
-  min-height: calc(var(--space-12) * 2);
-  padding: var(--space-4);
-  overflow: hidden;
-  border-color: transparent;
-  border-radius: var(--radius-lg);
-  background: var(--material-card), var(--surface-2);
-  box-shadow: var(--elevation-card);
+  gap: var(--space-3);
+  padding: var(--space-3);
   text-align: start;
   white-space: normal;
-  transition:
-    transform var(--motion-hover) var(--motion-easing-out),
-    box-shadow var(--motion-hover) var(--motion-easing-out);
-}
-
-.choice[data-hovered] {
-  background: var(--material-card), var(--surface-2);
-  border-color: var(--kind-hue);
-  box-shadow: var(--elevation-2);
-  transform: translateY(calc(var(--border-hairline) * -2));
-}
-
-.choice[data-pressed] {
-  border-color: var(--kind-hue);
-  box-shadow: var(--elevation-card);
-  transform: none;
-}
-
-/* The colour pours in from the key's corner, and along the top edge. */
-.choice::before {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background: radial-gradient(130% 170% at 0% 0%, var(--kind-hue), transparent 70%);
-  content: '';
-  opacity: var(--opacity-plane);
-  transition: opacity var(--motion-hover) var(--motion-easing-out);
-}
-
-.choice[data-hovered]::before {
-  opacity: var(--opacity-dimmed);
-}
-
-.choice::after {
-  position: absolute;
-  inset: 0 0 auto;
-  height: calc(var(--border-hairline) * 2);
-  background: linear-gradient(90deg, var(--kind-hue), transparent 85%);
-  content: '';
 }
 
 .choiceText {
@@ -768,19 +560,13 @@
 }
 
 .choiceName {
-  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
 }
 
 .choiceWhat {
   color: var(--text-muted);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-regular);
-}
-
-/* The card's colour is stronger under the pointer: muted text would fall below 4.5:1 on it. */
-.choice[data-hovered] .choiceWhat {
-  color: var(--text);
 }
 
 /* Side cards */
@@ -840,51 +626,80 @@
   white-space: nowrap;
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .card,
-  .head,
-  .table,
-  .empty,
-  .choose {
-    background: var(--surface-1);
-  }
-}
-
 @media (forced-colors: active) {
-  .card,
-  .head,
-  .table,
-  .empty,
-  .choose,
   .notice,
   .saved,
   .answerBox {
     border: var(--border-hairline) solid CanvasText;
   }
 
-  .integration::before {
-    background: CanvasText;
-  }
-
-  .integration::after,
-  .choice::before,
-  .choice::after,
   .answerBox::before {
     display: none;
   }
 }
 
-/* A phone has room for the name, where it sends to and its health; the rest is on its own page. */
-@media (width < 480px) {
+@container (width < 1000px) {
+  .colName {
+    width: 26%;
+  }
+
+  .colKinds {
+    width: 24%;
+  }
+}
+
+/* With little room: the name, where it sends to and its health; the rest is on its own page. */
+@container (width < 680px) {
+  .table :is(thead th, tbody td) {
+    padding-inline: var(--space-2);
+  }
+
   .table :is(th, td):is(:nth-child(3), :nth-child(5)) {
     display: none;
   }
 
   .colName {
-    width: 38%;
+    width: 34%;
   }
 
   .colKinds {
-    width: auto;
+    width: 38%;
+  }
+}
+
+/* Beside the open menu in a small window: the words alone, whole. */
+@container (width < 300px) {
+  .table tr > :is(th, td) {
+    padding-inline: var(--space-1) 0;
+  }
+
+  .table tr > :first-child {
+    padding-inline-start: 0;
+  }
+
+  .table tbody td {
+    overflow-wrap: anywhere;
+  }
+
+  .kind > [aria-hidden='true'] {
+    display: none;
+  }
+
+  .nameCell > .chip {
+    padding-inline: var(--space-1);
+  }
+
+  .colName {
+    width: 32%;
+  }
+
+  .colKinds {
+    width: 33%;
+  }
+}
+
+@container (width < 330px) {
+  .table :is(thead th, tbody td) {
+    padding-inline: var(--space-1);
   }
 }

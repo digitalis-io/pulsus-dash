@@ -29,9 +29,10 @@ type partitionMaintainer interface {
 	MaintainAlertingPartitions(ctx context.Context) (store.PartitionReport, error)
 }
 
-// heldRecorder takes the alerting maintenance's held and busy leaves (retention.Service).
+// heldRecorder takes the alerting maintenance's held and busy leaves, and the months of the audit log that wait (retention.Service).
 type heldRecorder interface {
 	RecordHeld(ctx context.Context, held, busy int)
+	RecordAuditHeld(ctx context.Context, months int)
 }
 
 // maintainOnce runs one maintenance of the audit and then the alerting leaves, records the audit
@@ -46,6 +47,9 @@ func maintainOnce(ctx context.Context, m partitionMaintainer, logger *slog.Logge
 	if err == nil {
 		state.Record(rep.Horizon, true, nil)
 		logger.InfoContext(ctx, "audit partitions", "created", rep.Created, "dropped", rep.Dropped, "horizon_months", rep.Horizon)
+		if held != nil {
+			held.RecordAuditHeld(ctx, rep.Held)
+		}
 	} else {
 		h, herr := m.AuditPartitionHorizon(runCtx)
 		state.Record(h, herr == nil, err)

@@ -681,6 +681,12 @@
   mask-size: contain;
 }
 
+@media (forced-colors: active) {
+  .tagIcon {
+    forced-color-adjust: preserve-parent-color;
+  }
+}
+
 .tags {
   display: flex;
   flex-direction: column;

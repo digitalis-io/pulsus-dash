@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { t, type MessageId } from '../i18n/t';
+import { t, type MessageId } from '../i18n/start';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
 import styles from './Header.module.css';
@@ -38,10 +38,11 @@ export function Breadcrumb({
   let crumb;
   const editor = ALERT_EDITORS[routeId ?? ''];
   const isBoard = ['board', 'boardHistory', 'deletedBoards'].includes(routeId ?? '');
-  if (isBoard || routeId === 'users' || (routeId === 'traces' && isInTraces)) {
+  const isInAdmin = routeId === 'users' || routeId === 'audit';
+  if (isBoard || isInAdmin || (routeId === 'traces' && isInTraces)) {
     const [path, name] = isBoard
       ? (['boards', 'nav.boards'] as const)
-      : routeId === 'users'
+      : isInAdmin
         ? (['admin', 'nav.admin'] as const)
         : (['query/traceql', 'breadcrumb.traces'] as const);
     crumb = (

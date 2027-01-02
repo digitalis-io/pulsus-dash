@@ -62,8 +62,8 @@ import { formatColumn, withFields } from '../../boards/columnFormat';
 import { heldUndo } from '../../boards/heldUndo';
 import { seriesTarget } from '../../boards/seriesTarget';
 import type { OnSeriesColour } from './LegendSwatch';
+import { allPanels } from '../../boards/allPanels';
 import {
-  allPanels,
   blockedText,
   boardReducer,
   initialState,
@@ -90,7 +90,7 @@ import { tp } from '../../boards/t';
 import { boardVariables } from '../../boards/variables';
 import { referencedVariables } from '../../boards/variableRefs';
 import { WidgetRegistryContext, type WidgetDef } from '../../widgets/registry';
-import { isDataPanel, isWidgetPanel } from '../../widgets/spec';
+import { isDataPanel, isWidgetPanel } from '../../widgets/kinds';
 import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
 import type { InspectOrigin, InspectRequest } from '../../inspector/types';

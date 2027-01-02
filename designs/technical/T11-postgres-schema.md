@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.84-rc · 2027-01-01 |
+| **Version** | 1.89-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -112,8 +112,8 @@ conventions of §4.0.
 | [ENT-014](../product/11-enterprise.md#ent-014--group-to-team-and-role-mapping) | §4.2 `idp_group_mappings`; `grants.source='idp'` read-only | `itest:idp-managed-grants` |
 | [ENT-015](../product/11-enterprise.md#ent-015--api-tokens) | §4.2 `api_tokens.expires_at NOT NULL`, `permissions`, `scope_id` | `itest:token-expiry-scope` |
 | [ENT-016](../product/11-enterprise.md#ent-016--kiosk-tokens) | §4.2 `kiosks`, `kiosk_pairings` | `itest:kiosk-pairing` |
-| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email`; `itest:audit-address`; `itest:audit-gather-bounds` |
-| [ENT-018](../product/11-enterprise.md#ent-018--audit-viewer) | §4.7 audit indexes on actor, action, resource | `itest:audit-filter`; `itest:audit-filter-model`; `bench:pg-audit-filter` (2 × 10⁵ events, 13 and 84 months, ≤ 50 ms) |
+| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email`; `itest:audit-address`; `itest:audit-gather-bounds`; `itest:audit-retention` |
+| [ENT-018](../product/11-enterprise.md#ent-018--audit-viewer) | §4.7 audit indexes on actor, action, resource | `itest:audit-filter`; `itest:audit-filter-model`; `bench:pg-audit-filter` (2 × 10⁵ events, 13 and 84 months, ≤ 50 ms); the page: `e2e:audit`, `e2e:audit-http` |
 | [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.7 `audit_export_cursors` | `itest:audit-export-cursor` |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.1 RLS on every table (from #59: `orgs`, `tenant_bindings`; from #61: `folders`, `boards`, `board_versions`, `audit_events` and its partitions, `audit_chain_heads`, `stars`, `recent_views`; from #64: `annotations`; partial, roadmap Table 2.1c); §4.11 drop-partition retention; T11-001 no extensions | `itest:rls-isolation`; `itest:retention-drop`; `itest:no-extensions` (vanilla PG 15) |
 | [ENT-021](../product/11-enterprise.md#ent-021--large-artefacts-in-optional-object-storage) | §4.15 object references with `lo_blobs` fallback | `itest:object-store-fallback` |
@@ -1664,13 +1664,19 @@ visible event, which may be below the retention floor (T11-010).
   another one; `*.uid.free` carries the id of the one that gave the uid up. `subject_version` is the version of a board that the change made. Other kinds have neither.
 - *Later fields.* `token_id`, `subject_id`, `subject_version` and `ip` are part of `canonical(event)` only when they are set, so a chain holds from before them and with
   a server of the release before beside this one.
+- *As stored.* The hash MUST be that of the event as the database gives it back: `jsonb` writes `1e-9` as `0.000000001`, so `diff` goes through it before the hash. Such a hash begins with the 4 bytes `a5d17f02`, and the other 28 are of the SHA-256; one without them is from before migration 59 or
+  by a server of the release before, and was made of the numbers as they were sent. The form is part of the hash, so the chain covers it. `audit_chain_heads.new_since` has the time of a log's first event of the new form.
 - *Mask.* E-mail addresses MUST be masked before the lock and the hash: in `diff`, `[redacted-email]` stands for every string at or below `to`, `cc`, `from`, `email` and
   `username` in the settings of a contact point's integration, by its place, and in every diff for what the pattern of T18-024 finds; `[redacted-hash]` stands for `relay` and `binding` there, since those of e-mail and Jira are hashes over the account that a guess could confirm. In free text an address that the pattern doesn't find stays (`root@mailhost`). Events from before can't be
   changed, so an answer with a diff masks it again.
 - *Address.* `ip` MUST be the client's address as the sign-in counts it (ADR-0089): the peer's, or behind a listed proxy the last forwarded one that isn't a proxy. An address that a client can choose MUST NOT be stored, so there is none while
   `server.trusted_proxies` isn't set; commands and the server's own work have none.
-- *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every 5 minutes, and when it stops: for each action an entry for each of the ten people or tokens with the most (those refused for coming too soon MUST NOT push out others), and one for
+- *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every minute, and when it stops: for each action an entry for each of the ten people or tokens with the most (those refused for coming too soon MUST NOT push out others), and one for
   all others. What was typed or sent MUST NOT be kept: whatever nobody has counts as one. The memory MUST be bounded whatever addresses come: 32 for each person or token, each with more than 1/32 of its refusals among them. Counts MUST NOT be lost when a write fails, nor written twice when its answer is lost.
+- *The beginning.* When a month is dropped, `audit_chain_cuts (org_id, at, hash)` MUST keep the last entry of each log in it, in the same transaction, so that the chain can be checked from the oldest entry left. Its `at` MUST be in a month that was over for 13 months. The application MUST NOT write it.
+- *The check.* Whoever may read the log can have the chain checked, in parts bounded in entries and time. It MUST name the first entry that was changed, or that doesn't follow on from the one before it, and say when the end isn't the head, when the oldest entry follows on from nothing that was there, or when more is gone than can have gone by its age. Entries written and
+  months dropped while it runs MUST NOT be a fault. An event of the old form whose hash doesn't fit, and has a number, MUST be told as one of which nobody can tell, never as sound or as changed, and the check goes on behind it; one of the new form is always the one or the other. Events of the old form more than 7 days after the first of the new one MUST be named.
+  It can't find an owner of the database who works out the whole chain again, who takes the newest events away and sets the head back, or who takes the oldest away with a false cut. So it MUST say which event has a hash that somebody kept (`expect`), but MUST NOT give an event's hash by its id, as that would confirm guesses about what is withheld.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
   actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
@@ -1920,7 +1926,7 @@ TimescaleDB, which not every managed Postgres offers.
 `SECURITY DEFINER` function `pulsus_audit_partitions_maintain(months)` (owned by `pulsus_owner`,
 `search_path = pg_catalog, pg_temp`, every name qualified, executable by `pulsus_app`, months 1–12)
 creates the class-13 leaves `audit_events_r13_YYYY_MM` for the current UTC month and 3 months
-ahead, and detaches and drops a leaf once its upper bound is more than 13 months old. `migrate`
+ahead, and detaches and drops a leaf once it is over for every organisation (T11-009; until #992: 13 months). `migrate`
 calls it on every run, and `serve` at start and then every 24 h (1 h after a failure). Leaves are
 validated, never trusted by name: a relation with a leaf's name that is not an ordinary table, a
 direct child of `audit_events_r13`, owned by `pulsus_owner`, with exactly the month's bounds, fails
@@ -1946,15 +1952,15 @@ once per transaction by `pulsus_bind_org`, which sets `pulsus.rclass.<domain>`; 
 org in it.
 
 ```sql
--- as built (#641, migration 25); the other domains (anomaly, pyramids, change_events, audit)
--- are added with their tables
+-- as built (#641, migration 25); audit since migration 59 (#992); the other domains (anomaly, pyramids,
+-- change_events) are added with their tables
 CREATE TABLE retention_policies (org_id uuid NOT NULL REFERENCES orgs (id),
-  domain text NOT NULL CHECK (domain IN ('alert_history','eval_health')),
-  rclass bigint NOT NULL, changed_at timestamptz NOT NULL, changed_by uuid,
-  floor_min timestamptz, converged_at timestamptz,
+  domain text NOT NULL, rclass bigint NOT NULL, changed_at timestamptz NOT NULL, changed_by uuid,
+  floor_min timestamptz, converged_at timestamptz, back_until timestamptz, back_floor timestamptz,
   purged_rows bigint NOT NULL DEFAULT 0, moved_rows bigint NOT NULL DEFAULT 0,
   CHECK ((domain = 'alert_history' AND rclass IN (3,6,13,25,37))
-      OR (domain = 'eval_health' AND rclass IN (30,90))),
+      OR (domain = 'eval_health' AND rclass IN (30,90))
+      OR (domain = 'audit' AND rclass IN (13,25,37,61,84))),
   PRIMARY KEY (org_id, domain));
 -- the converge job's rotation: one row per (policy, unit), the policy version of the visit
 CREATE TABLE retention_progress (org_id uuid NOT NULL, domain text NOT NULL, tbl text NOT NULL,
@@ -1978,11 +1984,15 @@ CREATE TABLE alert_transitions_r13_2026_11 PARTITION OF alert_transitions_r13
 | `pyramids` | `pyramid_tiles` | Day | 3, **7**, 14 days | 7 days, regenerated on demand |
 | `change_events` | `entity_change_events` | Week | 30, **90**, 180, 400 days | 90 days |
 | `eval_health` | `rule_eval_stats` | Day | **30**, 90 days | 30 days |
-| `audit` | `audit_events` | Month | 3, 6, **13**, 25, 37, 61, 84 months | 13 months (org policy 3–84) |
+| `audit` | `audit_events`, all in the partitions of class 13 | Month | **13**, 25, 37, 61, 84 months | 13 months |
 
 Fixed classes keep the partition count bounded (worst case for one table: the sum of its classes'
 periods, e.g. 84 monthly partitions for `alert_history`) regardless of org count; partitions are
 created only for classes that at least one org uses.
+
+*The audit log (#992, migration 59):* an entry can't be moved, so all stay in the partitions of class 13, and a class is a floor only. A month MUST NOT be dropped before it is over for every organisation. What is hidden of one that keeps less stays on disk for that long.
+A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, the confirmation MUST be of what was told (if the class has changed since, it MUST be refused, also where the new one would now be longer), and for 7 days nothing that it hides is dropped and every longer class shows it again, whatever was chosen in between. The database MUST see to those 7 days itself, whoever changes the row. After a jump of its clock, or days without a run, nothing is dropped until the runs have gone on for a day. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
+function that drops can't read the policies or the log, it MUST fail and drop nothing.
 
 #### T11-010 — Expired rows are invisible before they are dropped
 **MUST** — A partition is dropped only when its whole range is older than its class's retention, so
@@ -2757,3 +2767,8 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.82-rc | 2027-01-01 | #992: T11-017 the client's address |
 | 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
 | 1.84-rc | 2027-01-01 | Migration 58: §4.3 `saved_queries.lang` takes `traceql` |
+| 1.85-rc | 2027-01-01 | #992 (migration 59): T11-009, Table 4.11a how long the audit log is kept; T11-008 when a month of it goes; T11-017 `audit_chain_cuts` |
+| 1.86-rc | 2027-01-01 | #992 (migration 59): T11-017 the hash is that of the event as it is stored, and says so; `audit_chain_heads.new_since`; the time of a cut |
+| 1.87-rc | 2027-01-01 | #992: T11-017 the check |
+| 1.88-rc | 2027-01-01 | #992: T11-017 the check: events of the old form, what was cut off, a hash that was kept |
+| 1.89-rc | 2027-01-01 | #992: T11-017 refused attempts are written every minute |

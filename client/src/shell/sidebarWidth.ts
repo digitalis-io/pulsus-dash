@@ -2,7 +2,7 @@
  * The expanded sidebar's width: the user's own, and the one that shows every name in it whole. In
  * `localStorage`, guarded as the sidebar's state.
  */
-import { size } from '../styles/tokens';
+import { size } from '../styles/measures';
 
 export const WIDTH_KEY = 'pulsus-dash.sidebarWidth';
 /** Set on the shell, in px without the unit; its columns go by it. */

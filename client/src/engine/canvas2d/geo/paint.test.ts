@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { colour } from '../../../styles/tokens';
-import { StateEncoding } from '../../../theme/stateEncoding';
+import { StateColours } from '../../../theme/stateColours';
 import { frameOf, geoSpec } from '../../../test/geoKit';
 import { recordingContext, type RecordedOp } from '../../../test/recordingContext';
 import { S, S1, TH } from '../../../vis/geo/fixtures/series';
@@ -17,7 +17,7 @@ import { themeColours } from '../palette';
 import { paintMarks } from './paint';
 
 const C = themeColours('dark');
-const FAILING = StateEncoding.failing.colour.dark;
+const FAILING = StateColours.failing.colour.dark;
 const TEXT = colour.dark.text;
 const CHIP = colour.dark['surface-2'];
 const THRESHOLDS = [
@@ -69,7 +69,7 @@ describe('unit:geo-state-glyph', () => {
     const pattern = index(ops, (o) => o.op === 'fill' && o.fillStyle === 'gradient-or-pattern');
     const glyph = index(
       ops,
-      (o) => o.op === 'fillText' && o.args[0] === StateEncoding.failing.glyph,
+      (o) => o.op === 'fillText' && o.args[0] === StateColours.failing.glyph,
     );
     expect(fill).toBeGreaterThanOrEqual(0);
     expect(pattern).toBeGreaterThan(fill);
@@ -89,7 +89,7 @@ describe('unit:geo-state-glyph', () => {
       expect(o?.fillStyle.slice(0, 7)).toBe(c);
       return parseInt(o?.fillStyle.slice(7) ?? '', 16) / 255;
     };
-    const calm = ring(healthy, StateEncoding.ok.colour.dark);
+    const calm = ring(healthy, StateColours.ok.colour.dark);
     expect(calm).toBeCloseTo(0.24, 2);
     expect(ring('s2', FAILING)).toBeGreaterThan(1.5 * calm);
     expect(paintOne(f, spec, 's2').some((o) => o.op === 'fill' && o.stops !== null)).toBe(true);
@@ -110,7 +110,7 @@ describe('unit:geo-state-glyph', () => {
     const ops = paintOne(f, spec, 's2');
     const glyph = index(
       ops,
-      (o) => o.op === 'fillText' && o.args[0] === StateEncoding.failing.glyph,
+      (o) => o.op === 'fillText' && o.args[0] === StateColours.failing.glyph,
     );
     const chip = index(
       ops,
@@ -137,7 +137,7 @@ describe('unit:geo-state-glyph', () => {
     );
     const glyph = index(
       ops,
-      (o) => o.op === 'fillText' && o.args[0] === StateEncoding.failing.glyph,
+      (o) => o.op === 'fillText' && o.args[0] === StateColours.failing.glyph,
     );
     expect(fill).toBeGreaterThanOrEqual(0);
     expect(pattern).toBeGreaterThan(fill);

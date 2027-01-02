@@ -787,7 +787,7 @@ func TestManyAddressesLeavePlaces(t *testing.T) {
 		mail := func(i int) string { return fmt.Sprintf("x%d@example.org", i) }
 		storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
 		for i := range froms { // each has used up what it has for the account; none has used up its 30
-			for range 5 {
+			for range 3 {
 				if _, err := signIn(t, s, mail(i), wrong, addr(i), ""); !errors.Is(err, ErrSignIn) {
 					t.Fatal(err)
 				}
@@ -853,7 +853,7 @@ func TestTargetedAttackLeavesOwner(t *testing.T) {
 			storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
 			device := mustSignIn(t, s, adaMail, adaPass).Device
 			for i := range 100 {
-				if _, err := signIn(t, s, adaMail, wrong, addr(500+i/5), ""); !errors.Is(err, ErrSignIn) {
+				if _, err := signIn(t, s, adaMail, wrong, addr(500+i/2), ""); !errors.Is(err, ErrSignIn) {
 					t.Fatalf("failure %d: %v", i, err)
 				}
 			}

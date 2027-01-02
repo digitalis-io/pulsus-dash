@@ -574,6 +574,15 @@ describe('the mark in the header', () => {
     await waitFor(() => {
       expect(brief()).toBe('1?');
     });
+    cleanup();
+    await openSilences('rules', {
+      silences: [{ ...all, schedule: { from: T - 50 * MIN, until: T + 8 * MIN } }],
+    });
+    // What is seen of it is in its name too.
+    await waitFor(() => {
+      expect(brief()).toBe('8 min');
+    });
+    expect(screen.getByRole('link', { name: '1 silence now, 1 ends in 8 min' })).toBeTruthy();
   });
 
   it('shows itself when its own part of the app doesn’t load, and loads it again', async () => {

@@ -19,7 +19,7 @@ import {
   type QuickRange,
 } from '../i18n/format';
 import { formatSpan } from '../i18n/span';
-import { t, type MessageId } from '../i18n/t';
+import { t, type MessageId } from '../i18n/start';
 import { Dialog } from '../kit/Dialog';
 import { Icon } from '../kit/Icon';
 import { LoadFailed } from '../kit/LoadFailed';

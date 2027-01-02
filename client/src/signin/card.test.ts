@@ -2,7 +2,7 @@ import { userEvent } from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signInCard, type Card, type CardOptions } from './card';
-import { text } from './text';
+import { text, waitTime } from './text';
 
 /** The answer of `/auth/password`; `/auth/options` says that all is well unless a test sets it. */
 let answers: Response[] = [];
@@ -96,12 +96,10 @@ describe('unit:sign-in-card', () => {
     const { user } = show();
     await sign(user);
     expect(
-      await screen.findByText('Too many attempts. Try again in 2 s.', {
+      await screen.findByText('Too many wrong passwords. Try again in 2 seconds.', {
         selector: '[aria-hidden]',
       }),
     ).toBeInTheDocument();
-    expect(submit()).toBeDisabled();
-    await user.type(password(), 'x');
     expect(submit()).toBeDisabled();
     await user.type(email(), 'x');
     expect(submit()).toBeEnabled();
@@ -124,7 +122,71 @@ describe('unit:sign-in-card', () => {
     answers = [refuse(429, 'sign_in.throttled', {}, { 'Retry-After': '840' })];
     const { user } = show();
     await sign(user);
-    expect(await screen.findAllByText('Too many attempts. Try again in 14 min.')).toHaveLength(2);
+    expect(
+      await screen.findAllByText('Too many wrong passwords. Try again in 14 minutes.'),
+    ).toHaveLength(2);
+  });
+
+  // An administrator may have let them in meanwhile, which this page can't know.
+  describe.each([
+    ['on the sign-in page', {}],
+    ['over an open page', { email: 'ada@example.org' }],
+  ])('a long wait %s', (_, o: Partial<CardOptions>) => {
+    const held = async () => {
+      answers = [
+        refuse(429, 'sign_in.throttled', {}, { 'Retry-After': '900' }),
+        new Response('{"user_id":"ada"}'),
+      ];
+      const shown = show(o);
+      if (o.email === undefined) await shown.user.type(email(), 'ada@example.org');
+      await shown.user.type(password(), 'first{Enter}');
+      await screen.findAllByText(/Try again in 15 minutes/);
+      expect(submit()).toBeDisabled();
+      return shown;
+    };
+
+    it('another password can be tried at once', async () => {
+      const { user, onSignedIn } = await held();
+      await user.clear(password());
+      await user.type(password(), 'right one');
+      expect(screen.getAllByText(/Try again in 15 minutes/)).toHaveLength(2);
+      await user.keyboard('{Enter}');
+      await waitFor(() => {
+        expect(onSignedIn).toHaveBeenCalledExactlyOnceWith('ada');
+      });
+      expect(posts.at(-1)).toEqual({ email: 'ada@example.org', password: 'right one' });
+    });
+
+    it('the same one after some seconds', async () => {
+      const { user, onSignedIn } = await held();
+      const now = Date.now();
+      const late = vi.spyOn(Date, 'now').mockImplementation(() => now + 4000);
+      await user.keyboard('{Enter}');
+      expect(submit()).toBeDisabled();
+      late.mockImplementation(() => now + 5100);
+      await waitFor(() => {
+        expect(submit()).toBeEnabled();
+      });
+      expect(screen.getAllByText(/Try again in 15 minutes/)).toHaveLength(2);
+      late.mockRestore();
+      await user.click(submit());
+      await waitFor(() => {
+        expect(onSignedIn).toHaveBeenCalledExactlyOnceWith('ada');
+      });
+      expect(posts).toHaveLength(2);
+    });
+  });
+
+  it('the time never goes up or skips a minute', () => {
+    const said = Array.from({ length: 900 }, (_, i) => waitTime(900 - i));
+    expect([...new Set(said)]).toEqual([
+      ...Array.from({ length: 14 }, (_, i) => `${String(15 - i)} minutes`),
+      '1 minute',
+      ...Array.from({ length: 58 }, (_, i) => `${String(59 - i)} seconds`),
+      '1 second',
+    ]);
+    expect(waitTime(60)).toBe('1 minute');
+    expect(waitTime(61)).toBe('2 minutes');
   });
 
   it('a temporary password: an own one in the same step', async () => {
@@ -172,7 +234,7 @@ describe('unit:sign-in-card', () => {
     [
       'a full server',
       refuse(503, 'sign_in.busy', {}, { 'Retry-After': '2' }),
-      'Many people are signing in. Try again in 2 s.',
+      'Many people are signing in. Try again in 2 seconds.',
     ],
   ])('%s', async (_, answer, said) => {
     if (answer !== undefined) answers = [answer];

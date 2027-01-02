@@ -56,6 +56,7 @@ var auditRoutes = map[string]auditRoute{
 	"POST /api/dash/v1/csp-report":                   reads("a browser's report, which goes to the server's log"),
 	"PUT /api/dash/v1/redaction-policy":              changes("redaction_policy.create", "redaction_policy.update"),
 	"POST /api/dash/v1/redaction-policy/test":        reads(previews),
+	"POST /api/dash/v1/audit/check":                  reads("follows the chain of the log"),
 	"PUT /api/dash/v1/retention/{domain}":            changes("retention_policy.update"),
 
 	"POST /api/dash/v1/boards":                            changes("board.create", "board.uid.free"),
@@ -156,7 +157,9 @@ var auditCommands = map[string]auditRoute{
 	"users add":                 changes("user.create"),
 	"users set-password":        changes("user.password_reset"),
 	"users set-role":            changes("user.update"),
+	"users unlock":              changes("user.unlock"),
 	"users list":                reads("lists"),
+	"audit check":               reads("follows the chain of the log"),
 	"service-accounts add":      changes("service_account.create"),
 	"service-accounts disable":  changes("service_account.update"),
 	"service-accounts enable":   changes("service_account.update"),

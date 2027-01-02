@@ -2127,6 +2127,8 @@ Error, so an outage lists one Error row per alert, and a firing one after it.
 | **Before 17 Nov 2026**, **over 3 d** | it began before the history that is kept |
 | **Acknowledged** | when somebody acknowledged this very alert; a dash when nobody did |
 
+In a narrow window each alert is a few lines instead of a row with columns, and **When** is left out.
+
 The labels that tell a rule's alerts apart come first; **2 more** shows the rest. **When** shows where the alert lies in the
 range. A click on a row, or Enter, opens [the alert's own page](#the-page-of-an-alert).
 

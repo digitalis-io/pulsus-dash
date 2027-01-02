@@ -10,6 +10,7 @@
  * (ADR-0042, `ci:worker-allowlist`), so `view.ts` resolves each issue with `t` on the main thread.
  */
 import type { State } from '../../data/frames';
+import { matcherOf, type Budget } from '../../security/matcher';
 import { compare, evaluate, parseExpr, type CellReader, type Cmp } from './expr';
 import { fieldOf, rank, rowWorst, type TableModel } from './model';
 
@@ -50,7 +51,8 @@ export type FilterIssueId =
   | 'table.filter.expr'
   | 'table.filter.unknownField'
   | 'table.filter.regexLong'
-  | 'table.filter.regexInvalid';
+  | 'table.filter.regexInvalid'
+  | 'table.filter.regexWork';
 
 /** An invalid filter: its index in `filters`, and its message's catalogue id and values. */
 export interface FilterIssue {
@@ -83,6 +85,11 @@ export const NO_QUERY: TableQuery = Object.freeze({
 
 export const MAX_SORT_KEYS = 3;
 export const MAX_REGEX = 256;
+/** Steps of a pattern over all cells of a column: some 100 ms on the page's own thread, and some seconds in the worker. */
+const MAX_REGEX_STEPS = 10_000_000;
+export const MAX_REGEX_STEPS_WORKER = 500_000_000;
+/** Steps between two looks at whether the answer is still wanted: some 20 ms. */
+const REGEX_STEPS_A_TURN = 2_000_000;
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'variant' });
 
@@ -141,8 +148,19 @@ type Test = (row: number) => boolean;
 
 type Issue = Omit<FilterIssue, 'index'>;
 
+/** Work that rests now and then, so that whoever does it can look around, and leave it. */
+export type Work<T> = Generator<undefined, T>;
+
+/** Does it in one go. */
+export function atOnce<T>(work: Work<T>): T {
+  for (;;) {
+    const turn = work.next();
+    if (turn.done === true) return turn.value;
+  }
+}
+
 /** The row test of filter `f`, or why it is invalid. */
-function compile(m: ViewModel, f: ColumnFilter): Test | Issue {
+function* compile(m: ViewModel, f: ColumnFilter, budget: Budget): Work<Test | Issue> {
   if (f.op === 'expr') {
     const p = parseExpr(f.expr);
     if (!p.ok) return { id: 'table.filter.expr', values: { reason: p.message } };
@@ -167,16 +185,22 @@ function compile(m: ViewModel, f: ColumnFilter): Test | Issue {
     case 'regex': {
       if (Array.from(f.pattern).length > MAX_REGEX)
         return { id: 'table.filter.regexLong', values: {} };
-      let re: RegExp;
-      try {
-        re = new RegExp(f.pattern, 'u');
-      } catch (e) {
-        return {
-          id: 'table.filter.regexInvalid',
-          values: { reason: e instanceof Error ? e.message : String(e) },
-        };
+      // A `.*` at either end changes nothing of whether it is found, and costs much.
+      const pattern = matcherOf(f.pattern, { isBrowser: true, isCore: true });
+      if (typeof pattern === 'string') return { id: 'table.filter.regexInvalid', values: {} };
+      const fits = new Map<string, boolean>();
+      let rest = budget.left - REGEX_STEPS_A_TURN;
+      for (let row = 0; row < m.n; row++) {
+        const cell = text(m, f.field, row);
+        if (fits.has(cell)) continue;
+        if (budget.left >= 0) fits.set(cell, pattern.isIn(cell, budget));
+        if (budget.left < 0) return { id: 'table.filter.regexWork', values: {} };
+        if (budget.left < rest) {
+          yield;
+          rest = budget.left - REGEX_STEPS_A_TURN;
+        }
       }
-      return (row) => re.test(text(m, f.field, row));
+      return (row) => fits.get(text(m, f.field, row)) === true;
     }
     case 'cmp':
       return (row) => {
@@ -278,15 +302,25 @@ function groupRows(
   return { order: out, groups };
 }
 
-/** The view of `m` under `q`: filter → sort → group, with each invalid filter's issue. */
+/** The view of `m` under `q`: filter → sort → group, with each invalid filter's issue. All filters share the page's time. */
 export function tableViewCore(m: ViewModel, q: TableQuery): ViewCore {
+  const budget = { left: MAX_REGEX_STEPS };
+  return atOnce(tableViewWork(m, q, () => budget));
+}
+
+/** The same with rests in between, as a large table may take seconds; each filter asks for its budget. */
+export function* tableViewWork(
+  m: ViewModel,
+  q: TableQuery,
+  budgetOf: () => Budget,
+): Work<ViewCore> {
   const issues: FilterIssue[] = [];
   const tests: Test[] = [];
-  q.filters.forEach((f, index) => {
-    const c = compile(m, f);
+  for (const [index, f] of q.filters.entries()) {
+    const c = yield* compile(m, f, budgetOf());
     if (typeof c === 'function') tests.push(c);
     else issues.push({ index, ...c });
-  });
+  }
   if (q.issuesOnly) {
     tests.push((row) => {
       const w = rowWorst(m, row);

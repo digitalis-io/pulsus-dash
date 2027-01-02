@@ -9,9 +9,9 @@
  * takes (`severityState`).
  */
 import { useId, useState, type JSX } from 'react';
+import { HUES } from '../../alerts/hues';
 import type { ConditionType, DraftCondition, Policy, RuleDraft } from '../../alerts/draft';
 import { BURN_PRESETS, DEFAULT_OBJECTIVE, DEFAULT_OP, POLICIES } from '../../alerts/draft';
-import { severityState } from '../../alerts/condition';
 import { durationMs } from '../../alerts/preview';
 import { GONE_HOLD_MS } from '../../alerts/core/step';
 import { ta, type AlertsMessageId } from '../../alerts/t';
@@ -21,8 +21,9 @@ import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
-import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Alerts.module.css';
+import { SeverityTag } from './shared/SeverityTag';
+import { FormSection } from './shared/FormSection';
 import { BurnWindowsField } from './BurnWindowsField';
 
 export interface ConditionBuilderProps {
@@ -69,7 +70,6 @@ export function stoppedHint(d: Pick<RuleDraft, 'for' | 'interval' | 'noDataAlert
 }
 
 export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderProps): JSX.Element {
-  const titleId = useId();
   const anomalyWhy = useId();
   const tellHint = useId();
   const stopHint = useId();
@@ -94,7 +94,6 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
     }
     setCondition({ type, op });
   };
-  const state = StateEncoding[severityState(draft.severity)];
   const field = (name: 'value' | 'low' | 'high' | 'by', label: AlertsMessageId): JSX.Element => (
     <div data-target={`condition:${name}`} className={cx(styles['numberField'])}>
       <TextField
@@ -141,20 +140,13 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
   const burn = c.type === 'sloBurn';
 
   return (
-    <section
-      className={cx(styles['card'], styles['conditionCard'])}
-      aria-labelledby={titleId}
+    <FormSection
+      hue={HUES.condition}
+      title={ta('alerts.condition.title')}
+      count={<SeverityTag severity={draft.severity} />}
       data-rule-card=""
       data-target="conditionCard"
     >
-      <span
-        className={cx(styles['strip'], state.className)}
-        data-condition-strip=""
-        aria-hidden="true"
-      />
-      <h2 id={titleId} className={cx(styles['cardTitle'])}>
-        {ta('alerts.condition.title')}
-      </h2>
       <SegmentedControl<TypeOption>
         label={ta('alerts.condition.type')}
         value={c.type}
@@ -332,6 +324,6 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
           />
         </div>
       </details>
-    </section>
+    </FormSection>
   );
 }

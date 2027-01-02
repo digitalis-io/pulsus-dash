@@ -21,6 +21,7 @@ nothing by itself: at their first sign-in they choose a password of their own. I
 | In the row's menu | What it does |
 |---|---|
 | Edit… | Another name or role. A role holds at once, on pages that are open too |
+| Show in the audit log | [What they did](audit-log.md), in the last 30 days. Service accounts and access tokens have it too, also tokens that have ended |
 | New temporary password… | For somebody who has forgotten theirs. The old one stops working, they are signed out everywhere, and [their own access tokens end](#tokens-after-a-new-password) |
 | Disable… | They are signed out everywhere and can't sign in, and their own access tokens end for good. Their boards, rules and history stay. Users aren't deleted. For their personal boards see [below](#the-boards-of-somebody-who-left) |
 | Enable… | They can sign in again, with the role from before. The dialog says with which password |
@@ -39,9 +40,11 @@ The dialog asks for **your own password** whenever somebody gets access or more 
 
 For another name, a lower role or disabling anybody else you aren't asked. The field asks for the password itself, and your browser isn't meant to fill it in: it shows that it is you who sits there. So somebody who finds your
 browser open, or has stolen your session, but doesn't know your password can't give themselves or others access. What your role allows otherwise they can do until the session ends: if that may have
-happened, change your password, which ends it everywhere, and have the audit log looked through.
+happened, change your password, which ends it everywhere, and look through [the audit log](audit-log.md).
 
-Wrong passwords count like failed sign-ins: after a few you have to wait.
+Wrong passwords count like failed sign-ins: after too many you have to wait, and the dialog says for how long.
+
+**Somebody has to wait after three wrong passwords?** It is over after 15 minutes. To let them in earlier give them a new temporary password, or, if they know theirs, have whoever runs the server run [`users unlock`](../operations/sign-in.md#the-commands).
 
 ## When a password was replaced
 

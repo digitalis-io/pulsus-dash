@@ -24,15 +24,7 @@ export const DRAW_THEIR_OWN: KitSurfaceLists = {
   boxes: [
     // These two put the pieces together themselves.
     'src/inspector/Inspector.module.css',
-    'src/pages/alerts/ImportDialog.module.css',
     'src/pages/admin/Users.module.css',
-    'src/pages/alerts/Alerts.module.css',
-    'src/pages/alerts/NotificationPreviewDrawer.module.css',
-    'src/pages/alerts/contacts/Contacts.module.css',
-    'src/pages/alerts/history/Event.module.css',
-    'src/pages/alerts/history/History.module.css',
-    'src/pages/alerts/history/ShareButton.module.css',
-    'src/pages/alerts/shared/Shared.module.css',
     'src/pages/board/FieldsSection.module.css',
     'src/pages/board/StyleSection.module.css',
     'src/pages/board/history/History.module.css',
@@ -42,7 +34,8 @@ export const DRAW_THEIR_OWN: KitSurfaceLists = {
     'src/pages/traces/one/OnePage.module.css',
   ],
   hues: [
-    'src/pages/board/history/History.module.css',
+    // Moved here from the history of a board: the signs of what changed and of who.
+    'src/pages/shared/history/Rows.module.css',
     'src/pages/traces/map/MapPage.module.css',
     // The sign of a silence, of what is personal, and folders.
     'src/pages/alerts/silences/Mark.module.css',

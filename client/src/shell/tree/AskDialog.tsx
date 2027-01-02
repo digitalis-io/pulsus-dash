@@ -1,5 +1,5 @@
 /** The dialog that a menu of boards and folders asked for (#877): its shell until its chunk is in. */
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { LazyDialog } from '../../pages/board/lazyDialog';
 import type { TreeAsk } from './asks';
 import { treeDialogsLoader } from './dialogs';

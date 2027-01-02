@@ -159,6 +159,17 @@ export class StubEvents {
     this.head = head;
   }
 
+  /** `n` alerts that fire since a moment ago. */
+  arrive(n: number): void {
+    const since = this.now() - 1000;
+    for (let i = 1; i <= n; i += 1) {
+      const instance = id(1000 + i);
+      if (this.events.some((e) => e.instance === instance)) continue;
+      const of = { instance, labels: { pod: `new-${String(i)}` } };
+      this.events = [alertEvent(since, of), ...this.events];
+    }
+  }
+
   private find(ref: AlertEventRef, what: 'event' | 'messages' | 'series'): AlertEvent {
     this.read.push(what);
     const failure = this.failures[what];

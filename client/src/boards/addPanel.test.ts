@@ -5,7 +5,7 @@ import { ApiError, BoardConflictError, type Board, type BoardSpec } from '../api
 import { panel as panelAt } from '../test/boardTestKit';
 import { seedWith } from '../test/seeds';
 import { BoardAdder, sentMemory, withPanel, type NewPanel } from './addPanel';
-import { allPanels } from './editorState';
+import { allPanels } from './allPanels';
 import { MAX_PANELS } from './spec';
 
 const grid = (x: number, y: number) => ({ x, y, w: 6, h: 8 });

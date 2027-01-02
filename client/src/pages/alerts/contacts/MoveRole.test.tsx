@@ -48,9 +48,9 @@ async function open(
 }
 type Kit = Awaited<ReturnType<typeof open>>;
 
-const button = (role: string) => screen.queryByRole('button', { name: `Move ${role} here` });
+const button = (role: string) => screen.queryByRole('button', { name: `Move here: ${role}` });
 async function ask(s: Kit, role = 'Default'): Promise<HTMLElement> {
-  await s.user.click(await screen.findByRole('button', { name: `Move ${role} here` }));
+  await s.user.click(await screen.findByRole('button', { name: `Move here: ${role}` }));
   return screen.findByRole('dialog', { name: `Move ${role} here?` });
 }
 const press = (s: Kit, d: HTMLElement) =>

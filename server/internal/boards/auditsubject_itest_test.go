@@ -4,7 +4,9 @@ package boards
 
 import (
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -78,6 +80,33 @@ func TestAuditSubjects(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("entries:\n%q\nwant\n%q", got, want)
 			}
+			if n := storetest.BrokenAudit(t, e.db.SuperURL, e.org, store.AuditHash); n != 0 {
+				t.Errorf("%d don't verify", n)
+			}
+		})
+	}
+}
+
+// itest:audit-hash-stored (T11-017), of a board: one with numbers that jsonb writes in another way is saved and deleted, and its entries hold.
+func TestAuditSmallNumbers(t *testing.T) {
+	raw, err := os.ReadFile("../../../api/fixtures/board-spec/v2-threshold-bounds.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "1e-9") {
+		t.Fatal("the fixture has no small number any more")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx, rc := itestCtx(t), e.rc(e.org)
+			if _, err := e.svc.CreateBoardAs(ctx, rc, titled(t, "One"), core.RootFolder, "b"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.svc.SaveBoard(ctx, rc, "b", 1, raw, ""); err != nil {
+				t.Fatal(err)
+			}
+			e.deleteAs(t, rc, "b")
 			if n := storetest.BrokenAudit(t, e.db.SuperURL, e.org, store.AuditHash); n != 0 {
 				t.Errorf("%d don't verify", n)
 			}

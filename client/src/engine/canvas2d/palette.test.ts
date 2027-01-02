@@ -3,7 +3,7 @@ import type { SeriesFrame, VisSpec } from '../api';
 import { keyHash } from '../../dev/keyHash';
 import { harness, LINE_NONE, seriesData, seriesFrame } from '../../test/engineHarness';
 import { colour, seriesPalette } from '../../styles/tokens';
-import { StateEncoding } from '../../theme/stateEncoding';
+import { StateColours } from '../../theme/stateColours';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { rampIndex, seriesColourIndex, themeColours } from './palette';
 import { barFills } from '../../test/barFills';
@@ -117,18 +117,18 @@ describe('unit:colour-hash', () => {
 });
 
 describe('unit:state-colours (T02-004)', () => {
-  it('marks take state colours from StateEncoding', () => {
+  it('marks take state colours from StateColours', () => {
     const c = themeColours('light');
-    expect(c.state.failing).toBe(StateEncoding.failing.colour.light);
+    expect(c.state.failing).toBe(StateColours.failing.colour.light);
     expect(c.state.failing).toBe(colour.light.failing);
     expect(themeColours('dark').state.degraded).toBe(colour.dark.degraded);
   });
 
-  it('text takes the state text colours from StateEncoding (#284)', () => {
+  it('text takes the state text colours from StateColours (#284)', () => {
     for (const t of ['dark', 'light'] as const) {
       const c = themeColours(t);
       for (const s of ['ok', 'watch', 'degraded', 'failing', 'unknown'] as const) {
-        expect(c.stateText[s]).toBe(StateEncoding[s].textColour[t]);
+        expect(c.stateText[s]).toBe(StateColours[s].textColour[t]);
         expect(c.stateText[s]).toBe(colour[t][`${s}-text`]);
       }
     }

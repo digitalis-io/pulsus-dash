@@ -1,6 +1,6 @@
 /** "About Pulsus Dash": version, build, the server version (when the BFF reports one) and licence. */
 import { COMMIT } from '../app/serverVersion';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { ModalDialog } from '../kit/Dialog';
 import styles from './UserMenu.module.css';

@@ -63,12 +63,12 @@ var noDiff = []string{"board.delete", "board.undelete", "alert_rule.delete", "co
 
 // audit_probe has each row that changes: its name for people, which is that of what it belongs to, its key, for whom the transaction is, and when.
 const auditProbe = `
-CREATE TABLE audit_probe (n bigserial, tbl text, op text, cols text[], name text, key text, viewer text, at timestamptz DEFAULT clock_timestamp(), tx xid8 DEFAULT pg_current_xact_id());
+CREATE TABLE audit_probe (n bigserial, tbl text, op text, cols text[], was jsonb, now jsonb, name text, key text, viewer text, at timestamptz DEFAULT clock_timestamp(), tx xid8 DEFAULT pg_current_xact_id());
 CREATE TABLE audit_refuse (x int);
 CREATE FUNCTION audit_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE j jsonb := to_jsonb(CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END);
 BEGIN
-  INSERT INTO audit_probe (tbl, op, viewer, cols, key, name) VALUES (regexp_replace(TG_TABLE_NAME, '_(r\d+|def)?(_\d{4}_.*)?$', ''), CASE TG_OP WHEN 'INSERT' THEN '+' WHEN 'UPDATE' THEN '~' ELSE '-' END, coalesce(current_setting('pulsus.viewer', true), ''),
+  INSERT INTO audit_probe (was, now, tbl, op, viewer, cols, key, name) VALUES (CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) END, CASE WHEN TG_OP <> 'DELETE' THEN j END, regexp_replace(TG_TABLE_NAME, '_(r\d+|def)?(_\d{4}_.*)?$', ''), CASE TG_OP WHEN 'INSERT' THEN '+' WHEN 'UPDATE' THEN '~' ELSE '-' END, coalesce(current_setting('pulsus.viewer', true), ''),
     CASE WHEN TG_OP = 'UPDATE' THEN (SELECT array_agg(n.key ORDER BY n.key) FROM jsonb_each(j) n JOIN jsonb_each(to_jsonb(OLD)) o USING (key) WHERE n.value IS DISTINCT FROM o.value) END,
     (SELECT string_agg(j->>a.attname, '/' ORDER BY a.attnum) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = TG_RELID AND i.indisprimary AND a.attname <> 'org_id'),
     coalesce(j->>'uid', 'INC-' || (j->>'number'), CASE TG_TABLE_NAME WHEN 'notification_templates' THEN j->>'name' WHEN 'api_tokens' THEN j->>'id' END, (SELECT b.uid FROM boards b WHERE b.id::text = j->>'board_id'), (SELECT r.uid FROM alert_rules r WHERE r.id::text = j->>'rule_id'),
@@ -428,7 +428,7 @@ func auditReads() map[string]auditAsk {
 		"/traces/splits": traces + span, "/traces/groups": `"query":"{ }","by":[{"scope":"resource","key":"service.name"}],` + span,
 		"/traces/compare": traces + `"of":"requests","selection":{` + span + `,"min_ns":1000000000,"max_ns":10000000000},` + span,
 		"/traces/held":    `"trace_ids":["$trace"]` + split + `,` + span, "/traces/held/range": traces + `"slices":12` + split + `,` + span, "/traces/calls": traces + `"traces":1000` + split + `,` + span,
-		"/redaction-policy/test": `"values":[{"key":"k","value":"v"}]`, "/board-imports/lookup": `"keys":["$hash"]`,
+		"/audit/check": ``, "/redaction-policy/test": `"values":[{"key":"k","value":"v"}]`, "/board-imports/lookup": `"keys":["$hash"]`,
 		"/alerting/rules/preview": draft + `,` + span, "/alerting/backtest": draft + `,"ownerTeam":"sre",` + span, "/alerting/backtest/context": `"ownerTeam":"sre","title":"Rule","severity":"SEV3","series":[{"labels":{"job":"api"}}],` + span,
 		"/alerting/silences/preview": `"scope":{"rules":["r-$w"]},"schedule":{"minutes":60}`, "/alerting/routing/simulate": `"labels":{"team":"sre"}`,
 		"/alerting/routing/destinations": `"rule":{"uid":"r-$w","title":"Rule","severity":"SEV3","labels":{}}`, "/alerting/templates/preview": `"kind":"webhook"`,
@@ -538,7 +538,14 @@ func (e *auditEnv) command(name string, want func() []string, rows string, run f
 	e.rows(name, mark, rows)
 }
 
-// commands is every one of auditCommands but serve.
+// auditCLI is a command that is run, with what it reads, and the entries and rows that it leaves.
+type auditCLI struct {
+	cfg, args, stdin string
+	want             []string
+	rows             string
+}
+
+// commands is every one of auditCommands but serve, and audit check, which runs while the log is as it was written.
 func (e *auditEnv) commands(kek string) {
 	t := e.t
 	next, key := kekFile(t, t.TempDir(), "next")
@@ -549,15 +556,11 @@ func (e *auditEnv) commands(kek string) {
 	e.vars["next"] = ring.CurrentID()
 	yml := "postgres:\n  app_url_ref: env:PG_APP\n  maint_url_ref: env:PG_MAINT\nkek:\n  provider: file\n  key_ref: file:" + next + "\n"
 	both, lost := writeConfig(t, yml+"  extra_key_refs: [\"file:"+kek+"\"]\n"), writeConfig(t, strings.Replace(yml, next, kek, 1))
-	env := append(slices.Clone(e.env), "PG_MAINT="+e.db.MaintURL)
-	for _, x := range []struct {
-		cfg, args, stdin string
-		want             []string
-		rows             string
-	}{
+	for _, x := range []auditCLI{
 		{e.cfg, "users add --email cmd@example.org --name Cam --role viewer --password-stdin", benPass, []string{"user.create user:$cmd"}, "+user_passwords:$cmd +users:$cmd"},
 		{e.cfg, "users set-role --email cmd@example.org --role editor", "", []string{"user.update user:$cmd"}, "~users:$cmd"},
 		{e.cfg, "users set-password --email cmd@example.org --password-stdin", benPass + " 2", []string{"user.password_reset user:$cmd"}, "~user_passwords:$cmd ~users:$cmd"},
+		{e.cfg, "users unlock --email cmd@example.org", "", []string{"user.unlock user:$cmd"}, ""},
 		{e.cfg, "service-accounts add --name cmd --role viewer", "", []string{"service_account.create service_account:$robot"}, "+service_accounts:$robot"},
 		{e.cfg, "service-accounts set-role --name cmd --role editor", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot"},
 		{e.cfg, "service-accounts disable --name cmd", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot"},
@@ -577,49 +580,57 @@ func (e *auditEnv) commands(kek string) {
 		{e.cfg, "config check", "", nil, ""},
 		{"", "version", "", nil, ""},
 	} {
-		now := func() { // who and what the database has now
-			for k, sql := range map[string]string{"cmd": "SELECT id::text FROM users WHERE email = 'cmd@example.org'", "robot": "SELECT id::text FROM service_accounts WHERE name = 'cmd'", "made": "SELECT id::text FROM api_tokens WHERE name = 'made'", "key": "SELECT id::text FROM data_keys"} {
-				e.vars[k] = "none"
-				if rows := storetest.QueryRows(t, e.db.SuperURL, sql); len(rows) > 0 {
-					e.vars[k] = rows[0][0]
-				}
-			}
-		}
-		now()
-		name := strings.Join(strings.Fields(x.args)[:min(2, len(strings.Fields(x.args)))], " ")
-		if e.did[name] = true; !slices.Equal(auditCommands[name].changes, slices.Collect(func(yield func(string) bool) {
-			for _, w := range x.want {
-				if a, _, _ := strings.Cut(w, " "); !yield(a) {
-					return
-				}
-			}
-		})) {
-			e.errorf("%s: auditCommands has %v, and this %v", name, auditCommands[name], x.want)
-		}
-		args := strings.Fields(e.fill(x.args))
-		var want func() []string
-		if x.want != nil {
-			want = func() (out []string) {
-				now()
-				for _, w := range x.want {
-					out = append(out, e.fill(w))
-				}
-				return out
-			}
-		}
-		e.command(x.args, want, x.rows, func() error {
-			var r result
-			if x.cfg == "" {
-				r = runCLI(t, itestCtx(t), env, args...)
-			} else {
-				r = cli(t, x.cfg, env, nil, x.stdin+"\n", args...)
-			}
-			if r.code != 0 {
-				return fmt.Errorf("exit %d %s %s", r.code, r.stdout, r.stderr)
-			}
-			return nil
-		})
+		e.cli(x)
 	}
+}
+
+// cli runs a command.
+func (e *auditEnv) cli(x auditCLI) {
+	t := e.t
+	t.Helper()
+	env := append(slices.Clone(e.env), "PG_MAINT="+e.db.MaintURL)
+	now := func() { // who and what the database has now
+		for k, sql := range map[string]string{"cmd": "SELECT id::text FROM users WHERE email = 'cmd@example.org'", "robot": "SELECT id::text FROM service_accounts WHERE name = 'cmd'", "made": "SELECT id::text FROM api_tokens WHERE name = 'made'", "key": "SELECT id::text FROM data_keys"} {
+			e.vars[k] = "none"
+			if rows := storetest.QueryRows(t, e.db.SuperURL, sql); len(rows) > 0 {
+				e.vars[k] = rows[0][0]
+			}
+		}
+	}
+	now()
+	name := strings.Join(strings.Fields(x.args)[:min(2, len(strings.Fields(x.args)))], " ")
+	if e.did[name] = true; !slices.Equal(auditCommands[name].changes, slices.Collect(func(yield func(string) bool) {
+		for _, w := range x.want {
+			if a, _, _ := strings.Cut(w, " "); !yield(a) {
+				return
+			}
+		}
+	})) {
+		e.errorf("%s: auditCommands has %v, and this %v", name, auditCommands[name], x.want)
+	}
+	args := strings.Fields(e.fill(x.args))
+	var want func() []string
+	if x.want != nil {
+		want = func() (out []string) {
+			now()
+			for _, w := range x.want {
+				out = append(out, e.fill(w))
+			}
+			return out
+		}
+	}
+	e.command(x.args, want, x.rows, func() error {
+		var r result
+		if x.cfg == "" {
+			r = runCLI(t, itestCtx(t), env, args...)
+		} else {
+			r = cli(t, x.cfg, env, nil, x.stdin+"\n", args...)
+		}
+		if r.code != 0 {
+			return fmt.Errorf("exit %d %s %s", r.code, r.stdout, r.stderr)
+		}
+		return nil
+	})
 }
 
 // would says whether the test tells, with these words, of something that is done on purpose behind a step's back, by SQL that is put in and then undone.
@@ -962,6 +973,7 @@ func TestAuditEveryChange(t *testing.T) {
 	}
 	e.who = person
 	e.reading()
+	e.cli(auditCLI{e.cfg, "audit check", "", nil, ""}) // before what comes next breaks the log
 	e.watched(viewer)
 	e.commands(kek)
 	// The server's own work: what was kept of the alert history under the earlier class goes, and refused attempts are summed up when it stops.

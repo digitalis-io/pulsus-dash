@@ -44,11 +44,15 @@
  * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
  * anything but an array adds none. `pulsus-dash.stub.ruleStates`, an array beside it, says what each was found in
  * (`StubRuleState`) and what manages it (`managedBy`). `pulsus-dash.stub.silences`, a JSON array of `StubSilenceSeed`, puts those silences there.
+ * `pulsus-dash.stub.newAlerts`, a number, has so many alerts begin in the history, read on every call.
+ * `pulsus-dash.stub.contactPoints`, `{ points, used }` as `StubContacts.reset` takes them, and `pulsus-dash.stub.policy`, a
+ * `PolicyTree`, take the place of the one contact point and of the routes.
  * HTTP builds compile these hooks out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
+import type { StubAudit } from './stub/audit';
 import type { StubTokens } from './stub/tokens';
 import type { StubSilences, StubSilenceSeed } from './stub/silences';
 import type { StubUsers } from './stub/users';
@@ -227,6 +231,9 @@ export const STUB_FOLDERS_KEY = 'pulsus-dash.stub.folders';
 export const STUB_FAIL_TREE_KEY = 'pulsus-dash.stub.failTree';
 export const STUB_RULES_KEY = 'pulsus-dash.stub.rules';
 export const STUB_RULE_STATES_KEY = 'pulsus-dash.stub.ruleStates';
+export const STUB_NEW_ALERTS_KEY = 'pulsus-dash.stub.newAlerts';
+export const STUB_CONTACT_POINTS_KEY = 'pulsus-dash.stub.contactPoints';
+export const STUB_POLICY_KEY = 'pulsus-dash.stub.policy';
 export const STUB_SILENCES_KEY = 'pulsus-dash.stub.silences';
 export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
@@ -545,6 +552,7 @@ export class StubApi implements Api {
   private imports: Promise<StubImports> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
   private usersStore: Promise<StubUsers> | null = null;
+  private auditStore: Promise<StubAudit> | null = null;
   private silencesStore: Promise<StubSilences> | null = null;
   private savedQueriesStore: Promise<StubSavedQueries> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
@@ -1655,6 +1663,14 @@ export class StubApi implements Api {
     return this.usersStore;
   }
 
+  /** The stub's audit log, made up; tests replace its entries (`reset`). */
+  audit(): Promise<StubAudit> {
+    this.auditStore ??= import('./stub/audit').then(
+      (m) => new m.StubAudit(this.now, this.seed.session.user),
+    );
+    return this.auditStore;
+  }
+
   /** Of the same people. */
   async tokens(): Promise<StubTokens> {
     return (await this.users()).tokens;
@@ -1662,14 +1678,31 @@ export class StubApi implements Api {
 
   /** The stub's contact points; tests replace them (`reset`). */
   contacts(): Promise<StubContacts> {
-    this.contactsStore ??= import('./stub/contacts').then((m) => new m.StubContacts(this.now));
+    this.contactsStore ??= import('./stub/contacts').then((m) => {
+      const c = new m.StubContacts(this.now);
+      if (import.meta.env.VITE_API_MODE !== 'http') {
+        const raw = parseJson(read(STUB_CONTACT_POINTS_KEY)) as {
+          points: readonly ContactPoint[];
+          used?: Readonly<Record<string, Partial<ContactPointUsedBy>>>;
+        } | null;
+        if (Array.isArray(raw?.points)) c.reset(raw.points, raw.used);
+      }
+      return c;
+    });
     return this.contactsStore;
   }
 
   /** The stub's notification policy; tests replace it (`reset`) and what it answers. */
   routing(): Promise<StubRouting> {
     this.routingStore ??= Promise.all([import('./stub/routing'), this.contacts()]).then(
-      ([m, contacts]) => new m.StubRouting(this.now, () => contacts.list().items),
+      ([m, contacts]) => {
+        const r = new m.StubRouting(this.now, () => contacts.list().items);
+        if (import.meta.env.VITE_API_MODE !== 'http') {
+          const raw = parseJson(read(STUB_POLICY_KEY));
+          if (raw !== null && typeof raw === 'object') r.reset(raw);
+        }
+        return r;
+      },
     );
     return this.routingStore;
   }
@@ -1722,6 +1755,9 @@ export class StubApi implements Api {
     signal?: AbortSignal,
   ): Promise<AlertEventPage> {
     const e = await this.events();
+    if (import.meta.env.VITE_API_MODE !== 'http') {
+      e.arrive(Number(read(STUB_NEW_ALERTS_KEY) ?? 0));
+    }
     return settle(() => e.list(q, prior), signal);
   }
 

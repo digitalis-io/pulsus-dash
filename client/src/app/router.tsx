@@ -17,7 +17,7 @@ import {
 import { alertRuleQuery } from '../alerts/ruleQuery';
 import type { Api } from '../api/Api';
 import { isApiError } from '../api/types';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { cx } from '../kit/cx';
 import { needs } from '../pages/Needs';
 import { NotFoundPage, ShellNotFoundPage } from '../pages/NotFoundPage';
@@ -381,6 +381,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               lazy: () =>
                 routeModules.users().then((m) => ({
                   Component: needs('user.manage', 'role.admin', 'nav.users', m.UsersPage),
+                })),
+            },
+            // Who changed what (#992): its filters and the open entry are in the address (`useAuditParams`).
+            {
+              id: 'audit',
+              path: 'admin/audit',
+              lazy: () =>
+                routeModules.audit().then((m) => ({
+                  Component: needs('audit.read', 'role.admin', 'nav.audit', m.AuditPage),
                 })),
             },
             // The chart and widget galleries and the LogQL editor and log stream harnesses: dev and stub builds only. The condition is inline, so Vite's

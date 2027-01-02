@@ -96,21 +96,6 @@
   color: var(--text-muted);
 }
 
-.mark {
-  position: absolute;
-  right: calc(var(--space-3) * -1);
-  bottom: calc(var(--space-4) * -1);
-  z-index: -1;
-  width: calc(var(--space-12) * 2);
-  height: calc(var(--space-12) * 2);
-  background-color: var(--kind-hue);
-  mask-repeat: no-repeat;
-  mask-position: center;
-  mask-size: contain;
-  opacity: var(--opacity-tint-card);
-  pointer-events: none;
-}
-
 .icon {
   display: inline-block;
   width: var(--size-icon);
