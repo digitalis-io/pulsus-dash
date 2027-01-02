@@ -36,7 +36,7 @@ const draw = (isOn: boolean, room: number | null) => {
 
 describe('unit:log-own-time in a row', () => {
   const tsNs = 1_767_229_100_000_000_000n; // 2026-01-01 00:58:20 UTC
-  const rowOf = (line: string, how: { text?: string; rangeMs?: number } = {}) =>
+  const rowOf = (line: string, how: { text?: string; rangeMs?: number; isShort?: boolean } = {}) =>
     render(
       <LogRowContent
         row={{ ...row, tsNs, line }}
@@ -59,10 +59,20 @@ describe('unit:log-own-time in a row', () => {
   it('a line without one keeps the stored time', () => {
     const c = rowOf('request served');
     expect(c.querySelector('[data-log-time]')).toHaveTextContent('2026-01-01 00:58:20.000');
-    expect(rowOf('request served', { rangeMs: 1 }).textContent).toBe(
+    expect(rowOf('request served', { rangeMs: 1, isShort: true }).textContent).toBe(
       'Unknown level00:58:20request served',
     );
-    expect(rowOf(OWN, { rangeMs: 1 }).textContent).toBe(`Unknown level${OWN}`);
+    expect(rowOf(OWN, { rangeMs: 1, isShort: true }).textContent).toBe(`Unknown level${OWN}`);
+  });
+
+  it('a time without a day is enough in a list of one day, not in one of more', () => {
+    const line = '00:58:20 INFO request served';
+    expect(rowOf(line, { rangeMs: 3_600_000 }).querySelector('[data-log-time]')).toBeNull();
+    expect(
+      rowOf(line, { rangeMs: 2 * 86_400_000 }).querySelector('[data-log-time]'),
+    ).not.toBeNull();
+    // Nothing is known of the range.
+    expect(rowOf(line).querySelector('[data-log-time]')).not.toBeNull();
   });
 
   it('a printed JSON line goes by the line, not by its first printed row', () => {

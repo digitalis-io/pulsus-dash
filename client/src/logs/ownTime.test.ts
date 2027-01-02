@@ -6,6 +6,8 @@ import { hasOwnTime } from './ownTime';
 const AT = Date.UTC(2027, 0, 2, 1, 34, 0, 971);
 const S = String(Math.floor(AT / 1000));
 const MS = String(AT);
+const DAY = 86_400_000;
+const has = (line: string, atMs = AT, rangeMs = DAY) => hasOwnTime(line, atMs, rangeMs);
 
 describe('unit:log-own-time', () => {
   it.each([
@@ -68,8 +70,27 @@ describe('unit:log-own-time', () => {
     '- - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
     'shop.example:443 10.0.0.7 - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
     'shop.example - - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    // The level, the thread or the process first.
+    'INFO  [main] 2027-01-02 01:34:00,971 Server.java:12 - ready',
+    'INFO  [Native-Transport-Requests-12] 2027-01-02 01:34:00,971 ready',
+    '[main] INFO 2027-01-02 01:34:00,971 ready',
+    '1:M 02 Jan 2027 01:34:00.971 * ready',
+    'I, [2027-01-02T01:34:00.971123 #7]  INFO -- : ready',
+    'Jan 02, 2027 1:34:00 AM com.example.Main run',
+    '[01:34:00 INF] ready',
+    '2027-01-02  1:34:00 7 [Note] ready',
+    'https 2027-01-02T01:34:00.971123Z app/web/7 10.0.0.7:33317 ready',
+    '10.0.0.7:33317 [02/Jan/2027:01:34:00.971] front back/web 0/0/1',
+    '{"t":{"$date":"2027-01-02T01:34:00.971+00:00"},"s":"I","msg":"ready"}',
+    '{"log":"a \\"b\\"\\n","time":"2027-01-02T01:34:00.971Z"}',
+    // In another zone.
+    '2027-01-02T15:34:00+14:00 ready',
+    '2027-01-01 13:34:00 ready',
+    '01/01/2027 20:34:00 ready',
+    '07:04:00.971 INFO ready',
+    '[07:19:01] ready',
   ])('%j has one', (line) => {
-    expect(hasOwnTime(line, AT)).toBe(true);
+    expect(has(line)).toBe(true);
   });
 
   it.each([
@@ -116,14 +137,69 @@ describe('unit:log-own-time', () => {
     '{"order":{"time":"2027-01-02T01:34:00Z"}}',
     `{"msg":"${'x'.repeat(300)}","time":"2027-01-02T01:34:00Z"}`,
     '{"a":1,"b":2,"c":3,"d":4,"e":5,"time":"2027-01-02T01:34:00Z"}',
+    // How long something took, and another day.
+    '00:00:12.345 total',
+    '[00:01:30] 45% done',
+    '00:03:12.120 --> 00:03:14.880',
+    '00:10:00 warning: the lease ends soon',
+    '2028-05-01T00:00:00Z is when the certificate ends',
+    '2027-06-01 10:00:00 next run of the backup',
+    '1970-01-01T00:00:00Z the clock is not set',
+    'Jun  1 10:00:00 is next',
+    '{"id":7,"date":"2027-08-01T10:00:00Z","guests":2}',
+    '10.0.0.7 - - [02/Jan/2026:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    // Out of sight on a phone.
+    '{"level":"info","logger":"com.example.orders.Service","message":"order 1234 was placed","timestamp":"2027-01-02T01:34:00Z"}',
+    `{"level":"info","service":"${'x'.repeat(30)}","time":"2027-01-02T01:34:00Z"}`,
+    `level=info caller=${'x'.repeat(40)} ts=2027-01-02T01:34:00Z msg=ready`,
+    `${'x'.repeat(45)} - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7`,
+    `INFO [${'x'.repeat(39)}] 2027-01-02 01:34:00,971 ready`,
   ])('%j has none', (line) => {
-    expect(hasOwnTime(line, AT)).toBe(false);
+    expect(has(line)).toBe(false);
   });
 
-  it('digits are a time only near the stored one; any other form may differ from it', () => {
-    expect(hasOwnTime(`${S} ready`, AT + 3_600_000)).toBe(true);
-    expect(hasOwnTime(`${S} ready`, AT + 3 * 86_400_000)).toBe(false);
-    expect(hasOwnTime('2019-05-06 07:08:09 ready', AT)).toBe(true);
+  it.each([
+    `${S} ready`,
+    '2027-01-02 01:34:00 ready',
+    'Jan  2 01:34:00 ready',
+    'I0102 01:34:00.971 ready',
+  ])('%j counts within a day of the stored time', (line) => {
+    expect([-20, -1, 1, 20].map((h) => has(line, AT + h * 3_600_000))).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect([-3, 3, 200].map((d) => has(line, AT + d * DAY))).toEqual([false, false, false]);
+  });
+
+  it('a day without a year is the one near the stored time', () => {
+    const eve = Date.UTC(2026, 11, 31, 23, 59, 59);
+    expect(has('Jan  1 00:00:01 ready', eve)).toBe(true);
+    expect(has('Dec 31 23:59:59 ready', eve + 5_000)).toBe(true);
+  });
+
+  it('a time without a day counts at the same time of the day, in a list of a day at most', () => {
+    const line = '01:34:00 INFO ready';
+    expect([0, 20_000, 9 * 3_600_000, 5 * DAY].map((ms) => has(line, AT + ms))).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect([60_000, 420_000, -120_000].map((ms) => has(line, AT + ms))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(has(line, AT, DAY + 1)).toBe(false);
+    expect(has('2027-01-02 01:34:00 INFO ready', AT, 30 * DAY)).toBe(true);
+  });
+
+  it('the codes of a terminal take no room', () => {
+    expect(has(`${'\u001b[1m\u001b[32m'.repeat(5)}INFO\u001b[0m 2027-01-02 01:34:00 ready`)).toBe(
+      true,
+    );
   });
 
   it('a line made to be slow is read at once', () => {
@@ -142,10 +218,16 @@ describe('unit:log-own-time', () => {
       'a.b ',
       '- ',
       '.:',
+      '[i]',
+      '[',
+      '1:m ',
+      '{"t":{',
+      'sat ',
+      '\\\\',
     ].map((x) => x.repeat(50_000));
     const t0 = performance.now();
-    for (let i = 0; i < 200; i += 1) for (const x of slow) hasOwnTime(x, AT);
-    // 2,800 lines, where a screen has some 60.
+    for (let i = 0; i < 200; i += 1) for (const x of slow) has(x);
+    // 4,000 lines, where a screen has some 60.
     expect(performance.now() - t0).toBeLessThan(500);
   });
 });
