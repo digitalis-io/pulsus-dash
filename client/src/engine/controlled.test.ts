@@ -177,6 +177,36 @@ afterEach(() => {
 });
 
 describe('ControlledFrame (plan #68 C2a2)', () => {
+  describe('a pointer that rests on the chart before its first frame', () => {
+    const at = (inner: FakeInner) => inner.overlays.at(-1)?.hover;
+
+    it.each(['pointermove', 'pointerenter'])('is hovered once the frame is there (%s)', (type) => {
+      const { canvas, inner } = setup({ stage: null });
+      pointer(canvas, type, 320, 108);
+      expect(inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+      inner.show(S1);
+      expect(at(inner)).toEqual({ kind: 'pointer', x: 320, y: 108 });
+      expect(canvas.dataset['zone']).toBe('plot');
+      // Once: a later stage doesn't bring back a pointer that left.
+      pointer(canvas, 'pointerleave', -10, -10);
+      inner.show(null);
+      inner.show(S1);
+      expect(at(inner)).toEqual({ kind: 'none' });
+    });
+
+    it('is not when it left meanwhile, or rests beside the plot', () => {
+      const gone = setup({ stage: null });
+      pointer(gone.canvas, 'pointermove', 320, 108);
+      pointer(gone.canvas, 'pointerleave', -10, -10);
+      gone.inner.show(S1);
+      expect(gone.inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+      const beside = setup({ stage: null });
+      pointer(beside.canvas, 'pointermove', 10, 108);
+      beside.inner.show(S1);
+      expect(beside.inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+    });
+  });
+
   it('controlled: wheel, Shift+wheel, double click and right drag drive the engine camera', () => {
     const { canvas, inner, f, commits, brushes } = setup();
     expect(lastCamera(inner)).toEqual({ view: span(W0), value: null, band: null });

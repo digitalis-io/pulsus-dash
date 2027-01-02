@@ -281,6 +281,22 @@ describe('engine', () => {
     expect(h.hover.at(-1)?.rows).toEqual([{ key: '0', name, colourIndex: null, value: 4 }]);
   });
 
+  it('a pointer that rests on the chart before its first frame is hovered once it is there', () => {
+    const t0 = 1_000_000;
+    const ts = Array.from({ length: 10 }, (_, i) => t0 + i * 1_000);
+    const drawn = (left: boolean) => {
+      const h = harness(Canvas2DEngine);
+      pointer(h.canvas, 'pointermove', 400, 100);
+      if (left) pointer(h.canvas, 'pointerleave', -10, -10);
+      show(h, LINE_NONE, seriesData(seriesFrame(K(1), ts, ts)), { fromMs: t0, toMs: t0 + 9_000 });
+      h.flush();
+      h.flush();
+      return h.hover.filter((x) => x !== null);
+    };
+    expect(drawn(false).at(-1)?.rows).toHaveLength(1);
+    expect(drawn(true)).toEqual([]);
+  });
+
   it('stat: the formatted value, — for NaN, and the summary', () => {
     const h = harness(Canvas2DEngine);
     const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'time', base: 'ms' } };
