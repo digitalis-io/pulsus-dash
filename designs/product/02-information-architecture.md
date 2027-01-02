@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2027-01-01 |
+| **Version** | 1.33-rc · 2027-01-02 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -253,8 +253,9 @@ board panel gap.
 │ ◉ Demo Org   │ Boards / Service overview ☆        ⌘K  ⚠ 3  ✦ AI │ ◷ Last 1 hour ▾ │ ⟳ │ ● 30s ▾ │ AA │ ← page header
 │   Tenant: ▾  ├───────────────────────────────────────────────────────────────────────────────┤
 │ ▦ Boards     │                                                                               │
-│ Query        │      page content: a board grid, a workbench, a room, or a Space scene        │
-│   PromQL     │      (Space scenes add a minimap and the Time Ribbon at the bottom)           │
+│ ⛬ Service map│      page content: a board grid, a workbench, a room, or a Space scene        │
+│ Query        │      (Space scenes add a minimap and the Time Ribbon at the bottom)           │
+│   PromQL     │                                                                               │
 │   LogQL      │                                                                               │
 │ Starred ★ …  │                                                                               │
 │ Recent …     │                                                                               │
@@ -266,7 +267,7 @@ board panel gap.
 
 | Element | Behaviour | Requirement |
 |---|---|---|
-| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Query (PromQL, LogQL, TraceQL; Service map, and Profiles, when they can be used), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
+| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), the Service map, an entry of its own without a heading, Query (PromQL, LogQL, TraceQL; Profiles when they can be used), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
 | Page header, left | Breadcrumb of ancestors, page title (truncates first), star toggle on boards; on the query pages a switch between metrics, logs and traces in place of the title (SRF-093); in the Space, the depth-gauge breadcrumb | IA-016, IA-017 |
 | Page header, right | ⌘K entry, alert count, AI dock toggle, time range picker, refresh control, user menu | IA-016 |
 | Breadcrumb | Depth gauge; each crumb is a dropdown of siblings | IA-017 |
@@ -371,8 +372,8 @@ header) shows the product mark and the org and current tenant; with two or more 
 is a menu of the user's bindings that switches tenant and keeps the time Context, and with one it is
 static text. Below it, the sidebar lists the rooms and workbenches that exist at the milestone and
 that the user's role may open, in groups: Boards, with every
-folder and board as a tree under it that opens and closes from its row, in the areas Shared and Personal (IA-029); Query with PromQL and LogQL
-(Traces and Profiles when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
+folder and board as a tree under it that opens and closes from its row, in the areas Shared and Personal (IA-029); the Service map (SRF-087), an entry of its own with no heading; Query with PromQL, LogQL
+and TraceQL (Profiles when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
 newest first; and Alerts, with History first, then Rules, Routing and Contact points, and
 Investigations when they exist. Starred and Recent are stored per user
 by the server, so they are the same after reload, in every browser and under every tenant. Recent
@@ -383,14 +384,15 @@ effort. Its footer holds Admin, for administrators
 only, the collapse control and, once a data-source health call exists, a data-source status line.
 The current page MUST be marked, a board by its row in the tree, and going to a board MUST open the
 folders around it. Boards and folders MUST be movable by dragging and by a dialog, and findable by any part of their name, in closed folders
-too. The groups below the tree MUST stay in reach however many boards it has. The sidebar MUST collapse to an icon rail, from which
+too. The entries below the tree MUST stay in reach however many boards it has. The tree's height MUST be adjustable at the line under it, by pointer and keyboard: what is
+below it then scrolls in what is left, and the footer stays in view. Both parts MUST keep a usable least height in every window; the height is kept as chosen, per user in the browser, and one action goes back to the usual one. The sidebar MUST collapse to an icon rail, from which
 the tree opens beside it, ready to filter, and its state MUST persist per user. On a phone it is a sheet that the page header opens (VL-017). Its width MUST be adjustable at its edge by pointer and keyboard, and one control MUST switch between
 that width and one that shows the names of all listed boards and folders whole, up to 640 px or half of the window. Every sidebar destination MUST also be reachable from the command palette and by
 its `g` chord (`g b` Boards, `g m` PromQL, `g l` LogQL; the full set is in
 [03](03-interaction-model.md) §4.2).
 
 *Acceptance:* A fresh session at 1440×900 shows the expanded sidebar with the org and tenant block,
-Boards, Query → PromQL and Logs, Starred and Recent (each with its empty text when empty), and,
+Boards, Service map, Query → PromQL, LogQL and TraceQL, Starred and Recent (each with its empty text when empty), and,
 for an administrator only, Admin; with two tenant bindings, choosing the other tenant opens its
 Boards with the same time range, and with one binding the block is not a control; starring a board
 adds it to Starred and opening it adds it to the front of Recent; a board starred and opened in one
@@ -433,7 +435,7 @@ boards, and the server MUST refuse one that names another number than it counts.
 While people don't sign in ([11](11-enterprise.md)) all share one Personal area, and the product MUST say that it is not private. When
 sign-in is turned on, that area MUST become a folder in Shared that everyone sees, with nothing lost and no link broken.
 An administrator MUST NOT open another person's Personal area; they MAY see how many boards it holds and, once that person is disabled, move it to Shared as
-one folder or delete it.
+one folder or delete it. The audit log is outside this rule: administrators read there what is done in Personal areas ([11](11-enterprise.md) ENT-018), and the product MUST say so where it says that only you can open something.
 
 *Acceptance:* Given a board in one user's Personal area, when a second user opens its link, searches its title
 or saves to its uid, then each answer equals the one for a uid that never existed; when the owner moves it to
@@ -673,3 +675,5 @@ tenant table, with the acceptance unchanged.
 | 1.29-rc | 2027-01-01 | #990: IA-029 what of a board's history is private: what was written in a person's Personal area, and no more; before, the history began at the move to Shared |
 | 1.30-rc | 2027-01-01 | #990: IA-022 the address of the deleted boards |
 | 1.31-rc | 2027-01-01 | #992: §4 the address of the audit log |
+| 1.32-rc | 2027-01-02 | IA-021, §3.1: the Service map leaves Query for an entry of its own between Boards and Query (owner); the height of the boards can be changed |
+| 1.33-rc | 2027-01-02 | IA-029 the audit log is outside the rule, and the product says so (ADR-0106) |

@@ -253,6 +253,7 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `tiers.ts` | the server's `tracefacts.Tiers` for joined boxes, over the same cases, `wire/fixtures/trace-tiers` |
 | `layout.ts` | `columnsOf`: six columns and one for what nobody is known to call; the order by who calls them, without regard to the order of the answer. With the `places` of the map before, what was there keeps its column and order, for three answers that say otherwise; `withGone` keeps what is gone as long. `placed`: px, for a room; a map that needs more scrolls |
 | `curves.ts`, `paintLines.ts` | the lines as cubics, which is nearest to the pointer, and their picture on a Canvas 2D |
+| `chips.ts` | where the share of a failing call stands: on its line, as near to the middle as there is room beside boxes, other shares and other failing lines; without room on the rest of a box, never on a name. Of 12 at most. One whose line is where it was stays (`before`), so a refresh moves none that it needn't |
 | `said.ts`, `words.ts` | the sentence as kinds and boxes, and all words of it |
 | `asks.ts` | the queries that a box or line leads to. The map's own conditions may be met by another step than the box's, so it gets a `{ … }` of its own (`through`); `onlyThrough` has to do with one, or says why it can't |
 | `Map.tsx`, `Stage.tsx`, `Side.tsx`, `MapTable.tsx`, `Head.tsx` | the page: the boxes are buttons over the canvas of lines, with one Tab stop |
@@ -285,6 +286,7 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `unit:map-ways` | what a box leads to, judged by the requests that are found: `pages/traces/map/asks.test.ts` |
 | `unit:map-page` | the map in words, by pointer and keys: `pages/traces/map/MapPage.test.tsx` |
 | `unit:map-first` | the first map and the whole one, and what it begins to be told apart by: `pages/traces/map/MapFirst.test.tsx` |
+| `unit:map-chips` | the shares on the lines, over thousands of made-up maps: `pages/traces/map/chips.test.ts` |
 | `unit:map-scene` | the map standing: `pages/traces/map/scene.test.ts` |
 | `e2e:landscape` | the same on the engine, in its suite: `e2e/service-map-3d.spec.ts` |
 | `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` | the same in a browser, and through the server: `e2e/service-map.spec.ts`, `service-map-http.spec.ts`, `golden-service-map.spec.ts` |

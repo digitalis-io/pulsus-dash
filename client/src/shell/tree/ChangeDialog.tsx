@@ -2,9 +2,11 @@
  * The dialog of one change to boards or folders: a form with Cancel and what it does, and the line of what went wrong. If the
  * server asks something first, the question stands in the dialog and only a press begun after it was there answers it.
  */
-import { useMutation } from '@tanstack/react-query';
 import {
+  createContext,
+  useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -37,13 +39,31 @@ function useAnswerable(question: string | null, ready: boolean): boolean {
   return question === null || read === question;
 }
 
+/**
+ * After a refusal the focus goes to the field that it is about, else to what is said of it: always to something in sight. A new question has it already, and
+ * who sent it by Enter stays in the field.
+ */
+function toRefusal(line: HTMLElement | null): void {
+  const form = line?.closest('form');
+  const find = (what: string): HTMLElement | null | undefined => form?.querySelector(what);
+  const field = find('[aria-invalid="true"], [data-invalid] button');
+  const now = document.activeElement;
+  if (field != null) field.focus();
+  else if (now !== line && !(now instanceof HTMLInputElement && form?.contains(now) === true))
+    (find('[data-failure]:not(:empty)') ?? form?.closest<HTMLElement>('[role="dialog"]'))?.focus();
+}
+
+/** What goes wrong now gets the focus: it is no news besides. */
+const GetsFocus = createContext(false);
+
 /** A dialog that sends one change; `send` rejects with the server's refusal. */
 export function ChangeDialog({
   title,
   icon,
   primary,
   disabled = false,
-  question = null,
+  question: asks = null,
+  isAsked = false,
   send,
   onSent,
   onClose,
@@ -56,7 +76,9 @@ export function ChangeDialog({
   primary: string;
   disabled?: boolean;
   /** What the press agrees to, when that isn't what the dialog opened with; null: nothing. Its texts come before the press. */
-  question?: string | null;
+  question?: string | readonly string[] | null;
+  /** The server has asked it before the dialog was there: it has the focus from the start. */
+  isAsked?: boolean;
   send: () => Promise<void>;
   onSent: () => void;
   onClose: () => void;
@@ -64,27 +86,61 @@ export function ChangeDialog({
   body?: { readonly label: string; readonly content: ReactNode };
   children: ReactNode;
 }) {
-  const change = useMutation({ mutationFn: send });
-  /** At once: `isPending` follows a moment later. */
+  const texts = asks === null ? [] : typeof asks === 'string' ? [asks] : asks;
+  const question = asks === null ? null : texts.join('\n');
+  /** At once: what is rendered follows a moment later. */
   const sent = useRef(false);
-  const mayAnswer = useAnswerable(question, !disabled && !change.isPending);
+  /** The button that sent it, while that is under way. */
+  const [pressed, setPressed] = useState<string | null>(null);
+  const mayAnswer = useAnswerable(question, !disabled && pressed === null);
   const line = useRef<HTMLDivElement>(null);
-  const isAnswer = useRef(false);
+  const asked = useId();
+  const isHere = useRef(false);
+  useEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+    };
+  }, []);
+  /** From the first press on, a question is the answer to one. */
+  const [isAnswer, setAnswer] = useState(isAsked);
   // The question takes the focus from the button that is gone, and is read.
   useLayoutEffect(() => {
-    if (question !== null && isAnswer.current) line.current?.focus();
+    if (question !== null && isAnswer) line.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the press itself asks nothing
   }, [question]);
+  /** It was sent by the button, not by Enter in a field that keeps the focus. */
+  const [byButton, setByButton] = useState(false);
+  /** How often it was refused. */
+  const [refusals, setRefusals] = useState(0);
+  useLayoutEffect(() => {
+    if (refusals === 0) return;
+    // Once this render is done: a field that gets the focus renders anew itself.
+    queueMicrotask(() => {
+      setByButton(false);
+      toRefusal(line.current);
+    });
+  }, [refusals]);
+  /** Another element once it may be pressed: no press that began before goes on there. While it is sent it is the same, and keeps the focus. */
+  const button = `${primary} ${String(mayAnswer)}`;
   const go = (): void => {
     if (sent.current || disabled || !mayAnswer) return;
     sent.current = true;
-    isAnswer.current = true;
-    // These two run only while the dialog is there.
-    change.mutate(undefined, {
-      onSuccess: onSent,
-      onError: () => {
-        sent.current = false;
+    setPressed(button);
+    setAnswer(true);
+    setByButton(!(document.activeElement instanceof HTMLInputElement));
+    // Who has closed the dialog meanwhile isn't told here.
+    send().then(
+      () => {
+        if (isHere.current) onSent();
       },
-    });
+      () => {
+        if (!isHere.current) return;
+        sent.current = false;
+        setPressed(null);
+        setRefusals((n) => n + 1);
+      },
+    );
   };
   // A key that is held since an earlier question answers none.
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -117,19 +173,31 @@ export function ChangeDialog({
           ref={line}
           role="status"
           tabIndex={-1}
+          // With the focus it is read by its name, and isn't news besides.
+          {...(isAnswer && question !== null
+            ? {
+                'aria-live': 'off',
+                'aria-labelledby': texts.map((_, i) => `${asked}-${String(i)}`).join(' '),
+              }
+            : {})}
           className={cx(question === null ? tree['unseen'] : styles['question'])}
         >
-          {question !== null && <p className={cx(styles['body'])}>{question}</p>}
+          {texts.map((text, i) => (
+            <p key={text} id={`${asked}-${String(i)}`} className={cx(styles['body'])}>
+              {text}
+            </p>
+          ))}
         </div>
-        {children}
+        <GetsFocus value={byButton}>{children}</GetsFocus>
         <div className={cx(styles['actions'])}>
           <Button onPress={onClose}>{tt('cancel')}</Button>
-          {/* Another element once it may be pressed: no press that began before goes on there. */}
           <Button
-            key={`${primary} ${String(mayAnswer)}`}
+            key={pressed ?? button}
             variant="primary"
             onPress={go}
-            isDisabled={change.isPending || disabled || !mayAnswer}
+            // Not `isPending`: that has the button's name read anew, and leaves a note of it behind that is named by a button that is gone.
+            {...(pressed === null ? {} : { 'aria-disabled': true })}
+            isDisabled={pressed === null && (disabled || !mayAnswer)}
           >
             {primary}
           </Button>
@@ -140,8 +208,22 @@ export function ChangeDialog({
 }
 
 export function Failure({ text }: { text: string }) {
+  const getsFocus = useContext(GetsFocus);
+  const id = useId();
+  // As it was when this was said.
+  const [said, setSaid] = useState({ text, getsFocus });
+  if (said.text !== text) setSaid({ text, getsFocus });
+  const isNews = text === '' || !said.getsFocus;
   return (
-    <p role="alert" className={cx(styles['failure'])}>
+    <p
+      id={id}
+      tabIndex={-1}
+      data-failure=""
+      {...(isNews
+        ? { role: 'alert' }
+        : { role: 'status', 'aria-live': 'off', 'aria-labelledby': id })}
+      className={cx(styles['failure'])}
+    >
       {text}
     </p>
   );

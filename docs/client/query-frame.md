@@ -10,7 +10,7 @@ Boards are the standard. The query pages are built of the same parts of the kit,
 | `Section` | A section: a tray in its hue with the title strip | Each list, the chart, the results |
 | `Panel.module.css`, `panelCard` | The card of a panel, its header, tools and body | A small chart to start from, a message in place of the results |
 | `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions. With `isWide` only the first line of what is asked stands beside them, if it fits in one; the rest has the whole width |
-| `WidthEdge`, `widths.ts` | The edge of the menu | The edge of the lists |
+| `WidthEdge`, `widths.ts` | The edge of the menu; with `isHeight`, the line under its boards | The edge of the lists |
 | `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own. `hint` has all of it where it is cut; with `isWhole` it wraps and is never cut |
 | `QueryField` | The query's field in the panel editor | The text of the query, and what is said of it below |
 | `SearchField` | The search of a variable's values | The box for words |
@@ -41,6 +41,7 @@ A section with a list, and one with a chart:
 | `isFolded`, `onToggle` | With `onToggle` it has the arrow |
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
+| `isTitleCut` | In a narrow head the title gives way to the actions; it has to end in an ellipsis, and say itself whole on pointing |
 | `over` | A field over the title, as the search |
 | `always`, `isQuiet` | Below the strip, also while it is folded. With `isQuiet` it has nothing to say: it takes no room, but a status in it is there before its words come |
 | `news` | What is new since, as a status at the right of the strip; `false` while there is none. Under 560 px it takes the place of the title, so that the strip stays one line. With it the strip stays in sight in every browser, also in those without scroll-state queries |

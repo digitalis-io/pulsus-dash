@@ -318,7 +318,7 @@ func (s *Service) saveTree(ctx context.Context, tx *store.OrgTx, rc *core.Reques
 			action = "notification_policy.create"
 		}
 	}
-	if err := s.audit(ctx, tx, rc, action, diff, cur.Version, next.Version, next.CreatedAt); err != nil {
+	if err := s.audit(ctx, tx, rc, action, old, t, diff, cur.Version, next.Version, next.CreatedAt); err != nil {
 		return SaveResult{}, ImportDiff{}, err
 	}
 	if _, err := tx.PrunePolicies(ctx, min(next.Version-99, cur.Routed)); err != nil {
@@ -356,14 +356,13 @@ func routeSigs(t Tree) map[string]string {
 	}
 	walk(t.Routes, nil)
 	root := t
-	root.Routes = nil
+	root.Routes, root.InhibitRules = nil, nil // the rules have ids of their own
 	b, _ := json.Marshal(root)
 	out[c.Root().ID] = string(b)
 	return out
 }
 
-// diffTrees is the node ids a save adds, removes and changes, and the inhibition rule ids it adds,
-// removes and renames (never matcher values).
+// diffTrees is the node ids and the inhibition rule ids that a save adds, removes and changes (never matcher values).
 func diffTrees(old, cur Tree) ImportDiff {
 	d := ImportDiff{Routes: diffIDs(routeSigs(old), routeSigs(cur)), InhibitRules: diffIDs(inhibitSigs(old), inhibitSigs(cur))}
 	return d
@@ -391,7 +390,7 @@ func diffIDs(a, b map[string]string) DiffIDs {
 	return d
 }
 
-// inhibitSigs maps each inhibition rule id of t to its name.
+// inhibitSigs maps each inhibition rule id of t to the whole rule as it is written: in another order its matchers mean the same, but make another version.
 func inhibitSigs(t Tree) map[string]string {
 	out := map[string]string{}
 	c, fe := Compile(t, 0)
@@ -399,17 +398,69 @@ func inhibitSigs(t Tree) map[string]string {
 		return out
 	}
 	for i, id := range c.InhibitIDs() {
-		out[id] = t.InhibitRules[i].Name
+		r := t.InhibitRules[i]
+		r.ID = ""
+		b, _ := json.Marshal(r)
+		out[id] = string(b)
 	}
 	return out
 }
 
+// reordered is the ids kept from old to cur that have another place among the kept ones, in the new order.
+func reordered(old, cur []string) []string {
+	was := slices.DeleteFunc(slices.Clone(old), func(id string) bool { return !slices.Contains(cur, id) })
+	now := slices.DeleteFunc(slices.Clone(cur), func(id string) bool { return !slices.Contains(old, id) })
+	out := []string{}
+	for i, id := range now {
+		if was[i] != id {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// reorders is the routes that a save puts in another order below their route, where the first that matches wins, and the inhibition rules. Their order
+// doesn't say which alerts are held back, but which rule is named for it when several would.
+func reorders(old, cur Tree) (routes, rules []string) {
+	a, fe := Compile(old, 0)
+	b, fe2 := Compile(cur, 0)
+	routes = []string{}
+	if fe != nil || fe2 != nil {
+		return routes, []string{}
+	}
+	below := func(n *cnode) []string {
+		ids := make([]string, len(n.children))
+		for i, ch := range n.children {
+			ids[i] = ch.node.ID
+		}
+		return ids
+	}
+	was := map[string][]string{}
+	var read, compare func(n *cnode)
+	read = func(n *cnode) {
+		was[n.node.ID] = below(n)
+		for _, ch := range n.children {
+			read(ch)
+		}
+	}
+	read(a.root)
+	compare = func(n *cnode) {
+		routes = append(routes, reordered(was[n.node.ID], below(n))...)
+		for _, ch := range n.children {
+			compare(ch)
+		}
+	}
+	compare(b.root)
+	return routes, reordered(a.InhibitIDs(), b.InhibitIDs())
+}
+
 // audit records the action (notification_policy.create, .update or .import) with the node ids
-// added, removed and changed, and the inhibition rules' (never matcher values).
-func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action string, d ImportDiff, from, to int64, at time.Time) error {
+// added, removed, changed and reordered, and the inhibition rules' (never matcher values).
+func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action string, old, cur Tree, d ImportDiff, from, to int64, at time.Time) error {
+	routes, rules := reorders(old, cur)
 	diff, err := json.Marshal(map[string]any{"from": from, "to": to,
-		"routes":       map[string][]string{"added": d.Routes.Added, "removed": d.Routes.Removed, "changed": d.Routes.Changed},
-		"inhibitRules": map[string][]string{"added": d.InhibitRules.Added, "removed": d.InhibitRules.Removed, "changed": d.InhibitRules.Changed}})
+		"routes":       map[string][]string{"added": d.Routes.Added, "removed": d.Routes.Removed, "changed": d.Routes.Changed, "reordered": routes},
+		"inhibitRules": map[string][]string{"added": d.InhibitRules.Added, "removed": d.InhibitRules.Removed, "changed": d.InhibitRules.Changed, "reordered": rules}})
 	if err != nil {
 		return fmt.Errorf("policy: audit diff: %w", err)
 	}

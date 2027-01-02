@@ -70,6 +70,33 @@ test.describe('e2e:service-map', () => {
     await expect(side(page).getByRole('textbox')).toBeVisible();
   });
 
+  for (const width of [1440, 1000, 390])
+    test(`the shares of failing calls lie on no name, and not on each other, at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await shown(page);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const rects = (what: string) =>
+        map(page)
+          .locator(what)
+          .evaluateAll((all) =>
+            all.map((e) => {
+              const r = e.getBoundingClientRect();
+              return { text: e.textContent, x: r.x, y: r.y, right: r.right, bottom: r.bottom };
+            }),
+          );
+      const shares = await rects('[data-chip]');
+      expect(shares.length).toBeGreaterThan(1);
+      const names = await rects('[data-box] > b > *, [data-box] > small > *');
+      for (const [i, c] of shares.entries())
+        for (const n of [...names, ...shares.slice(i + 1)])
+          expect(
+            c.right <= n.x || n.right <= c.x || c.bottom <= n.y || n.bottom <= c.y,
+            `${c.text} on ${n.text}`,
+          ).toBe(true);
+    });
+
   test('by keys alone: in, along the calls, its facts, the table, another attribute', async ({
     page,
   }) => {

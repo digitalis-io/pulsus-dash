@@ -126,6 +126,21 @@ describe('unit:lists-width', () => {
     expect(width()).toBe(632);
   });
 
+  it('a column that goes away in the middle of a drag leaves nothing of it for the next one', () => {
+    draw();
+    fireEvent.pointerDown(edge(), { button: 0, clientX: 336 });
+    fireEvent.pointerMove(edge(), { clientX: 500 });
+    cleanup();
+    draw();
+    expect(width()).toBe(336);
+    fireEvent.keyDown(edge(), { key: 'End' });
+    cleanup();
+    draw();
+    fireEvent.pointerDown(edge(), { button: 0, clientX: 640 });
+    fireEvent.pointerCancel(edge());
+    expect(width()).toBe(640);
+  });
+
   it('with nothing cut the button changes nothing, and the own width is there after it', () => {
     draw();
     fireEvent.keyDown(edge(), { key: 'End' });

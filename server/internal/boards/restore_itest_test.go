@@ -121,7 +121,7 @@ func TestBoardRestore(t *testing.T) {
 		if got := restored(e.svc.RestoreBoardVersion(ctx, ada, mine, 1, 2, core.BoardRestore{})); got != "3 changed" {
 			t.Errorf("in Personal: %s", got)
 		}
-		if got := storetest.QueryString(t, e.db.SuperURL, "SELECT a.action || ' ' || coalesce(a.diff::text, 'none') || ' ' || (SELECT v.source FROM board_versions v JOIN boards b ON b.id = v.board_id WHERE b.uid = $1 AND v.version = 3) FROM audit_events a WHERE a.resource_id = $1 ORDER BY a.at DESC, a.id DESC LIMIT 1", mine); got != "board.restore none restore" {
+		if got := storetest.QueryString(t, e.db.SuperURL, "SELECT a.action || ' ' || coalesce(a.diff::text, 'none') || ' ' || (SELECT v.source FROM board_versions v JOIN boards b ON b.id = v.board_id WHERE b.uid = $1 AND v.version = 3) FROM audit_events a WHERE a.resource_id = $1 ORDER BY a.at DESC, a.id DESC LIMIT 1", mine); !strings.HasPrefix(got, "board.restore [{") || !strings.HasSuffix(got, " restore") {
 			t.Errorf("of a restore in Personal: %s", got)
 		}
 	})

@@ -103,6 +103,21 @@ describe('import (#764 §4.7)', () => {
       expect(text()).toContain('Routes: 0 added, 0 removed, 0 changed');
     });
 
+    it.each([
+      ['in another order', ['two', 'one'], true],
+      ['one more before the same', ['three', 'one', 'two'], false],
+    ])('says when the muting rules are in another order: %s', async (_, now, isMoved) => {
+      const mutes = (names: string[]) =>
+        names.map((name) => ({ name, sourceMatchers: [matcher('a', name)] }));
+      const ORDER = 'The rules of muting between alerts are in another order';
+      const s = await openRouting({ ...TREE, inhibitRules: mutes(['one', 'two']) });
+      await choose(s, { ...TREE, inhibitRules: mutes(now) });
+      await settled();
+      expect(text().includes(ORDER)).toBe(isMoved);
+      expect(text().includes('Muting between alerts: 1 added')).toBe(!isMoved);
+      expect(text()).not.toContain('tried in another order');
+    });
+
     it('tells two contact points of one name apart', async () => {
       const twins = [...POINTS, point({ uid: 'ops-2', name: 'payments-oncall' })];
       const s = await openRouting({ ...TREE, receiver: 'payments' }, undefined, undefined, twins);

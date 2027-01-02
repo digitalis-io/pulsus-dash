@@ -112,12 +112,39 @@
 }
 
 .groups {
+  /* Under the boards, for their edge: as little as it needs, so that one more entry has room at 640 px. */
+  --boards-gap: calc(var(--space-1) + var(--space-0-5));
+
   position: relative;
   /* The board tree's height goes by the menu's (#877). */
   container-type: size;
   flex: 1 1 auto;
   min-height: 0;
   padding: var(--space-1) 0 var(--space-3);
+  overflow-y: auto;
+}
+
+/* What is below the boards, clear of them: their edge is in the gap (`BoardsHeight`). */
+.apart {
+  margin-top: var(--boards-gap);
+}
+
+/* The boards have a height of the person's own: they keep it, and what is below them scrolls in the rest. */
+.groups[data-own] {
+  /* What the entries below the boards keep in a low window, with the gap. */
+  --rest-least: calc(var(--size-control) * 5);
+
+  display: flex;
+  flex-direction: column;
+}
+
+.groups[data-own] > .list {
+  flex: none;
+}
+
+.groups[data-own] > .rest {
+  flex: 1 1 0;
+  min-height: calc(var(--rest-least) - var(--boards-gap));
   overflow-y: auto;
 }
 
@@ -152,14 +179,26 @@
 .boards {
   /* The tree's height (#877): at least three rows, else 45 % of the menu, but never so much that
      the entries of Query and Alerts (`--entries`, counted by the sidebar, with their two headings,
-     and Boards itself) leave the view. */
+     the gap, and Boards itself) leave the view. */
   --tree-rest: calc(
-    var(--size-control) * (var(--entries) + 1) + var(--space-5) * 2 + var(--font-size-xs) *
-      var(--line-height-normal) * 2
+    var(--size-control) * (var(--entries) + 1) + var(--boards-gap) + var(--space-5) * 2 +
+      var(--font-size-xs) * var(--line-height-normal) * 2
   );
   --tree-height: max(calc(var(--size-control) * 3), min(45cqh, calc(100cqh - var(--tree-rest))));
 
   position: relative;
+}
+
+.groups[data-own] .boards {
+  --tree-height: max(
+    calc(var(--size-control) * 3),
+    min(
+      calc(var(--boards-height) * var(--border-hairline)),
+      calc(100cqh - var(--size-control) - var(--rest-least))
+    )
+  );
+  /* As high with few rows too, so that the edge stays where it was put. */
+  --tree-least: var(--tree-height);
 }
 
 .tools {
@@ -211,6 +250,7 @@
 
 /* The space of the rows that are still loading, with the air above Personal. */
 .space {
+  min-height: var(--tree-least, 0);
   height: min(calc(var(--rows) * var(--size-control) + var(--space-2)), var(--tree-height));
 }
 

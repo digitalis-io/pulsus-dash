@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -23,6 +24,24 @@ func WithViewer(ctx context.Context, user uuid.UUID) context.Context {
 // WithSystem says that they are the server's own work, for no person: evaluating, delivering, sweeping.
 func WithSystem(ctx context.Context) context.Context {
 	return context.WithValue(ctx, viewerKey{}, systemViewer)
+}
+
+// asSystem runs fn, a statement of the audit log, as the server itself, which sees every Personal area, and puts back whom the transaction is for. It was bound for the caller first, so one of the
+// local principal is refused while sign-in is on. fn reads all its rows itself. Its error is the one returned: after one of the database the transaction is over, and with it the setting.
+func (t *OrgTx) asSystem(ctx context.Context, fn func() error) error {
+	const set = "SELECT set_config('pulsus.viewer', $1, true)"
+	var caller string
+	if err := t.tx.QueryRow(ctx, "SELECT coalesce(current_setting('pulsus.viewer', true), '')").Scan(&caller); err != nil {
+		return fmt.Errorf("store: viewer: %w", err)
+	}
+	if _, err := t.tx.Exec(ctx, set, systemViewer); err != nil {
+		return fmt.Errorf("store: viewer: %w", err)
+	}
+	err := fn()
+	if _, back := t.tx.Exec(ctx, set, caller); err == nil && back != nil {
+		return fmt.Errorf("store: viewer: %w", back)
+	}
+	return err
 }
 
 // sharedViewer is nobody in particular: it matches no owner, so it sees Shared only and makes nothing in Personal.

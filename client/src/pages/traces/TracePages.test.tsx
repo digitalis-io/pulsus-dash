@@ -67,5 +67,14 @@ describe('unit:trace-routes', () => {
     expect(await screen.findByRole('group', { name: /^Map of calls/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Service map' })).toBeInTheDocument();
     expect(menu.getByRole('link', { name: 'Service map' })).toHaveAttribute('aria-current', 'page');
+    // It stands for itself: under Boards, above Query, and nothing above it in the header.
+    const names = menu.getAllByRole('link').map((a) => a.textContent);
+    expect(names.indexOf('Service map')).toBe(names.indexOf('PromQL metrics') - 1);
+    const query = menu.getByRole('heading', { name: 'Query' });
+    expect(
+      query.compareDocumentPosition(menu.getByRole('link', { name: 'Service map' })) &
+        Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 });

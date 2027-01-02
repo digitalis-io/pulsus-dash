@@ -110,8 +110,8 @@ func (t *OrgTx) InsertBoard(ctx context.Context, id uuid.UUID, uid string, folde
 
 // UIDHolder is the board that has a uid, as a create that asks for the uid sees it.
 type UIDHolder struct {
-	ID                uuid.UUID
-	Deleted, Personal bool
+	ID      uuid.UUID
+	Deleted bool
 }
 
 // BoardOfUID is the board with the uid, deleted or not, or core.ErrNotFound when none is or the viewer may not see it.
@@ -120,7 +120,7 @@ func (t *OrgTx) BoardOfUID(ctx context.Context, viewer uuid.UUID, uid string) (U
 	if err != nil {
 		return UIDHolder{}, notFound("board of uid", err)
 	}
-	return UIDHolder{ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted, Personal: r.Personal}, nil
+	return UIDHolder{ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted}, nil
 }
 
 // FreedBoard is a deleted board that gave its uid up: the uid it has now, its last ETag, and whether its delete marked the links to it

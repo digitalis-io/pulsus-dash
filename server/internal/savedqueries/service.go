@@ -149,7 +149,7 @@ func fits(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, a core.Save
 	return nil
 }
 
-// audit appends the event of a write of the query subject, which has the uid. diff is nil for what is personal: that says who did what to which uid and when.
+// audit appends the event of a write of the query subject, which has the uid.
 func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action, uid string, subject uuid.UUID, diff []byte) error {
 	id, err := core.NewID()
 	if err != nil {
@@ -160,13 +160,9 @@ func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCt
 	return err
 }
 
-// document is what the audit log may know of a query: everything while it is shared, its area alone while it is personal.
+// document is a query as the audit log tells it.
 func document(a core.SavedQueryArea, title string, canon []byte) ([]byte, error) {
-	d := map[string]any{"area": a}
-	if a == core.SavedQueryShared {
-		d["title"], d["spec"] = title, json.RawMessage(canon)
-	}
-	return spec.Canonical(d)
+	return spec.Canonical(map[string]any{"area": a, "title": title, "spec": json.RawMessage(canon)})
 }
 
 // List implements core.SavedQueries.
@@ -254,15 +250,13 @@ func (s *Service) Create(ctx context.Context, rc *core.RequestCtx, n core.SavedQ
 	if n.Area == core.SavedQueryShared && !share {
 		return out, forbidden()
 	}
-	var diff []byte
-	if n.Area == core.SavedQueryShared {
-		to, err := document(n.Area, title, canon)
-		if err != nil {
-			return out, err
-		}
-		if diff, err = spec.Diff(nil, to); err != nil {
-			return out, err
-		}
+	to, err := document(n.Area, title, canon)
+	if err != nil {
+		return out, err
+	}
+	diff, err := spec.Diff(nil, to)
+	if err != nil {
+		return out, err
 	}
 	id, err := core.NewID()
 	if err != nil {
@@ -386,19 +380,17 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, e
 				return err
 			}
 		}
-		var diff []byte
-		if r.Area() == core.SavedQueryShared || area == core.SavedQueryShared {
-			from, err := document(r.Area(), r.Title, oldSpec)
-			if err != nil {
-				return err
-			}
-			to, err := document(area, w.Title, specNow)
-			if err != nil {
-				return err
-			}
-			if diff, err = spec.Diff(from, to); err != nil {
-				return err
-			}
+		from, err := document(r.Area(), r.Title, oldSpec)
+		if err != nil {
+			return err
+		}
+		to, err := document(area, w.Title, specNow)
+		if err != nil {
+			return err
+		}
+		diff, err := spec.Diff(from, to)
+		if err != nil {
+			return err
 		}
 		if err := s.audit(ctx, tx, rc, "saved_query.update", uid, r.ID, diff); err != nil {
 			return err
@@ -416,7 +408,7 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, e
 	return out, changed, nil
 }
 
-// Delete implements core.SavedQueries. The row is gone for good, so the event of a shared one keeps what it was.
+// Delete implements core.SavedQueries. The row is gone for good, so the event keeps what it was.
 func (s *Service) Delete(ctx context.Context, rc *core.RequestCtx, uid string, etag int64) error {
 	share, err := s.authz.Holds(ctx, rc, core.PermBoardWrite)
 	if err != nil {
@@ -427,19 +419,17 @@ func (s *Service) Delete(ctx context.Context, rc *core.RequestCtx, uid string, e
 		if err != nil {
 			return err
 		}
-		var diff []byte
-		if !r.Personal {
-			canon, _, err := stored(r)
-			if err != nil {
-				return err
-			}
-			was, err := document(r.Area(), r.Title, canon)
-			if err != nil {
-				return err
-			}
-			if diff, err = spec.Canonical([]map[string]any{{"op": "test", "path": "", "value": json.RawMessage(was)}, {"op": "remove", "path": ""}}); err != nil {
-				return err
-			}
+		canon, _, err := stored(r)
+		if err != nil {
+			return err
+		}
+		was, err := document(r.Area(), r.Title, canon)
+		if err != nil {
+			return err
+		}
+		diff, err := spec.Canonical([]map[string]any{{"op": "test", "path": "", "value": json.RawMessage(was)}, {"op": "remove", "path": ""}})
+		if err != nil {
+			return err
 		}
 		if err := tx.DeleteSavedQuery(ctx, rc.Actor.Viewer(), r.ID); err != nil {
 			return err

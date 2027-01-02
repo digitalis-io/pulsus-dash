@@ -294,7 +294,7 @@ added to that board: the same query once more is then another panel.
 | | |
 |---|---|
 | Name | One is offered; type over it, or press **Enter** |
-| Who sees it | **Only you**, or **Everybody**. Everybody needs the role Editor or Administrator |
+| Who sees it | **Only you**, or **Everybody**. Everybody needs the role Editor or Administrator. What you save for yourself only you can open, but the [audit log](audit-log.md) has it, with its name and text, for administrators |
 
 What stands in the query is saved, run or not. So are all the queries with their letters, hidden ones too, the label filters, the kind of chart, how a top chooses its lines, the earlier time and the limit. **Not saved** are the time range and the refresh: a saved query opens with those you have.
 

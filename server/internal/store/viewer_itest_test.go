@@ -4,10 +4,12 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -117,6 +119,65 @@ func TestBoardRowSecurity(t *testing.T) {
 						t.Errorf("sign-in %v: %s: %v, want SQLSTATE 42501", on, sql, err)
 					}
 				}
+			}
+		})
+	}
+}
+
+// itest:audit-viewer (ADR-0106): what the audit log reads as the server itself ends with that read, whatever becomes of it: nested, after an error in Go and after one of the database, whose error is the one that is
+// told. The next transaction of the connection is for whom it says.
+func TestAsSystem(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			org, _ := twoOrgs(t, db)
+			d, err := Open(itestCtx(t), db.AppURL, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			ada := uuid.New()
+			is := func(ctx context.Context, tx *OrgTx, when, want string) {
+				t.Helper()
+				if got, err := tx.QueryStringsForTest(ctx, "SELECT current_setting('pulsus.viewer')"); err != nil || len(got) != 1 || got[0] != want {
+					t.Errorf("%s: %v %v, want %s", when, got, err, want)
+				}
+			}
+			oops := errors.New("oops")
+			if err := d.Tx(WithViewer(itestCtx(t), ada), org, func(ctx context.Context, tx *OrgTx) error {
+				if err := tx.asSystem(ctx, func() error {
+					is(ctx, tx, "inside", systemViewer)
+					if err := tx.asSystem(ctx, func() error { return oops }); !errors.Is(err, oops) {
+						t.Errorf("nested: %v", err)
+					}
+					is(ctx, tx, "after the inner one", systemViewer)
+					return nil
+				}); err != nil {
+					return err
+				}
+				is(ctx, tx, "afterwards", ada.String())
+				if err := tx.asSystem(ctx, func() error { return oops }); !errors.Is(err, oops) {
+					t.Errorf("an error in Go: %v", err)
+				}
+				is(ctx, tx, "after an error in Go", ada.String())
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			err = d.Tx(WithViewer(itestCtx(t), ada), org, func(ctx context.Context, tx *OrgTx) error {
+				if err := tx.SetStatementTimeout(ctx, 20*time.Millisecond); err != nil {
+					return err
+				}
+				return tx.asSystem(ctx, func() error { _, err := tx.tx.Exec(ctx, "SELECT pg_sleep(5)"); return err })
+			})
+			if !IsTimeout(err) {
+				t.Errorf("a read that takes too long: %v", err)
+			}
+			if err := d.Tx(WithShared(itestCtx(t)), org, func(ctx context.Context, tx *OrgTx) error {
+				is(ctx, tx, "the next transaction", sharedViewer)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

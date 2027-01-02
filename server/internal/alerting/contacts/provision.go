@@ -168,7 +168,7 @@ func (s *Service) hbSeal(ctx context.Context, tx *store.OrgTx, rc *core.RequestC
 			return nil, err
 		}
 	}
-	refs, err := s.sec.ApplyAll(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: id}, inputs)
+	refs, err := s.sec.ApplyAll(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: id, RequestID: rc.RequestID}, inputs)
 	if err != nil {
 		return nil, err
 	}

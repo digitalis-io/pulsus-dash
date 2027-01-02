@@ -11,6 +11,7 @@
  * `page: 'log-patterns-loaded'` (#377) starts in Lines over lines of 240 templates (`loadedLine`),
  * whose route answers `pipeline`, then the loaded source's statuses (`loadedPatternsApi`);
  * `?page=log-scrollbar` (#379): 10 000 lines, the minimap off (the scrollbar column), at row 5 000.
+ * `page: 'log-own-time'` (T26-012): lines with and without a time of their own, with `compact` as on a phone.
  * From #379 the harness reads the list's position and its frames (`position`, `markFrames`,
  * `frames`); `jsonWide` makes every tenth `log-json` entry a 150-key object, and `chain` puts the
  * stream in a 400 px box over 2 000 px of filler, so the page scrolls (`e2e:log-fling`).
@@ -33,6 +34,7 @@ import { useShellRoute } from '../shell/useShellRoute';
 import { dedupeLevel, dedupeLine } from './logDedupeLines';
 import { jsonLine, jsonWideLine } from './logJsonLines';
 import { loadedLine, loadedPatternsApi, logPatternsFixture } from './logPatternsFixture';
+import { ownTimeLine } from './logOwnTimeLines';
 import { createSynthLogApi, type SynthLogApi } from './logSynth';
 import { cx } from '../kit/cx';
 import styles from './LogStreamBenchPage.module.css';
@@ -62,7 +64,10 @@ interface LogStreamBenchConfig {
    *  synth lines; `log-dedupe` (#372): runs of equal lines (`dedupeLine`); `log-patterns` (#376):
    *  the bench's lines, shown as the patterns of `logPatternsFixture`; `log-patterns-loaded`
    *  (#377): lines of 240 templates, the loaded source over them; else the bench's lines. */
-  readonly page?: 'log-json' | 'log-dedupe' | 'log-patterns' | 'log-patterns-loaded';
+  readonly page?:
+    'log-json' | 'log-dedupe' | 'log-patterns' | 'log-patterns-loaded' | 'log-own-time';
+  /** As on a phone (T26-012); default false. */
+  readonly compact?: boolean;
   /** Filter lines text at first (#729, `golden:log-stream log-context`); default none. */
   readonly filter?: string;
   /** Context lines at first, with `filter` (#729); default None. */
@@ -292,6 +297,7 @@ export function LogStreamBenchPage(): JSX.Element {
         : {}),
       ...(config.page === 'log-dedupe' ? { lineOf: dedupeLine, levelOf: dedupeLevel } : {}),
       ...(config.page === 'log-patterns-loaded' ? { lineOf: loadedLine } : {}),
+      ...(config.page === 'log-own-time' ? { lineOf: ownTimeLine } : {}),
       ...repeated,
       latencyMs: 0,
       ...(levelOf === undefined ? {} : { levelOf }),
@@ -378,6 +384,7 @@ export function LogStreamBenchPage(): JSX.Element {
         label={t('logStreamBench.list')}
         wrap={wrap}
         onWrapChange={setWrap}
+        compact={config.compact ?? false}
         minimap={minimap}
         onMinimapChange={setMinimap}
         prettify={prettify}

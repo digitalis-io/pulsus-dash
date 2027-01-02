@@ -26,7 +26,7 @@ An entry needs a diff that is valid JSON and that `jsonb` takes: no `\u0000`, no
 | `resource_kind`, `resource_id` | What it is about, by uid, or by id for a kind without one |
 | `subject_id` | The thing's own id, for **boards, folders, contact points and saved queries**. Their uid can go to another thing after they are deleted; the id can't. `*.uid.free` has the id of the one that gave the uid up. Null for every other kind, and in entries from before [migration 57](database.md#schema-migration-57) |
 | `subject_version` | The version of a board that the change made: `board.create`, `.update` and `.restore`. Null for any other action |
-| `diff` | A JSON Patch, or for some actions an object. None for what is in a Personal area |
+| `diff` | A JSON Patch, or for some actions an object. What is done in a Personal area has that of Shared ([ADR-0106](../../designs/adr/0106-the-audit-log-tells-everything-to-administrators.md)); entries from before have none. Entries from before 2 January 2027 (#1038) don't say in which folder a board was made, nor that a rule started paused or in a folder: that they say nothing of it means nothing |
 | `request_id` | The request |
 | `prev_hash`, `hash` | The chain |
 | `reason`, `on_behalf_of` | Nothing writes them |
@@ -132,9 +132,9 @@ have their diff, which are small ones; the others say whether there is one (`Has
 
 - **Paging.** An entry's time is its place, since each is strictly after the one before in its organisation. `Before` is the time of the last entry of the page before.
 - **Filters** (`core.AuditFilter`) all hold together. `Changes` and `Kinds` become a set of actions; an action outside `core.AuditActions` is found only without them, or with every kind of change.
-- **`Subject`** is by the thing's own id. **`Resource`** is by kind and uid, and for boards, folders, contact points and saved queries it means the thing **in Shared** that has the uid now,
+- **`Subject`** is by the thing's own id. **`Resource`** is by kind and uid, and for boards, folders, contact points and saved queries it means the thing that has the uid now, in whichever area and
   deleted or not: the entries with its id, and of those without an id the ones since it was made, but no `*.uid.free`, which is about the thing before. Without such a thing nothing is found.
-- **The same for everybody** who asks: a Personal area isn't looked into, not even one's own.
+- **The same for everybody** who asks.
 - **After 5 s** a read ends; `store.IsTimeout` tells it.
 
 | Filter | Index, read from its end |
@@ -156,19 +156,18 @@ Everything goes through `views`, the one place that decides what may be said, th
 
 - **Names are those of now**, read in the snapshot of the page by one statement (`AuditThings`). An entry without a subject goes by its uid, if the thing that has that now is older than the entry.
   Of an `*.uid.free` without one nobody can tell.
-- **`exists`** is left out for annotations, secrets, data keys and instances of alerts: no statement looks them up, so nobody can say. A new kind needs its place in `AuditThings` or there (`names.name`).
-- **Withheld** is an entry about a board, folder or saved query that `AuditThings` doesn't give: it isn't in Shared now, or nobody can tell which it was. Then there is no name, `facts`, `values` and
-  diff, and `hasDiff` is false. It is the same **for everybody, the owner too**: no statement asks who is reading.
-- **Deleted things.** When the area of somebody who left is shared, what was deleted in it comes along into Shared. So a deleted board has a name only if everybody could see its deletion
-  (`everybodys` in `HistoryBoard`, T11-031), and a deleted folder only if its `folder.delete` has a diff, as in Shared alone. A folder deleted before migration 57 has no subject there and is withheld. A deleted saved query
-  leaves no row, so it always is.
-- **Facts** are those of the board's history (`board_versions.changes`), if that version and the one before were written in Shared.
+- **`exists`** is left out for annotations, secrets, data keys and instances of alerts: no statement looks them up, so nobody can say; and of an entry without a subject that may be about an earlier thing with the uid. A new kind needs its place in `AuditThings` or there (`names.name`).
+- **Everything is told**, of Personal areas too, and the same to everybody who may read the log. `owner` says whose Personal area a thing is in now, or was in when it was deleted.
+- **Read as the server.** The database hides other people's Personal rows from the caller. So `AuditThings`, `AuditFacts`, `AuditSubjectOf` and `LeaverBoards` run in `OrgTx.asSystem`, which sets the viewer for that one read and puts it back. The transaction is bound for the caller, so it is refused
+  for the local principal once sign-in is on, and the routes answer as signed out (`TestAuditKeepsSignInGuard`). Nothing else may use `asSystem`; `systemStatements` has its statements.
+- **Entries from before** have no diff of what was personal then. A deleted saved query leaves no row; its name is the title in its `saved_query.delete`, if that has a diff, and its `owner`, if the area there is `personal`, who deleted it: nobody else can.
+- **Facts** are those of the board's history (`board_versions.changes`), of versions written in private too.
 - **Values** are the members of the diff that `core.AuditValues` lists for the action.
 - **Every diff is masked again** (`core.MaskAuditDiff`), for entries from before the mask.
 - **Labels are masked as the API of their own thing masks them**, by the organisation's [redaction policy](redaction.md) of now, for everybody and in old entries too (`auditlog/mask.go`): the conditions in the scope
   of a silence by `silences.Scope.Masked`, which the silences use as well, and the names of alert rules and incidents. An alert that a silence names is stored as a hash over its labels, which a guess could confirm: it always reads `[redacted-hash]`.
   What their own API shows as it is stays so here: the spec of a rule, the routes of the notification policy with their quiet hours, templates, annotations and the reason of a silence; of contact points see [the mask](#the-mask).
-- **If the policy can't be used**, as a newer release wrote it, every entry about a silence is withheld, and rules and incidents have no name. The rest of the log is answered: it says who changed the policy. If the database
+- **If the policy can't be used**, as a newer release wrote it, every entry about a silence is withheld (the only ones that ever are), and rules and incidents have no name. The rest of the log is answered: it says who changed the policy. If the database
   fails to give the policy, the whole answer is a 503. Nothing is ever shown unmasked instead.
 - Tokens have a name until 90 days after their end.
 
@@ -211,11 +210,41 @@ A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check fo
 | `access` | sign-in, sessions, refusals, exports |
 | `system` | keys and retention |
 
+## A new route
+
+`auditRoutes` (`server/cmd/pulsus-dash/auditroutes_test.go`) has every route that isn't a GET, and the GETs that write an entry; `auditCommands` has every command that `run` takes. `TestAuditRoutes` and `TestAuditCommands` fail for one that isn't there. Enter a new one as
+
+- `changes(…)` with the actions that it can leave, and add what it does to `auditSteps` or the list that it belongs to, or to `commands`, in `auditcomplete_itest_test.go`;
+- `reads(…)` with the reason why it changes nothing that is kept, and in `auditReads` a body that it answers;
+- `own`, only for a preference that nobody else sees.
+
+`TestAuditEveryChange` carries out each step against a whole server, as a person and with a token, and a few as anybody while there is no sign-in. It compares
+
+- the entries: action, resource, subject, version, who, with which token, from which address, by which request;
+- **the rows that change**, by a trigger on every table: the step names each one and, of a row that was there, the columns that somebody decides about: `~users:$user(display_name)`. So a second change beside the first is told, whatever entry is there,
+  in the same row too. With `DASH_AUDIT_ROWS_OUT=1` and `-v` the test's log has what each step changed, in the form of `rows`, and what its entries say. Read it before you enter it;
+- **what the diff says** with those rows: a patch, applied to what was, has to give what is, and each member of an object has to be as the row is. What changed and no entry tells is an error, and so is what an entry tells and nothing changed;
+- that all of a step, its rows and its entries, is in one transaction.
+
+**Where a column is told** is in `auditTables` (`auditdiff_itest_test.go`), and a new column of its tables has to be entered there: in `tells` with the member of the diff, in `acts` with the actions that say it by themselves, or in `rest` if nobody decides about it.
+A table whose rows only follow from what is told is in `auditFollows`. A member of a diff that no column has is in `auditAlso`, with what it has to be.
+
+First it tries the step in every way that must leave nothing: by somebody who may not, of something that isn't there, with an old version, with a wrong body, and while the log takes no entry, which must undo the change. What only reads must answer and change nothing; `unanswered` has those that can't here, and why.
+
+**What may change without an entry** is in `unrecorded`, and in `byServer` for what a server does for itself (`store.WithSystem`): evaluating, delivering, opening incidents. In the transaction of a request the same tables are held to the step, and who took or resolved an incident (`byPeople`) needs an entry whoever writes it. In a transaction in which the server makes a key of its own only the rows of keys are excused. A new table is held to an entry without being entered anywhere.
+
+**What it doesn't see:**
+
+- a change that no step, command or server makes in the test: a route that changes something only with a certain body needs a step for it;
+- the members that `auditAlso` has without a check, and columns in `rest`, but for what lists show of a board or a rule (title, tags, kind), which is held to the newest version: a writer's own test has to hold them. `TestPolicyAudit` holds which routes and inhibition rules changed, `TestSilenceEndWindowOrAll` what was ended of a silence;
+- what isn't told on purpose: e-mail addresses, and what rules of the redaction policy look for;
+- `TRUNCATE` and dropped partitions, which fire no row trigger;
+- the first `migrate`: it makes the organisation and its tenant before anybody can read a log, and leaves no entry.
 
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestAuditHashStored`, `TestAuditHashForm`, `TestAuditMatchOfOld`, `TestSpelled`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere`, `TestAuditCheckRoute` (`gateway`); `TestAuditCheck`, `TestAuditCheckOld`, `TestAuditCheckBeside`, `TestAuditCheckMany`, `TestAuditCheckBefore`, `TestAuditCheckLate`, `TestAuditCheckBetween`, `TestAuditCheckAllAnew`, `TestAuditCheckExpect` (`auditlog`); `TestAuditCheckCommand` (`cmd/pulsus-dash`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalTold`, `TestAuditOldPersonalEntries`, `TestAuditKeepsSignInGuard`, `TestAuditOpensNothingElse`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere`, `TestAuditCheckRoute` (`gateway`); `TestAuditCheck`, `TestAuditCheckOld`, `TestAuditCheckBeside`, `TestAuditCheckMany`, `TestAuditCheckBefore`, `TestAuditCheckLate`, `TestAuditCheckBetween`, `TestAuditCheckAllAnew`, `TestAuditCheckExpect` (`auditlog`); `TestAuditCheckCommand` (`cmd/pulsus-dash`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestAuditRoutes`, `TestAuditCommands`, `TestAuditEveryChange`, `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 

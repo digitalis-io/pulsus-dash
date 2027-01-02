@@ -21,6 +21,12 @@ While names are whole, the sidebar widens by itself when you open a folder with 
 window. Dragged almost to the left, it collapses. With the keyboard, go to the edge with Tab: the arrow keys move it, and Enter
 switches. The width is kept in this browser.
 
+**More room for the boards.** Drag the line under the list of boards, above **Service map**, down or up. The boards then keep that height, and
+the entries below them scroll in what is left; **Admin**, the data source and **Collapse sidebar** stay where they are. A double click on the line
+goes back to the usual height. With the keyboard, go to the line with Tab: **↑** and **↓** move it (with Shift in bigger steps), **Home** and
+**End** make the list as low or as high as it can be, and **Enter** goes back. The height is kept in this browser. A lower window shows less of it, and
+all of it again once it is higher. The collapsed sidebar, the phone's menu and very low windows have no such line.
+
 **On a phone** the page has the whole screen. The button at the top left opens the menu over it; choosing a page, a tap beside the
 menu or its **✕** closes it.
 
@@ -122,6 +128,7 @@ click it to go there. Personal opens by itself once something is in it.
 **Who sees Personal** depends on whether people sign in on your server:
 
 - **You sign in:** only you. Nobody else finds, opens or links to your personal boards, administrators included; they see how many you have.
+  What you do in them is in the [audit log](audit-log.md), with names and what you changed: administrators read it there, and nothing else of them opens to them.
   **An administrator can't open it, but can get in as you:** by giving you a new temporary password and signing in with it, or can
   disable you and move your boards to Shared. Both are in the audit log, and you notice, since you are signed out.
   Moving a shared board to Personal takes it from everybody else, so you are asked first.
@@ -160,7 +167,7 @@ Type a part of a name to find one, without its accents if you like; where not ev
 
 - **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose. If the board doesn't come back then, or you choose another place for it after that, the folder that was made stays where it is, and the page says so; delete it if you don't need it. If a folder of that name is there already, choose that one.
 - **Link is taken by “…”**: another board has the old link by now. This one gets a new link, and the old one stays with the other board.
-- **Only you see it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
+- **Only you can open it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
 - A board comes back into the area it was in, Shared or Personal. To change that, move it afterwards. What somebody else deleted in their Personal area isn't in your list.
 - If somebody else has brought it back meanwhile, the page says that it isn't deleted any more. If no answer comes, it says that this isn't known; you can press again, nothing happens twice.
 
@@ -627,7 +634,7 @@ named "Log lines: `<panel>`", **newest first**:
   JSON** (off unless set), **Dedupe** (Off, Exact, Numbers or Signature), **Show** (Lines unless
   set to Patterns), **Baseline** (7 days earlier unless set to Previous window or 1 day earlier) and
   **Row labels**, label names separated by commas
-  (up to 8, such as `app, pod`), shown as `name=value` after each line's time. They are saved with
+  (up to 8, such as `app, pod`), shown as `name=value` before each line's text. They are saved with
   the board, and the panel starts from them each time the board opens. A server that does not know
   them yet refuses the save with "This server does not support saved log display options yet".
 - The order, wrap, **Display** items, **Show** and **Baseline** in the panel's own toolbar belong to

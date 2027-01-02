@@ -1,5 +1,6 @@
 /** An entry of the audit log in words (ENT-018): what was done, and the few things that say most of it. What changed exactly is in `exactly.ts`. */
 import type { AuditEntry } from '../../../api/audit';
+import { LOCAL_USER } from '../../../api/sessionGate';
 import { ApiError } from '../../../api/types';
 import { formatMoment } from '../../../i18n/format';
 import { auditActions } from '../../../i18n/messages.audit';
@@ -35,12 +36,25 @@ export function beside(e: AuditEntry, { now, timeZone }: When): string {
   const role = pair('role');
   if (role !== null) out.push(tau('role', { from: roleName(role[0]), to: roleName(role[1]) }));
   if (typeof v['active'] === 'boolean') out.push(tau(v['active'] ? 'enabled' : 'disabled'));
+  const name = pair('name');
+  if (name !== null) out.push(tau('renamedTo', { from: String(name[0]), to: String(name[1]) }));
+  // Entries from before the log told names.
   if (v['name'] === true) out.push(tau('renamed'));
   if (v['everywhere'] === true) out.push(tau('everywhere'));
   if (e.action === 'retention_policy.update') out.push(keptFor(e.resource.id, v['from'], v['to']));
   if (v['format'] === 'csv' || v['format'] === 'jsonl') out.push(tau(v['format']));
   return out.join(', ');
 }
+
+/** In whose Personal area the thing is, or was when it was deleted; '': in none. The entry may be from when it was somewhere else. */
+export function place({ exists, owner }: AuditEntry['resource']): string {
+  if (owner === undefined) return '';
+  const name = owner.name || tau('unknown').toLowerCase();
+  return tau(exists === false ? 'personalLast' : 'personalNow', { name });
+}
+
+/** With sign-in off everybody is the local principal: `LOCAL_USER` in the session, and this id in the log. */
+const LOCAL_OWNER = '00000000-0000-0000-0000-000000000001';
 
 const PAGES: Readonly<Record<string, (id: string) => string>> = {
   board: (id) => `board/${id}`,
@@ -51,7 +65,13 @@ const PAGES: Readonly<Record<string, (id: string) => string>> = {
   user: () => 'admin/users',
   service_account: () => 'admin/users',
 };
-/** Where the thing is, below the tenant; null: it is gone, or has no page. */
-export function pageOf({ kind, id, exists }: AuditEntry['resource']): string | null {
-  return exists === true ? (own(PAGES, kind)?.(encodeURIComponent(id)) ?? null) : null;
+/** Where the thing is, below the tenant; null: it is gone, has no page, or is in the Personal area of somebody else than `self`, whom alone it opens to. */
+export function pageOf(
+  { kind, id, exists, owner }: AuditEntry['resource'],
+  self: string,
+): string | null {
+  return exists === true &&
+    (owner === undefined || owner.id === (self === LOCAL_USER ? LOCAL_OWNER : self))
+    ? (own(PAGES, kind)?.(encodeURIComponent(id)) ?? null)
+    : null;
 }

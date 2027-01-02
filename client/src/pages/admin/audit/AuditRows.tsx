@@ -16,7 +16,7 @@ import rows from '../../shared/history/Rows.module.css';
 import type { AuditParams } from '../../../state/useAuditParams';
 import styles from './Audit.module.css';
 import { refusedLines, refusedOf } from './refused';
-import { beside, pageOf, sentence } from './auditText';
+import { beside, pageOf, place, sentence } from './auditText';
 import { exactly } from './exactly';
 import { tau } from './words';
 
@@ -60,9 +60,8 @@ function What({ entry: e, context }: { entry: AuditEntry; context: AuditContext 
     // An entry never changes; what may be told of it does.
     staleTime: 60_000,
   });
-  // What the list was told may be older: by now it may be in Personal.
-  if (e.withheld || (isAsked && q.data?.withheld === true))
-    return <p>{tau(e.resource.kind === 'silence' ? 'withheld.silence' : 'withheld')}</p>;
+  // What the list was told may be older: by now the masks may be out of order.
+  if (e.withheld || (isAsked && q.data?.withheld === true)) return <p>{tau('withheld.silence')}</p>;
   if (isAsked && q.data === undefined)
     return q.isError ? (
       <p role="alert">{tau('entry.failed')}</p>
@@ -96,12 +95,20 @@ function What({ entry: e, context }: { entry: AuditEntry; context: AuditContext 
 function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContext }): JSX.Element {
   const ms = Date.parse(e.at);
   const { actor, token, resource } = e;
-  const page = pageOf(resource);
+  const page = pageOf(resource, context.self);
   const about: readonly (readonly [string, ReactNode])[] = [
     [tau('when'), `${formatDate(ms, context.timeZone)}, ${formatTime(ms, context.timeZone)}`],
     ...(e.address === undefined || refusedOf(e) !== null
       ? []
       : [[tau('from'), e.address] as const]),
+    ...(resource.owner === undefined
+      ? []
+      : [
+          [
+            tau(resource.exists === false ? 'areaOf.last' : 'areaOf.now'),
+            resource.owner.name || tau('unknown'),
+          ] as const,
+        ]),
     ...(token === undefined ? [] : [[tau('withToken'), token.name ?? token.id] as const]),
     ...(resource.id === '' ? [] : [[tau('id'), resource.id] as const]),
     ...(e.requestId === undefined ? [] : [[tau('request'), e.requestId] as const]),
@@ -172,6 +179,7 @@ export function AuditRow({
   const [first] = facts;
   const left = facts.length - 1 + (e.facts?.more ?? 0);
   const aside = beside(e, context);
+  const where = place(e.resource);
   const kind = e.action.endsWith('.refused') ? 'refused' : MARKS[e.change];
   return (
     <li
@@ -210,6 +218,11 @@ export function AuditRow({
               onPress={toggle}
               isSecond
             />
+          )}
+          {where !== '' && (
+            <span className={cx(rows['aside'])}>
+              <Plain text={where} />
+            </span>
           )}
         </div>
         <Who author={e.actor} context={context} />

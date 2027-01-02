@@ -47,7 +47,17 @@ export function withIds(t: PolicyTree): PolicyTree {
       };
     });
   };
-  return { ...t, routes: walk(t.routes ?? [], 'r') };
+  const of = (ms: PolicyRoute['matchers']): string[] =>
+    (ms ?? []).map((m) => m.name + m.op + m.value).sort();
+  const inhibitRules = t.inhibitRules?.map((r) => ({
+    ...r,
+    id: JSON.stringify([of(r.sourceMatchers), of(r.targetMatchers), [...(r.equal ?? [])].sort()]),
+  }));
+  return {
+    ...t,
+    routes: walk(t.routes ?? [], 'r'),
+    ...(inhibitRules === undefined ? {} : { inhibitRules }),
+  };
 }
 
 const NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;

@@ -1,6 +1,6 @@
 /**
  * What the menu remembers of the board tree (#877): whether Boards is open, the folders the user
- * opened, the areas they opened or closed (#879), and how many rows it showed, so the menu can keep their space until they are in. In
+ * opened, the areas they opened or closed (#879), how many rows it showed, so the menu can keep their space until they are in, and the height the user gave it. In
  * `localStorage`, guarded as the sidebar's state; a first visit has Boards open and folders closed.
  */
 export const TREE_KEY = 'pulsus-dash.boardTree';
@@ -12,6 +12,8 @@ export interface TreeMemory {
   readonly areas: Readonly<Record<string, boolean>>;
   /** Null: never shown here. */
   readonly rows: number | null;
+  /** The height the person gave the tree, in px (`BoardsHeight`); null: the usual one. */
+  readonly height: number | null;
 }
 
 /** Blocked or broken storage reads as nothing: the first visit's state. */
@@ -35,6 +37,7 @@ export function readTreeMemory(storage: Storage | null): TreeMemory {
       ),
     ),
     rows: typeof v?.rows === 'number' && v.rows >= 0 ? v.rows : null,
+    height: typeof v?.height === 'number' && v.height > 0 ? v.height : null,
   };
 }
 

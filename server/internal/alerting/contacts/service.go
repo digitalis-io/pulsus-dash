@@ -415,7 +415,7 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 			return &core.ContactPointConflictError{Reason: core.ConflictUIDTaken}
 		}
 		dests := destinationsOf(p)
-		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: id}, p)
+		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: id, RequestID: rc.RequestID}, p)
 		if err != nil {
 			return err
 		}
@@ -546,7 +546,7 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		}
 		p.clearFields(fields)
 		dests := destinationsOf(p)
-		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p)
+		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID, RequestID: rc.RequestID}, p)
 		if err != nil {
 			return err
 		}
@@ -695,7 +695,7 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		if !u.forDelete.Deletable {
 			return errHeld
 		}
-		if _, err := s.sec.DeleteOwner(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}); err != nil {
+		if _, err := s.sec.DeleteOwner(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID, RequestID: rc.RequestID}); err != nil {
 			return err
 		}
 		if row.IsHeartbeat {

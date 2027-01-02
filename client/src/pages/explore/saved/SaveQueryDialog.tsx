@@ -206,7 +206,7 @@ export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {
             {tsq(area === 'shared' ? 'save.shares' : 'save.takes')}
           </p>
         )}
-        {area === 'personal' && isPrivate === false && <NotPrivate />}
+        {area === 'personal' && isPrivate !== undefined && <NotPrivate isPrivate={isPrivate} />}
         {about !== null && <p className={cx(styles['note'])}>{about}</p>}
         {leftOut !== null && <p className={cx(styles['note'])}>{leftOut}</p>}
         {wrong !== null && !wrong.atName && (

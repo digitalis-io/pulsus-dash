@@ -19,9 +19,9 @@ import (
 
 // systemStatements are the statements that may say system: locks and writes after a visible read, and
 // the tag repair, which answers nothing. InsertSavedQuery has no row to compare yet, and ShareLocalSavedQueries is the day sign-in is
-// turned on, for nobody.
+// turned on, for nobody. The three Audit statements and LeaverBoards are the audit log's, which tells everything to administrators (ADR-0106).
 var systemStatements = []string{
-	"BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "FolderInUse", "FreeBoardUID", "HoldFolder", "InsertBoard", "InsertBoardEvents", "InsertBoardVersion", "InsertFolder", "InsertSavedQuery", "KeepPrivateDeleted", "LockBoardRow", "LockDeletedBoard", "LockFolderTree",
+	"AuditFacts", "AuditSubjectOf", "AuditThings", "BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "FolderInUse", "FreeBoardUID", "HoldFolder", "InsertBoard", "InsertBoardEvents", "InsertBoardVersion", "InsertFolder", "InsertSavedQuery", "KeepPrivateDeleted", "LeaverBoards", "LockBoardRow", "LockDeletedBoard", "LockFolderTree",
 	"MoveBoardHead", "MoveFolderPaths", "RepairBoardTags", "ReparentBoards", "ReparentFolders", "ReturnBoard", "RootFolderID", "SetBoardFolder",
 	"SetFolder", "SetFolderUID", "ShareBoards", "ShareLocalSavedQueries", "SoftDeleteBoard", "SubtreeFolders",
 }
