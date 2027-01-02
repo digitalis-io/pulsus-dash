@@ -8,6 +8,21 @@ import styles from './ReadBars.module.css';
 /** From here on a read is slow. */
 export const SLOW_MS = 3_000;
 
+/** The seconds since it came to be; 0 until the read is slow. */
+export function useSlow(): number {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const id = setInterval(() => {
+      setSeconds(Math.floor((performance.now() - start) / 1000));
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  }, []);
+  return seconds * 1000 < SLOW_MS ? 0 : seconds;
+}
+
 /** A slow read says so, how long it takes, and offers less to read or to stop. Give it the read's key. */
 export function SlowRead({
   more = '',
@@ -21,17 +36,8 @@ export function SlowRead({
   /** Null: nothing that could be stopped. */
   readonly onStop: (() => void) | null;
 }): JSX.Element | null {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const start = performance.now();
-    const id = setInterval(() => {
-      setSeconds(Math.floor((performance.now() - start) / 1000));
-    }, 1000);
-    return () => {
-      clearInterval(id);
-    };
-  }, []);
-  if (seconds * 1000 < SLOW_MS) return null;
+  const seconds = useSlow();
+  if (seconds === 0) return null;
   return (
     <div className={cx(styles['bar'])} data-slow-read="">
       {/* Said once: a count that goes on is no news. */}

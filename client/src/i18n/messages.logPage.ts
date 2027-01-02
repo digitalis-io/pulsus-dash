@@ -222,7 +222,6 @@ export const logPageMessages = {
   'time.last15': 'Last 15 minutes',
   'time.last24': 'Last 24 hours',
   'time.last7d': 'Last 7 days',
-  'stopped.old': 'These are the lines from before.',
   'unread.title': 'This query can’t be read',
   'unread.detail': 'What is wrong is said under its text. Correct it there, or start again.',
   'unread.again': 'Start again',

@@ -40,9 +40,10 @@ export const forPanel = (now: DrawnNow): readonly DrawnQuery[] =>
   now.queries.filter((q) => !['blank', 'hidden', 'unrun'].includes(q.state));
 
 /** Why the page can't be put on a board just now, and because of which query; null: it can. */
-export function whyNoPanel(
-  now: DrawnNow,
-): { readonly why: 'most' | 'text' | 'reading' | 'failed'; readonly letter: string } | null {
+export function whyNoPanel(now: DrawnNow): {
+  readonly why: 'most' | 'text' | 'reading' | 'stopped' | 'failed';
+  readonly letter: string;
+} | null {
   const all = forPanel(now);
   if (all.length > MOST_ON_PANEL) return { why: 'most', letter: '' };
   const text = all.find((q) => q.shown?.result.kind === 'string');
@@ -50,6 +51,8 @@ export function whyNoPanel(
   // The kind of chart, the unit and the axis come with the answer: without it the panel would keep a guess.
   const out = all.find((q) => q.state === 'reading');
   if (out !== undefined) return { why: 'reading', letter: out.letter };
+  const stopped = all.find((q) => q.state === 'stopped');
+  if (stopped !== undefined) return { why: 'stopped', letter: stopped.letter };
   const failed = all.find((q) => !q.isOwn);
   return failed === undefined ? null : { why: 'failed', letter: failed.letter };
 }

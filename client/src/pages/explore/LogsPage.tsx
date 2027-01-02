@@ -57,6 +57,7 @@ import type { Refusal as RunRefusal } from '../../explore/useExploreRun';
 import { useLogqlModules } from '../../explore/useLogqlModules';
 import { useLogsVolume } from '../../explore/useLogsVolume';
 import { tl } from '../../i18n/messages.logPage';
+import { tw } from '../../i18n/messages.queryFrame';
 import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
 import { Button } from '../../kit/Button';
@@ -717,7 +718,7 @@ function LogsView(): JSX.Element {
     />
   );
   const over = stopped ? (
-    <Stopped old={shown.pager !== null ? tl('stopped.old') : ''} onAgain={onRerun} />
+    <Stopped old={shown.pager !== null ? tw('stopped.old') : ''} onAgain={onRerun} />
   ) : input !== null && (state === null || state.phase === 'pending') ? (
     <SlowRead
       key={runKey}
