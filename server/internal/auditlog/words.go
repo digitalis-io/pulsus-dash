@@ -12,7 +12,7 @@ import (
 // holds both to the same.
 
 // actionWords is what was done, without who: {it} is the thing.
-var actionWords = map[string]string{
+var actionWords = map[string]string{ // #nosec G101 -- words about secrets, none of them one
 	"board.create":                 "Made {it}",
 	"board.update":                 "Changed {it}",
 	"board.move":                   "Moved {it}",
