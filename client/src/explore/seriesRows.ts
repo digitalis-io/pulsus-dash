@@ -18,6 +18,8 @@ export interface SeriesRow {
   readonly name: string;
   /** What tells it from the others, where there is little room (`shortNames`); else its name. */
   readonly short?: string;
+  /** The least that tells it from the others, for a narrow row. */
+  readonly brief?: string;
   readonly colourIndex: number | null;
   /** The last non-NaN value; `null` when none. */
   readonly last: number | null;

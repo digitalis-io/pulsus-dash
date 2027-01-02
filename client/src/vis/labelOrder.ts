@@ -35,7 +35,7 @@ const placeOf = (name: string): number => {
 };
 
 /** Those of `names` that `labels` has: the metric, what a container is known by, the others by name, the long ones last. */
-export function inOrder(labels: Labels, names: readonly string[]): ShownLabel[] {
+export function inOrder(labels: Labels, names: readonly string[], _shown?: unknown): ShownLabel[] {
   return names
     .flatMap((name): ShownLabel[] => {
       const value = labels[name] ?? '';
@@ -50,3 +50,8 @@ export function inOrder(labels: Labels, names: readonly string[]): ShownLabel[] 
         (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
     );
 }
+
+export const shownValues =
+  (_all: readonly Labels[], _most?: number) =>
+  (_name: string, value: string): string =>
+    cutMiddle(value);
