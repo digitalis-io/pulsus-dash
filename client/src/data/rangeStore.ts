@@ -1023,20 +1023,25 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   };
 
   /**
-   * The flanks of a line view whose visible run is fresh, then, once armed, its ladder (Part B,
+   * The flanks of a line view whose visible run is fresh (an `answered` view's is read first), then, once armed, its ladder (Part B,
    * #562). A relative refresh does not refetch them: their buckets are kept while
    * `prefetchFresh`, and a job in flight at an anchor up to `PREFETCH_MAX_AGE_MS` older covers its
    * buckets (`prefetchCovering`).
    */
   advance = (v: RangeView): void => {
     if (!v.line || !leaseValid(v.id.tenant) || v.id.scope !== scopeOf(v.id.tenant)) return;
-    const i = idents.get(v.idKey);
-    if (i === undefined || i.bypassed || i.flanksStopped) return;
-    const visibleFresh = bucketsOf(v.visible).every((k) => {
+    const i = v.answered === true ? identOf(v.id, v.idKey) : idents.get(v.idKey);
+    if (i === undefined || isBypassed(i, v) || i.flanksStopped) return;
+    const missing = bucketsOf(v.visible).filter((k) => {
       const s = i.buckets.get(k);
-      return s !== undefined && fresh(k, s, v);
+      return s === undefined || !fresh(k, s, v);
     });
-    if (!visibleFresh) return;
+    if (missing.length > 0) {
+      if (v.answered !== true || now() < i.heavyUntil) return;
+      const need = missing.filter((k) => prefetchCovering(i, k, v) === null);
+      for (const r of requestsFor(need, v.id.stepMs)) submit(i, r, v, 'prefetch', 'flank');
+      return;
+    }
     let flanksDone = true;
     for (const f of v.flanks) {
       const need: number[] = [];

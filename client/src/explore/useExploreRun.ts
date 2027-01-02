@@ -321,7 +321,12 @@ export function useExploreRun(a: RunInput): ExploreRun {
     mine !== null
       ? mine.outcome.planned.top === undefined
       : planned !== null && !bypassed && store.peek(planned)?.stale.length === 0;
-  const view = bypassed || (most !== null && !isWhole) ? null : planned;
+  // Its first answer came in one request: the store reads its parts behind it, and then what lies beside them.
+  const isAnswered = most !== null && mine?.run === askedRun && mine.outcome.scope === undefined;
+  const view = useMemo(() => {
+    if (planned === null || bypassed || (most !== null && !isWhole)) return null;
+    return isAnswered ? { ...planned, answered: true } : planned;
+  }, [planned, bypassed, most, isWhole, isAnswered]);
   // What a source that doesn't give all series said is repeated while the same range moves on, and no longer.
   const [told, setTold] = useState<(Known & { readonly many: Many }) | null>(null);
   const isNow = (k: Known | null): boolean =>
