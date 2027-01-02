@@ -259,9 +259,13 @@ func TestAuditPersonalTold(t *testing.T) {
 			t.Errorf("in whose area: %s", got)
 		}
 		// All entries of the deleted query say it, in every form.
-		_, of := e.audit(adi, "subject="+storetest.QueryString(t, e.tdb.SuperURL, "SELECT subject_id::text FROM audit_events WHERE action = 'saved_query.delete' AND resource_id = 'r'"))
+		subject := "subject=" + storetest.QueryString(t, e.tdb.SuperURL, "SELECT subject_id::text FROM audit_events WHERE action = 'saved_query.delete' AND resource_id = 'r'")
+		_, of := e.audit(adi, subject)
 		if owner := fmt.Sprintf(`"owner":{"id":%q,"name":"Ada Okafor"}`, e.ada.ID); strings.Count(of, owner) != 6 { // two entries in the list, by themselves and in the export
 			t.Errorf("whose the deleted query was: %s", of)
+		}
+		if table := e.may(adi, "GET", "/audit/export?format=csv&"+subject, ""); strings.Count(table, "Ada Okafor") != 4 { // who did it, and whose it was
+			t.Errorf("whose the deleted query was, as a table: %s", table)
 		}
 		for _, s := range []string{"board.create Left to all", "board.create Mark 11 gone", "board.delete Mark 11 gone", "folder.delete Mark 12 gone", "saved_query.create Mark 8", "folder.create Mark 5",
 			"board.delete Seen by all gone", "folder.delete Seen folder gone", "user.boards_share Lee"} {
