@@ -472,6 +472,8 @@
 .days {
   position: absolute;
   inset: var(--dates) 0 0 var(--hours);
+  /* Its height is a day: `100cqh` in a block. */
+  container-type: size;
   cursor: pointer;
 }
 
@@ -554,6 +556,37 @@
   overflow: hidden;
 }
 
+/* It is drawn as high as its time is, but taken hold of in no less than 24 px: around it, and within the day. */
+.week .block {
+  --high: max(var(--h) * 100cqh - var(--border-hairline), var(--space-1) + var(--space-0-5));
+  --hold: max(var(--high), var(--size-target-min));
+  --hold-top: clamp(
+    var(--y) * -100cqh,
+    (var(--high) - var(--hold)) / 2,
+    (1 - var(--y)) * 100cqh - var(--hold)
+  );
+
+  overflow: visible;
+}
+
+.week .block::before {
+  position: absolute;
+  top: var(--hold-top);
+  right: 0;
+  left: 0;
+  height: var(--hold);
+  content: '';
+}
+
+/* Over what is taken hold of, and no way through to it. */
+.words {
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .other {
   padding: var(--space-0-5) calc(var(--space-1) + var(--border-hairline));
   border-radius: var(--radius-xs);
@@ -601,10 +634,13 @@
 }
 
 .week .block[data-thin] {
-  display: flex;
-  align-items: center;
   padding-block: 0;
   font-size: var(--font-size-xs);
+}
+
+.block[data-thin] .words {
+  display: flex;
+  align-items: center;
 }
 
 .week .block[data-thin] small {
@@ -612,9 +648,9 @@
 }
 
 .week .grip {
-  top: auto;
+  top: calc(var(--hold-top) + var(--hold) - var(--space-1) - var(--space-0-5));
   right: 0;
-  bottom: 0;
+  bottom: auto;
   left: 0;
   width: auto;
   height: calc(var(--space-1) + var(--space-0-5));
