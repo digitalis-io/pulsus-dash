@@ -807,7 +807,7 @@ function ChartFrameBody({
         : pinned;
     // T27-016 (#583): the tooltip is the host's (the card, the value text, the keys); a renderer
     // never sees it, so a tooltip-only change keeps the engine spec and with it the hover.
-    const untipped = coloured.kind === 'line' ? withoutTooltip(coloured) : coloured;
+    const untipped = withoutTooltip(coloured);
     if (untipped.kind !== 'line' || areaAllowed) return untipped;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = untipped.area === true ? { ...untipped, area: false } : untipped;
@@ -1968,6 +1968,9 @@ function ChartFrameBody({
           emphasis={ownEmphasis}
           mode={tip.mode}
           sort={tip.sort}
+          pairs={tip.pairs}
+          data={frameData}
+          lines={spec.kind === 'line'}
           plain={plainTooltip}
         />
       )}

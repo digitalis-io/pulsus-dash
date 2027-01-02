@@ -632,6 +632,8 @@ export type TooltipSort = 'none' | 'asc' | 'desc';
 export interface TooltipSpec {
   readonly mode: TooltipMode;
   readonly sort: TooltipSort;
+  /** Each line's own line of another time, by key and both ways: `single` has its value too. Absent = none. */
+  readonly pairs?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -742,6 +744,8 @@ export type VisSpec =
       readonly thresholds?: readonly ThresholdLine[];
       /** A board panel's alerts (#646): the tint and the lanes, as a line's, on the same time axis. */
       readonly alerts?: AlertPaint;
+      /** As a line's, host only. */
+      readonly tooltip?: TooltipSpec;
     }
   | {
       readonly kind: 'heatmap';
@@ -750,6 +754,8 @@ export type VisSpec =
       readonly countUnit: Unit;
       /** A panel's alerts (#856): the tint behind the cells and the band under the plot; no areas, no problem. */
       readonly alerts?: AlertPaint;
+      /** As a line's, host only. */
+      readonly tooltip?: TooltipSpec;
     }
   /**
    * With series data, a sparkline of the first series is drawn under the value (ADR-0022); with
@@ -818,8 +824,8 @@ export interface TimeHoverEvent {
   readonly lane?: string;
   /**
    * T27-016 (#583): of the rows with a finite drawn value, the key of the one drawn nearest the
-   * pointer's y, each on its own axis (the click's rule); ties to the earlier row. 2D line pointer
-   * hovers only.
+   * pointer's y, each on its own axis (the click's rule); ties to the earlier row. Of bars, the
+   * segment under the pointer, else the nearest one; of a heatmap, its bucket. 2D pointer hovers only.
    */
   readonly nearest?: string;
 }

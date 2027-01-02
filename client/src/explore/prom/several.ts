@@ -351,6 +351,32 @@ export function withEarlier(plan: FramePlan, e: Earlier, suffix: string): FrameP
   };
 }
 
+/**
+ * `plan` with a tooltip about the one line, bar or bucket under the pointer (T27-016), a line and its own of an earlier
+ * time together.
+ */
+export function withOneInTooltip(plan: FramePlan): FramePlan {
+  if (plan.data === null) return plan;
+  const { spec, data } = plan;
+  if (spec.kind !== 'line' && spec.kind !== 'bars' && spec.kind !== 'heatmap') return plan;
+  const keys = new Set(data.kind === 'series' ? data.series.map((s) => s.key) : []);
+  const pairs = [...keys].flatMap((k) => {
+    const other = earlierKey(k);
+    return other !== k && keys.has(other) ? [[k, other] as const] : [];
+  });
+  return {
+    ...plan,
+    spec: {
+      ...spec,
+      tooltip: {
+        mode: 'single',
+        sort: 'desc',
+        ...(pairs.length === 0 ? {} : { pairs: Object.fromEntries(pairs) }),
+      },
+    },
+  };
+}
+
 /** The kinds of chart that a line at a limit can be drawn on. */
 export const takesLimit = (kind: string | null): boolean => kind === 'line' || kind === 'bars';
 

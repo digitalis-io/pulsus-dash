@@ -16,16 +16,16 @@ export function resolveTooltip(o: VisOptions | undefined): TooltipSpec | null {
   return { mode: t.mode ?? TOOLTIP_DEFAULT.mode, sort: t.sort ?? TOOLTIP_DEFAULT.sort };
 }
 
-/** A line spec's `tooltip ?? TOOLTIP_DEFAULT`; every other kind `TOOLTIP_DEFAULT`. */
+/** The spec's `tooltip ?? TOOLTIP_DEFAULT` (a time chart's; a board stores it for a line only). */
 export function tooltipOf(spec: VisSpec): TooltipSpec {
-  return spec.kind === 'line' ? (spec.tooltip ?? TOOLTIP_DEFAULT) : TOOLTIP_DEFAULT;
+  return ('tooltip' in spec ? spec.tooltip : undefined) ?? TOOLTIP_DEFAULT;
 }
 
 /**
  * `spec` without its host-only `tooltip` (T27-016): what `ChartFrame` sends a renderer, so a
  * tooltip change is never a layout input. `spec` itself when it has none.
  */
-export function withoutTooltip<T extends { readonly tooltip?: unknown }>(spec: T): T {
-  if (spec.tooltip === undefined) return spec;
+export function withoutTooltip<T extends VisSpec>(spec: T): T {
+  if (!('tooltip' in spec)) return spec;
   return Object.fromEntries(Object.entries(spec).filter(([k]) => k !== 'tooltip')) as T;
 }

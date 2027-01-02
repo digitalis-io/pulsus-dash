@@ -1318,6 +1318,10 @@ const pageMessages = {
   'chart.crosshair': 'Crosshair: {title}',
   'chart.crosshair.idle': 'Use the arrow keys to read values',
   'chart.crosshair.value': '{time}: {name} {value}, {index} of {total}',
+  'chart.tooltip.labelsMore': 'and {count} more',
+  'chart.tooltip.metric': 'metric',
+  'chart.tooltip.now': 'now',
+  'chart.tooltip.same': '+{count} more with this value',
   'chart.tooltip.range': 'Rows {from}–{to} of {total}',
   'chart.tooltip.stackedTotal': 'Stacked total',
   // After 'Stacked total' and a comma, each only where it tells two totals apart.

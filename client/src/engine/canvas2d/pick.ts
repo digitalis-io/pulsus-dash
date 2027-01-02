@@ -177,7 +177,7 @@ export function hoverAt(
   // #535: the line under the pointer is the hovered series (its row and line emphasised).
   const lane = m.pick.kind === 'line' ? nearestLine(m.pick, plot, v, p) : null;
   // T27-016 (#583): the row nearest the pointer's y, the tooltip's single row without a lane.
-  const nearest = m.pick.kind === 'line' ? nearestRow(rows, m.pick.y, p.y) : null;
+  const nearest = nearestOf(m.pick, rows, i, p.y);
   return {
     source: 'pointer',
     tMs,
@@ -188,6 +188,43 @@ export function hoverAt(
     ...(lane === null ? {} : { lane }),
     ...(nearest === null ? {} : { nearest: nearest.key }),
   };
+}
+
+/** The one row that the pointer at `py` is about, at index `i`; null for none. */
+function nearestOf(
+  pick: PickModel,
+  rows: readonly HoverRow[],
+  i: number,
+  py: number,
+): { readonly key: string } | null {
+  if (pick.kind === 'line') return nearestRow(rows, pick.y, py);
+  if (pick.kind === 'bars') return pick.series[segmentAt(pick.series, i, pick.y, py) ?? -1] ?? null;
+  return rows[0] ?? null;
+}
+
+/**
+ * The stack index of bar `col`'s segment at `py`, else of the one with the nearest edge (a tie keeps the lower);
+ * null without a segment. The hover's and the click's.
+ */
+export function segmentAt(
+  series: readonly { readonly values: Float64Array }[],
+  col: number,
+  y: (v: number) => number,
+  py: number,
+): number | null {
+  let acc = 0;
+  let best: { k: number; d: number } | null = null;
+  for (let k = 0; k < series.length; k++) {
+    const v = series[k]?.values[col] ?? 0;
+    if (!(v > 0)) continue;
+    const top = y(acc + v);
+    const bottom = y(acc);
+    acc += v;
+    if (py >= top && py <= bottom) return k;
+    const d = Math.min(Math.abs(py - top), Math.abs(py - bottom));
+    if (best === null || d < best.d) best = { k, d };
+  }
+  return best === null ? null : best.k;
 }
 
 /**

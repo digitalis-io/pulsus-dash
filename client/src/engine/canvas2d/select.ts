@@ -8,7 +8,15 @@
 import type { HoverItem } from '../api';
 import type { Span } from './camera';
 import { barSpan, type LayerModel, type PickModel } from './draw';
-import { bucketIndex, columnEnd, columnSteps, hoverRows, nearestIndex, nearestRow } from './pick';
+import {
+  bucketIndex,
+  columnEnd,
+  columnSteps,
+  hoverRows,
+  nearestIndex,
+  nearestRow,
+  segmentAt,
+} from './pick';
 import { stateHoverAt } from './stateTimeline';
 
 interface Point {
@@ -83,24 +91,8 @@ function pickBars(
     }
   }
   if (col < 0) return null;
-  let acc = 0;
-  let best: { k: number; d: number } | null = null;
-  for (let k = 0; k < series.length; k++) {
-    const v = series[k]?.values[col] ?? 0;
-    if (!(v > 0)) continue;
-    const top = pick.y(acc + v);
-    const bottom = pick.y(acc);
-    acc += v;
-    if (p.y >= top && p.y <= bottom) {
-      best = { k, d: 0 };
-      break;
-    }
-    const d = Math.min(Math.abs(p.y - top), Math.abs(p.y - bottom));
-    // A tie keeps the lower stack index.
-    if (best === null || d < best.d) best = { k, d };
-  }
-  const s = best === null ? undefined : series[best.k];
-  if (best === null || s === undefined) return null;
+  const s = series[segmentAt(series, col, pick.y, p.y) ?? -1];
+  if (s === undefined) return null;
   return {
     kind: 'point',
     key: s.key,
