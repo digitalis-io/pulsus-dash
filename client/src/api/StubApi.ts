@@ -49,7 +49,7 @@
  * `PolicyTree`, take the place of the one contact point and of the routes.
  * HTTP builds compile these hooks out.
  */
-import { otherOf, rangeOf, SIDES } from '../vis/madeUp';
+import { SIDES, sidesAt, sumAt } from '../vis/sides';
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
@@ -449,14 +449,16 @@ function cutSeries(
   if (top === undefined) return { series: all };
   const { k, by, keep, rest } = top;
   if (keep !== undefined) return { series: all.filter((s) => keep.includes(s.key)) };
-  if (rest === 'range')
+  if (rest === 'range') {
+    const { timestamps, values } = sidesAt(all);
     return {
-      series: rangeOf(all).map(({ timestamps, values }, i) => {
-        const labels = { range: SIDES[i] ?? '' };
-        return { key: keyHash(labels), labels, timestamps, values };
+      series: SIDES.map((range) => {
+        const labels = { range };
+        return { key: keyHash(labels), labels, timestamps, values: values[range] };
       }),
       top: { k, by, series: all.length, partial: false, rest },
     };
+  }
   if (all.length <= k) return { series: all };
   const of = (s: SeriesFrame): number => {
     if (by === 'last') return s.values.at(-1) ?? 0;
@@ -466,7 +468,7 @@ function cutSeries(
     return sorted.reduce((a, b) => a + b, 0) / sorted.length;
   };
   const kept = new Set(all.toSorted((a, b) => of(b) - of(a)).slice(0, k));
-  const { timestamps, values } = otherOf(all.filter((s) => !kept.has(s)));
+  const { timestamps, values } = sumAt(all.filter((s) => !kept.has(s)));
   return {
     series: [
       ...all.filter((s) => kept.has(s)),

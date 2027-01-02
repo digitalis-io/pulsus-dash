@@ -6,14 +6,13 @@ import { tp } from '../boards/t';
 import type { SeriesFrame } from '../data/frames';
 import type { LineStyle, SeriesStyle, VisSpec } from '../engine/api';
 import { OTHER_COLOUR } from '../engine/canvas2d/seriesColour';
+import { SIDES, sidesAt, sumAt, type Side } from './sides';
 import { styleOf } from './style';
+
+export { SIDES, type Side } from './sides';
 
 /** The part that the series left out of a stack add up to. */
 export const OTHER_KEY = 'ffffffffffffffff';
-
-/** The sides of a range, in the order that they stand in. */
-export const SIDES = ['highest', 'average', 'lowest'] as const;
-export type Side = (typeof SIDES)[number];
 
 /** The key of a side of the `nth` range of a chart. */
 export const sideKey = (side: Side, nth = 0): string =>
@@ -23,42 +22,9 @@ export const sideKey = (side: Side, nth = 0): string =>
 export const isMadeUp = (key: string): boolean =>
   key === OTHER_KEY || /^f{11}[0-9a-f]{3}0[123]$/.test(key);
 
-const sameTimes = (a: Float64Array, b: Float64Array): boolean =>
-  a === b || (a.length === b.length && a.every((t, i) => t === b[i]));
-
-/** At each time of any of `series` the sum of their values, how many there are, and the highest and the lowest. */
-function steps(series: readonly SeriesFrame[]) {
-  const first = series[0]?.timestamps ?? new Float64Array();
-  const isOne = series.every((s) => sameTimes(s.timestamps, first));
-  const times = isOne
-    ? first
-    : Float64Array.from(new Set(series.flatMap((s) => [...s.timestamps]))).sort();
-  const at = isOne ? null : new Map([...times].map((t, i) => [t, i]));
-  const [sum, n] = [new Float64Array(times.length), new Float64Array(times.length)];
-  const high = new Float64Array(times.length).fill(NaN);
-  const low = new Float64Array(times.length).fill(NaN);
-  for (const { timestamps, values } of series)
-    for (let k = 0; k < values.length; k++) {
-      const v = values[k] ?? NaN;
-      if (Number.isNaN(v)) continue;
-      const i = at === null ? k : (at.get(timestamps[k] ?? NaN) ?? 0);
-      const isFirst = n[i] === 0;
-      high[i] = isFirst ? v : Math.max(high[i] ?? v, v);
-      low[i] = isFirst ? v : Math.min(low[i] ?? v, v);
-      sum[i] = (sum[i] ?? 0) + v;
-      n[i] = (n[i] ?? 0) + 1;
-    }
-  return { times, sum, n, high, low };
-}
-
 /** What `series` add up to at each time, a gap where none has a value; `n`: how many they are. */
-export function otherOf(series: readonly SeriesFrame[], n = series.length): SeriesFrame {
-  const { times, sum, n: there } = steps(series);
-  return otherNamed(
-    { timestamps: times, values: sum.map((v, i) => (there[i] === 0 ? NaN : v)) },
-    n,
-  );
-}
+export const otherOf = (series: readonly SeriesFrame[], n = series.length): SeriesFrame =>
+  otherNamed(sumAt(series), n);
 
 /** What `n` that are left out are called together. */
 export const otherName = (n: number): string =>
@@ -93,8 +59,7 @@ const named = (
 
 /** The range of `series`: its three sides, gaps where none has a value. `of`: what it is of, among others. */
 export function rangeOf(series: readonly SeriesFrame[], nth = 0, of = ''): readonly SeriesFrame[] {
-  const { times: timestamps, sum, n, high, low } = steps(series);
-  const values = { highest: high, average: sum.map((v, i) => v / (n[i] ?? 0)), lowest: low };
+  const { timestamps, values } = sidesAt(series);
   return SIDES.map((side) => named(side, { timestamps, values: values[side] }, nth, of));
 }
 
