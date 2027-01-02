@@ -1589,7 +1589,7 @@ three pictures are held (as it stands, and with each axis's lines dimmed), the o
 layer build, another size or a frame without a pointer drops them.
 
 - The picture is the one drawn whole, but for the edges of the hovered line, in `all` as in `single`: its own dimmed stroke lies under
-  it, so those pixels differ by up to 15 of 255 levels, more only here and there (24 at most in 21 styles). Without a hovered line every pixel is equal.
+  it, so those pixels differ by 15 of 255 levels at most in 21 styles. Without a hovered line every pixel is equal.
 - A layer built in this tick is drawn whole; only one that the tick before had too is kept. So a glide, a pan or a zoom under the
   pointer makes no textures.
 - Where the device refuses the texture (an error scope round its making), frames of that layer are drawn whole.

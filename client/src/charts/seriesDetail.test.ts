@@ -49,6 +49,22 @@ describe('unit:tooltip-single seriesDetail', () => {
     ]);
   });
 
+  it('no value is without its end, nor cut twice', () => {
+    const pod = (n: number, k: string) => `${'p'.repeat(n - 1)}${k}`;
+    const values = (n: number) =>
+      ['1', '2'].map((k, i) => {
+        const a = { pod: pod(n, k), image: `/${pod(n, k)}` };
+        const data = dataOf(...['1', '2'].map((x) => ({ pod: pod(n, x), image: `/${pod(n, x)}` })));
+        return seriesDetail(data, row(String(i), seriesName(a))).labels.map((l) => l.value);
+      });
+    expect(values(60)[0]?.[0]).toBe(pod(60, '1'));
+    for (const n of [60, 90]) {
+      const [a = [], b = []] = values(n);
+      expect(a.every((v, i) => v !== b[i] && v.endsWith('1'))).toBe(true);
+      expect(a.every((v) => v.split('…').length <= 2)).toBe(true);
+    }
+  });
+
   it('a series alone has no quiet labels', () => {
     const a = { job: 'api', zone: 'z' };
     expect(said(dataOf(a), row('0', seriesName(a)))).toEqual(['+job=api', '+zone=z']);
