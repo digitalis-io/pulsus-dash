@@ -120,6 +120,8 @@ interface State {
   focusMark: string | null;
   /** The host's emphasised series (#535). */
   emphasis: string | null;
+  /** One dot on the crosshair (T27-016). */
+  oneDot: boolean;
 }
 
 export interface RoutingOptions {
@@ -268,6 +270,7 @@ class RoutingFrame implements ChartFrame {
     selection: null,
     focusMark: null,
     emphasis: null,
+    oneDot: false,
   };
   private readonly listeners = new Map<keyof FrameEvents, Set<Listener>>();
   private inner: ChartFrame | null = null;
@@ -451,6 +454,11 @@ class RoutingFrame implements ChartFrame {
     this.inner?.setEmphasis?.(key);
   }
 
+  setOneDot(one: boolean): void {
+    this.state.oneDot = one;
+    this.inner?.setOneDot?.(one);
+  }
+
   setFocusMark(id: string | null): void {
     this.state.focusMark = id;
     this.inner?.setFocusMark(id);
@@ -527,6 +535,7 @@ class RoutingFrame implements ChartFrame {
     frame.setEvents(s.events);
     frame.setSelection(s.selection);
     if (s.emphasis !== null) frame.setEmphasis?.(s.emphasis);
+    if (s.oneDot) frame.setOneDot?.(true);
     if (s.size !== undefined) frame.resize(...s.size);
     if (s.focusMark !== null) frame.setFocusMark(s.focusMark);
     // A bind starts in 2D (plan §3.5: the view replayed as 2D, cut); the frame's 3D availability.

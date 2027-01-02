@@ -832,6 +832,46 @@ fn overlay_order() {
     assert!(overlay_of(&list).is_empty(), "no crosshair and no dot");
 }
 
+/// T27-016: a pointer's moves before a tick give one `hover`, the last one's, and the lines stay the
+/// picture kept of the same layer build from tick to tick, whichever of them is hovered.
+#[test]
+fn a_burst_of_moves_is_one_hover() {
+    let (chunk, json) = line50();
+    let mut f = Frames::new();
+    assert!(f.create(1, None));
+    assert!(f.set_spec(1, &json).is_ok());
+    f.set_chunk(1, Some(Arc::new(chunk)));
+    assert_eq!(f.apply(&resize_rec(1, 1, 1118.0, 240.0, 1.0)), Some(1));
+    let camera = camera_rec(1, 2, GALLERY_WINDOW, NAN2, f64::NAN);
+    assert_eq!(f.apply(&camera), Some(1));
+    let (p, _, _) = present(&mut f, 1);
+    let _ = f.complete(1, &p, 1.0, 2.0);
+    assert!(f.take_kept(1).is_none(), "no pointer, nothing kept");
+    let plot = plot_of(&p);
+    let builds = f.layer_builds();
+    let mut seq = 2;
+    let mut lanes = Vec::new();
+    for from in [0.1, 0.4, 0.7] {
+        for k in 0..20 {
+            seq += 1;
+            let x = plot.x + (from + f64::from(k) * 0.01) * plot.width;
+            let y = plot.y + (0.1 + from) * plot.height;
+            assert_eq!(f.apply(&overlay_rec(1, seq, 1, x, y, 0)), Some(1));
+        }
+        let (_, h) = build_hover(&mut f, 1);
+        assert_eq!(h["oseq"].as_u64(), Some(u64::from(seq)), "the last: {h}");
+        assert!(build_hover(&mut f, 1).1.is_null(), "one hover, not twenty");
+        lanes.push(h["ev"]["lane"].clone());
+        let Some((build, kept)) = f.take_kept(1) else {
+            panic!("the lines are kept")
+        };
+        assert_eq!((build, f.layer_builds()), (builds, builds));
+        let hovered = !lanes[lanes.len() - 1].is_null();
+        assert_eq!(kept.variant != 0, hovered, "dimmed for a hovered line");
+    }
+    assert!(lanes.iter().any(|l| !l.is_null()), "a line was hovered");
+}
+
 /// Plan #68 C2b §5 `frames_overlay` (T02-024): one `hover` per applied Overlay, from the build
 /// after it; an Overlay does not rebuild the layer, a Camera does; a bad Overlay is counted.
 #[test]

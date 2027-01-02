@@ -149,6 +149,11 @@ export function frame_set_fit(id: number, from_ms?: number | null, to_ms?: numbe
 export function frame_set_marks(id: number, ids: string[], at_ms: Float64Array | number[], end_ms: Float64Array | number[], glyphs: Uint32Array | number[], titles: string[]): void;
 
 /**
+ * One dot on the crosshair, the tooltip's series', or every row's (T27-016). No layer build.
+ */
+export function frame_set_one_dot(id: number, one: boolean): void;
+
+/**
  * The page selection (plan #68 C2c2 §3.1): its keys (only 16 lower-case hex digits can match a
  * series key), and its interval; a layer input, so the frame is rebuilt.
  */
@@ -202,6 +207,7 @@ export interface InitOutput {
     readonly frame_set_events: (a: number, b: number, c: number) => void;
     readonly frame_set_fit: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly frame_set_marks: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
+    readonly frame_set_one_dot: (a: number, b: number) => void;
     readonly frame_set_selection: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly frame_set_spec: (a: number, b: number, c: number) => [number, number];
     readonly frame_set_theme: (a: number, b: number) => void;
@@ -209,10 +215,10 @@ export interface InitOutput {
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___js_sys_be52c92aec9bbeee___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined___js_sys_be52c92aec9bbeee___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___JsValue__core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__39: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__40: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__41: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__38: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__39: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

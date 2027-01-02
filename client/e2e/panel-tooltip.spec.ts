@@ -273,14 +273,17 @@ test.describe('e2e:panel-tooltip (engine)', () => {
         .toBeGreaterThan(1);
       const all = await rows(p.frame);
       p = await at(page, `&tooltip=single${tier}`, engine, 0.5, 'top');
-      await page.mouse.move(p.x, p.y);
-      // The rows of several have what tells them apart, one alone its whole name.
+      // From the top down, the first line within reach is the highest.
+      await expect(async () => {
+        p = { ...p, y: p.y + 8 };
+        await page.mouse.move(p.x, p.y);
+        expect(await rows(p.frame)).toHaveLength(1);
+      }).toPass({ intervals: [100] });
       const [pod = '', value = ''] = all[0]?.split('=') ?? [];
       expect(pod).toMatch(/^pod-\d+$/);
-      await expect
-        .poll(() => rows(p.frame), { timeout: 30_000 })
-        .toEqual([`metric_0{pod="${pod}"}=${value}`]);
-      await expect(p.frame).not.toHaveAttribute('data-emphasis');
+      // The one has its labels, in rows of their own.
+      expect(await rows(p.frame)).toEqual([`=${value}`]);
+      await expect(p.frame.locator('[data-label-row="own"]')).toHaveText([`pod${pod}`]);
 
       // A right-axis series first (its own times): the same picture as Canvas 2D's.
       const read = async (query: string, drawnBy: string) => {

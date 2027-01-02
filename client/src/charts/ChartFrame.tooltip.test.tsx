@@ -126,6 +126,15 @@ describe('unit:tooltip-options ChartFrame', () => {
     expect(document.querySelector('[data-hover-time]')).not.toBeNull();
   });
 
+  it('single asks the renderer for one dot, all for every row’s', async () => {
+    const f = await ready({ mode: 'single', sort: 'desc' });
+    expect(f.last('setOneDot')).toEqual([true]);
+    act(() => {
+      control.set({ mode: 'all', sort: 'desc' });
+    });
+    expect(f.last('setOneDot')).toEqual([false]);
+  });
+
   it('ArrowDown steps rows in ascending order', async () => {
     const user = userEvent.setup();
     const f = await ready({ mode: 'single', sort: 'asc' });

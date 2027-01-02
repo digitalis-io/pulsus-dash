@@ -132,7 +132,7 @@ import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
 import { BOTTOM, laneBandOf, marksTime } from '../engine/canvas2d/layout';
-import { glideTo } from './glide';
+import { FOLLOW_TAU_MS, glideTo } from './glide';
 import { useReadout } from './readout';
 import {
   noteCut,
@@ -807,7 +807,7 @@ function ChartFrameBody({
         : pinned;
     // T27-016 (#583): the tooltip is the host's (the card, the value text, the keys); a renderer
     // never sees it, so a tooltip-only change keeps the engine spec and with it the hover.
-    const untipped = coloured.kind === 'line' ? withoutTooltip(coloured) : coloured;
+    const untipped = withoutTooltip(coloured);
     if (untipped.kind !== 'line' || areaAllowed) return untipped;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = untipped.area === true ? { ...untipped, area: false } : untipped;
@@ -1254,6 +1254,7 @@ function ChartFrameBody({
     frame.setEvents(l.events);
     frame.setSelection(selectionRef.current);
     frame.setEmphasis?.(emphasisRef.current);
+    frame.setOneDot?.(tooltipOf(l.spec).mode === 'single');
     l.onFrame?.(frame);
     // A new canvas is blank.
     setDrawnTo(false, false);
@@ -1531,6 +1532,10 @@ function ChartFrameBody({
     selectionRef.current = selection;
     frameRef.current?.setSelection(selection);
   }, [selection]);
+  const isSingle = tip.mode === 'single';
+  useEffect(() => {
+    frameRef.current?.setOneDot?.(isSingle);
+  }, [isSingle]);
   useEffect(() => {
     emphasisRef.current = askedEmphasis;
     frameRef.current?.setEmphasis?.(askedEmphasis);
@@ -1575,9 +1580,13 @@ function ChartFrameBody({
     hostRef,
     isGeo ? null : card ? hover : note,
     summary?.plot ?? null,
-    [hover, summary, selected, isGeo, in3d, card, note],
+    [hover, summary, selected, isGeo, in3d, card, note, isSingle],
     // The card follows the pointer itself, and leaves the time under the plot readable.
-    { near: in3d, track: !isGeo, foot: noCrosshair ? 0 : BOTTOM + lanesH },
+    {
+      near: in3d ? 'host' : isSingle && 'window',
+      track: !isGeo,
+      foot: noCrosshair ? 0 : BOTTOM + lanesH,
+    },
   );
 
   // The hovered time's pill on the time axis under the crosshair, kept inside the plot's width.
@@ -1587,7 +1596,7 @@ function ChartFrameBody({
     const p = summary.plot;
     const half = pill.offsetWidth / 2;
     const x = Math.min(Math.max(hover.xCss, p.x + half), p.x + Math.max(half, p.width - half));
-    glideTo(pill, x - half, p.y + p.height + lanesH + space['0-5']);
+    glideTo(pill, x - half, p.y + p.height + lanesH + space['0-5'], FOLLOW_TAU_MS);
   }, [hover, summary, lanesH]);
 
   // The geomap's tooltip beside the hovered mark, flipped at the edges (CSSOM, T18-004).
@@ -1968,6 +1977,9 @@ function ChartFrameBody({
           emphasis={ownEmphasis}
           mode={tip.mode}
           sort={tip.sort}
+          pairs={tip.pairs}
+          data={frameData}
+          lines={spec.kind === 'line'}
           plain={plainTooltip}
         />
       )}

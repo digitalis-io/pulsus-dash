@@ -102,6 +102,32 @@ test.describe('e2e:prom-page', () => {
     await expect(page.getByRole('dialog', { name: 'Values as text' })).toBeVisible();
   });
 
+  test('the tooltip is about the one line under the pointer, beside it, and not there away from the lines', async ({
+    page,
+  }) => {
+    await open(page, PAGE('demo', 'stub_wide'));
+    const frame = ready(page);
+    await expect(frame).toBeVisible();
+    const box = await frame.boundingBox();
+    if (box === null) throw new Error('no chart');
+    const x = box.x + box.width / 2;
+    const card = frame.locator('[data-detail]');
+    await page.mouse.move(x, box.y + box.height / 4);
+    await expect(card).toHaveCount(1);
+    await expect(card.locator('[data-row]')).toHaveCount(1);
+    await expect(card.locator('[data-label-row="own"]')).toHaveText([/^podpod-\d+$/]);
+    await expect
+      .poll(async () => {
+        const at = await page.locator('[data-chart-tooltip]').first().boundingBox();
+        return at === null ? Infinity : at.x - x;
+      })
+      .toBeLessThan(40);
+    // The lines are between 400 and 600 of 700.
+    await page.mouse.move(x, box.y + box.height * 0.75);
+    await expect(card).toHaveCount(0);
+    await expect(frame.locator('[data-hover-time]')).toBeVisible();
+  });
+
   test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({
     page,
   }) => {

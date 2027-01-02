@@ -96,6 +96,8 @@ struct FrameGpu {
 /// What a frame draws: a chart, or a scene of boxes (ADR-0100).
 enum Picture<'a> {
     List(&'a DrawList),
+    /// Under a pointer on T2: the layer build, what stays and what moves.
+    Kept(u64, &'a dash_scene::Kept),
     Boxes(&'a BoxDraw),
 }
 
@@ -512,6 +514,15 @@ pub fn frame_set_emphasis(id: u32, key: Option<String>) {
     with(|e| {
         e.dirty.insert(id);
         e.frames.set_emphasis(id, key.as_deref());
+    });
+}
+
+/// One dot on the crosshair, the tooltip's series', or every row's (T27-016). No layer build.
+#[wasm_bindgen]
+pub fn frame_set_one_dot(id: u32, one: bool) {
+    with(|e| {
+        e.dirty.insert(id);
+        e.frames.set_one_dot(id, one);
     });
 }
 
@@ -1218,7 +1229,15 @@ impl Engine {
             let Some(p) = self.frames.submit(id) else {
                 continue;
             };
-            match self.draw(id, &Picture::List(&list)) {
+            let kept = self
+                .frames
+                .take_kept(id)
+                .filter(|_| self.gpu.shared.is_some());
+            let picture = match kept.as_ref() {
+                Some((build, k)) => Picture::Kept(*build, k),
+                None => Picture::List(&list),
+            };
+            match self.draw(id, &picture) {
                 Ok(Some(_)) => {
                     presented = true;
                     done.push((id, p));
@@ -1485,7 +1504,7 @@ fn paint(
 ) -> (Option<DrawnEvent>, bool) {
     let format = target.format;
     match what {
-        Picture::List(list) => {
+        Picture::List(_) | Picture::Kept(..) => {
             // #613: a surface configured again in another format gets a new renderer.
             let r = Renderer::ensure(
                 &mut fg.renderer,
@@ -1495,7 +1514,13 @@ fn paint(
                 Engine::renderer_options(),
                 |r| r.set_text(Some(text.clone())),
             );
-            let d = r.render(ctx, list, target);
+            let d = match what {
+                Picture::Kept(build, k) => {
+                    r.render_kept(ctx, (*build, k.variant), &k.under, &k.over, target)
+                }
+                Picture::List(list) => r.render(ctx, list, target),
+                Picture::Boxes(_) => None,
+            };
             (d, r.text_waiting())
         }
         Picture::Boxes(draw) => {

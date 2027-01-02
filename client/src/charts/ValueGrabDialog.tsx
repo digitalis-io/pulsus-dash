@@ -11,12 +11,29 @@ import { cx } from '../kit/cx';
 import { ModalDialog } from '../kit/Dialog';
 import { inTextField } from '../kit/inTextField';
 import { SegmentedControl } from '../kit/SegmentedControl';
-import { currentGrab, grabText, hasSelectedText, type Grab, type GrabFormat } from './valueGrab';
+import {
+  currentGrab,
+  grabText,
+  hasSelectedText,
+  keepFormat,
+  keptFormat,
+  LINE_MAX,
+  type Grab,
+  type GrabFormat,
+} from './valueGrab';
 import styles from './ValueGrabDialog.module.css';
+
+/** The window's edges and its text's, and a letter of its text, CSS px. */
+const EDGES = 124;
+const LETTER = 7.8;
+/** How many letters stand in a line of the window. */
+const lettersAcross = (): number =>
+  Math.min(LINE_MAX, Math.floor((globalThis.innerWidth - EDGES) / LETTER));
 
 export function ValueGrabDialog(): JSX.Element | null {
   const [grab, setGrab] = useState<Grab | null>(null);
-  const [format, setFormat] = useState<GrabFormat>('text');
+  const [format, setFormat] = useState<GrabFormat>(keptFormat);
+  const [across, setAcross] = useState(LINE_MAX);
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const area = useRef<HTMLTextAreaElement | null>(null);
 
@@ -32,6 +49,8 @@ export function ValueGrabDialog(): JSX.Element | null {
       if (g === null) return;
       e.preventDefault();
       setStatus('idle');
+      setFormat(keptFormat());
+      setAcross(lettersAcross());
       setGrab(g);
     };
     window.addEventListener('keydown', onKey);
@@ -47,7 +66,11 @@ export function ValueGrabDialog(): JSX.Element | null {
     el?.select();
   }, []);
   if (grab === null) return null;
-  const text = grabText(grab, format);
+  const text = grabText(grab, format, across);
+  const select = (): void => {
+    area.current?.focus();
+    area.current?.select();
+  };
   const copy = (): void => {
     Promise.resolve()
       .then(() => navigator.clipboard.writeText(text))
@@ -56,8 +79,7 @@ export function ValueGrabDialog(): JSX.Element | null {
           setStatus('copied');
         },
         () => {
-          area.current?.focus();
-          area.current?.select();
+          select();
           setStatus('failed');
         },
       );
@@ -66,7 +88,7 @@ export function ValueGrabDialog(): JSX.Element | null {
     <ModalDialog
       title={t('chart.grab.title')}
       icon="copy"
-      size="editor"
+      size="text"
       isOpen
       onOpenChange={(open) => {
         if (!open) setGrab(null);
@@ -77,14 +99,17 @@ export function ValueGrabDialog(): JSX.Element | null {
           <SegmentedControl
             label={t('chart.grab.format')}
             options={[
+              { id: 'json', label: t('chart.grab.json') },
               { id: 'text', label: t('chart.grab.text') },
               { id: 'csv', label: t('chart.grab.csv') },
             ]}
             value={format}
             onChange={(f) => {
               setFormat(f);
+              keepFormat(f);
               setStatus('idle');
             }}
+            onReselect={select}
           />
         )}
         <textarea
@@ -95,7 +120,7 @@ export function ValueGrabDialog(): JSX.Element | null {
           value={text}
           readOnly
           spellCheck={false}
-          wrap="off"
+          rows={text.split('\n').length}
           data-value-grab=""
         />
         <div className={cx(styles['actions'])}>

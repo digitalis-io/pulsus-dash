@@ -177,7 +177,7 @@ export function hoverAt(
   // #535: the line under the pointer is the hovered series (its row and line emphasised).
   const lane = m.pick.kind === 'line' ? nearestLine(m.pick, plot, v, p) : null;
   // T27-016 (#583): the row nearest the pointer's y, the tooltip's single row without a lane.
-  const nearest = m.pick.kind === 'line' ? nearestRow(rows, m.pick.y, p.y) : null;
+  const nearest = nearestOf(m.pick, rows, i, p.y);
   return {
     source: 'pointer',
     tMs,
@@ -188,6 +188,49 @@ export function hoverAt(
     ...(lane === null ? {} : { lane }),
     ...(nearest === null ? {} : { nearest: nearest.key }),
   };
+}
+
+/** The one row that the pointer at `py` is about, at index `i`; null for none. */
+function nearestOf(
+  pick: PickModel,
+  rows: readonly HoverRow[],
+  i: number,
+  py: number,
+): { readonly key: string } | null {
+  if (pick.kind === 'line') {
+    const near = nearestRow(rows, pick.y, py);
+    if (near === null) return null;
+    return Math.abs(pick.y(near.drawn ?? near.value) - py) <= NEAREST_PX ? near : null;
+  }
+  if (pick.kind === 'bars')
+    return pick.series[segmentAt(pick.series, i, pick.y, py, NEAREST_PX) ?? -1] ?? null;
+  return rows[0] ?? null;
+}
+
+/**
+ * The stack index of bar `col`'s segment at `py`, else of the one with the nearest edge (a tie keeps the lower);
+ * null without a segment within `reach` px. The hover's and the click's.
+ */
+export function segmentAt(
+  series: readonly { readonly values: Float64Array }[],
+  col: number,
+  y: (v: number) => number,
+  py: number,
+  reach = Infinity,
+): number | null {
+  let acc = 0;
+  let best: { k: number; d: number } | null = null;
+  for (let k = 0; k < series.length; k++) {
+    const v = series[k]?.values[col] ?? 0;
+    if (!(v > 0)) continue;
+    const top = y(acc + v);
+    const bottom = y(acc);
+    acc += v;
+    if (py >= top && py <= bottom) return k;
+    const d = Math.min(Math.abs(py - top), Math.abs(py - bottom));
+    if (best === null || d < best.d) best = { k, d };
+  }
+  return best === null || best.d > reach ? null : best.k;
 }
 
 /**
@@ -216,6 +259,8 @@ export function nearestRow(
 
 /** How near a 2D line the pointer must be for its series to be the hovered one, CSS px (#535). */
 export const PICK_LINE_PX = 8;
+/** How far from the pointer's y the hover's `nearest` row may be drawn, CSS px (T27-016). */
+export const NEAREST_PX = 40;
 
 /** The first index of `ts` at or after `t` (`ts.length` when none). */
 function lowerBound(ts: Float64Array, t: number): number {

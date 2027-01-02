@@ -73,6 +73,7 @@ import type { Ctx2D } from './ctx';
 import {
   AXIS_FONT,
   drawLayer,
+  dotOf,
   drawOverlay,
   lineAutoDomain,
   forgetValueBands,
@@ -277,6 +278,7 @@ class Canvas2DFrame implements ChartFrame {
   private selection: FrameSelection | null = null;
   /** The last `setEmphasis` (#535): the host's emphasised series; null = none. */
   private hostEmphasis: string | null = null;
+  private oneDot = false;
   /** The emphasised series the layer cache was drawn with (#535); null = none. */
   private drawnEmphasis: string | null = null;
   private theme: ThemeName = 'dark';
@@ -690,6 +692,13 @@ class Canvas2DFrame implements ChartFrame {
   setEmphasis(key: string | null): void {
     if (this.disposed || key === this.hostEmphasis) return;
     this.hostEmphasis = key;
+    this.schedule();
+  }
+
+  /** One dot on a line's crosshair, the tooltip's series' (T27-016), or every row's. */
+  setOneDot(one: boolean): void {
+    if (this.disposed || one === this.oneDot) return;
+    this.oneDot = one;
     this.schedule();
   }
 
@@ -1284,7 +1293,10 @@ class Canvas2DFrame implements ChartFrame {
     if (bar !== null) drawBarOverlay(ctx, bar, themeColours(this.theme), this.bar.overlay());
     else if (hist !== null)
       drawHistOverlay(ctx, hist, themeColours(this.theme), this.hist.overlay());
-    else drawOverlay(ctx, this.model, themeColours(this.theme), hover, this.ctl.box());
+    else {
+      const dot = this.oneDot ? dotOf(hover, this.hostEmphasis) : undefined;
+      drawOverlay(ctx, this.model, themeColours(this.theme), hover, this.ctl.box(), dot);
+    }
   }
 
   /** The emphasised series (#535): the pointer's hovered line, else the host's. */

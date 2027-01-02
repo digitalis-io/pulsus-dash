@@ -6,13 +6,21 @@
  * the cursor along one line and never sweeps across the plot. Every position is clamped to the
  * viewport. The card is a manual popover in the top layer, so no panel or grid clips it.
  */
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type RefObject,
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { HoverEvent, PlotRect } from '../engine/api';
 import { formatHourMinute } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useTimeZone } from '../state/timeZone';
 import { space } from '../styles/tokens';
-import { endGlide, glideTo, placeAt } from './glide';
+import { endGlide, FOLLOW_TAU_MS, glideTo, placeAt } from './glide';
 
 /** A rectangle in viewport CSS px. */
 export interface Box {
@@ -124,6 +132,35 @@ export function placeNear(p: NearInput): ReadoutPlacement {
   };
 }
 
+/** From the pointer to a card over or under it: a finger's room, CSS px. */
+const FINGER = 32;
+
+/**
+ * The card of one series, in the window: right of the pointer and of the crosshair (`pointX`), so that it covers
+ * neither, else left of both; where it has room on neither side, over the pointer, else under it.
+ */
+export function placeBeside(p: {
+  readonly card: { readonly width: number; readonly height: number };
+  readonly cursorX: number;
+  readonly cursorY: number;
+  readonly pointX: number;
+  readonly viewport: { readonly width: number; readonly height: number };
+  readonly gap: number;
+}): ReadoutPlacement {
+  const { card, cursorX, cursorY, pointX, viewport, gap } = p;
+  const right = Math.max(cursorX, pointX) + NEAR_OFFSET;
+  const left = Math.min(cursorX, pointX) - NEAR_OFFSET - card.width;
+  const inY = (y: number): number => clamp(y, gap, viewport.height - gap - card.height);
+  const beside = inY(cursorY + NEAR_OFFSET);
+  if (right + card.width <= viewport.width - gap) return { x: right, y: beside, side: 'right' };
+  if (left >= gap) return { x: left, y: beside, side: 'left' };
+  const x = clamp(cursorX - card.width / 2, gap, viewport.width - gap - card.width);
+  const above = cursorY - FINGER - card.height;
+  return above >= gap
+    ? { x, y: above, side: 'above' }
+    : { x, y: inY(cursorY + FINGER), side: 'below' };
+}
+
 /** The board panel around `host`, else `host`. */
 function panelOf(host: HTMLElement): HTMLElement {
   return host.closest<HTMLElement>('[data-panel]') ?? host;
@@ -140,8 +177,11 @@ function setOpen(el: HTMLElement, open: boolean): void {
 }
 
 export interface ReadoutOptions {
-  /** In 3D: beside the pointer, inside the modal (`placeNear`), not outside the panel. */
-  readonly near?: boolean;
+  /**
+   * Beside the pointer, not outside the panel: in 3D inside the modal (`host`, `placeNear`), for one series in 2D
+   * anywhere in the window (`window`, `placeBeside`).
+   */
+  readonly near?: 'host' | 'window' | false;
   /**
    * The card follows the pointer itself, move by move, and not only each new anchor (a chart's
    * hover steps from sample to sample, and its values come a little behind the pointer).
@@ -215,20 +255,28 @@ export function useReadout(
     // Without the popover top layer the card stays absolute in the host.
     const [ox, oy] = popoverSupported(tip) ? [0, 0] : [h.x, h.y];
     const put = (cursorX: number, cursorY: number, cut: boolean): void => {
-      const placed = near
-        ? placeNear({ bounds, card, cursorX, cursorY, gap: space['2'] })
-        : placeReadout({
-            panel,
-            plot: { x: h.x + pr.x, y: h.y + pr.y, width: pr.width, height: pr.height + foot },
-            card,
-            cursorX,
-            cursorY,
-            viewport,
-            gap: space['2'],
-            ...(cut ? {} : { side: tip.dataset['side'] as ReadoutSide }),
-          });
+      const gap = space['2'];
+      const placed =
+        near === 'host'
+          ? placeNear({ bounds, card, cursorX, cursorY, gap })
+          : near === 'window'
+            ? placeBeside({ card, cursorX, cursorY, pointX: h.x + anchor.xCss, viewport, gap })
+            : placeReadout({
+                panel,
+                plot: { x: h.x + pr.x, y: h.y + pr.y, width: pr.width, height: pr.height + foot },
+                card,
+                cursorX,
+                cursorY,
+                viewport,
+                gap,
+                ...(cut ? {} : { side: tip.dataset['side'] as ReadoutSide }),
+              });
+      // Beside the pointer, never across it from one side to the other.
+      const isCut = cut || (near === 'window' && tip.dataset['side'] !== placed.side);
       tip.dataset['side'] = placed.side;
-      (cut ? placeAt : glideTo)(tip, placed.x - ox, placed.y - oy);
+      const [x, y] = [placed.x - ox, placed.y - oy];
+      if (isCut) placeAt(tip, x, y);
+      else glideTo(tip, x, y, track ? FOLLOW_TAU_MS : undefined);
     };
     const live = track ? pointer.current : null;
     put(live?.x ?? h.x + anchor.xCss, live?.y ?? h.y + anchor.yCss, fresh);
@@ -266,7 +314,10 @@ export function useHoveredValues(): [HoveredValues | null, (h: HoverEvent | null
   const [hovered, setHovered] = useState<HoveredValues | null>(null);
   const onHover = useCallback(
     (h: HoverEvent | null) => {
-      setHovered(hoveredValues(h, tz));
+      // A long legend after the chart's own card, and only for where the pointer is by then.
+      startTransition(() => {
+        setHovered(hoveredValues(h, tz));
+      });
     },
     [tz],
   );

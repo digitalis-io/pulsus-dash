@@ -130,6 +130,8 @@ export type MainToRender =
     }
   /** #535: the host's emphasised series (a legend row, the keyboard's row); `null` → none. */
   | { readonly t: 'emphasis'; readonly id: number; readonly key: string | null }
+  /** T27-016: one dot on the crosshair, or every row's. */
+  | { readonly t: 'one-dot'; readonly id: number; readonly one: boolean }
   /** ADR-0100: the frame shows boxes: `boxWire`'s JSON, and the content unless it is as it was. */
   | {
       readonly t: 'boxes';
