@@ -217,7 +217,7 @@ test.describe('e2e:board-logql (fake)', () => {
     const uid = await createBoard(request, `LQ5 ${info.project.name} ${crypto.randomUUID()}`, [
       of('plain', 0, 0, 4, {}),
       of('labels', 4, 0, 4, labels),
-      of('label', 8, 0, 4, { rowLabels: ['app'] }),
+      of('single', 8, 0, 4, { rowLabels: ['app'] }),
       of('wide', 0, 8, 12, {}),
     ]);
     /** The list's width, and for each row whether it has the stored time and how far to the right a time ends. */
@@ -254,7 +254,7 @@ test.describe('e2e:board-logql (fake)', () => {
       const widths: number[] = [];
       for (const width of [1920, 1720, 1420, 1220, 1920]) {
         await page.setViewportSize({ width, height: 1080 });
-        for (const title of ['plain', 'labels', 'label', 'wide']) {
+        for (const title of ['plain', 'labels', 'single', 'wide']) {
           await expect(rows(page, title)).toHaveCount(6);
           await expect
             .poll(async () => (await look(title)).rows.every((r) => r.out <= 0), {
