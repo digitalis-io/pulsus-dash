@@ -54,6 +54,19 @@
   cursor: row-resize;
 }
 
+/* Always in sight, as nothing else says that the area can be dragged: a hairline with a grip in its middle. */
+.under::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background:
+    linear-gradient(var(--text-muted) 0 0) center / var(--space-6) var(--space-0-5) no-repeat,
+    linear-gradient(var(--border-control) 0 0) center / 100% var(--border-hairline) no-repeat;
+  content: '';
+}
+
 .under::after {
   top: var(--space-0-5);
   bottom: auto;
@@ -71,5 +84,12 @@
   .edge::after {
     forced-color-adjust: none;
     background: Highlight;
+  }
+
+  .under::before {
+    forced-color-adjust: none;
+    background:
+      linear-gradient(CanvasText 0 0) center / var(--space-6) var(--space-0-5) no-repeat,
+      linear-gradient(CanvasText 0 0) center / 100% var(--border-hairline) no-repeat;
   }
 }
