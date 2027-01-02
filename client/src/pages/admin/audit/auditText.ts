@@ -48,6 +48,11 @@ export function beside(e: AuditEntry, { now, timeZone }: When): string {
   return out.join(', ');
 }
 
+/** In whose Personal area the thing is. */
+export function place(_resource: AuditEntry['resource']): string {
+  return '';
+}
+
 const PAGES: Readonly<Record<string, (id: string) => string>> = {
   board: (id) => `board/${id}`,
   alert_rule: (id) => `alerts/rules/${id}`,

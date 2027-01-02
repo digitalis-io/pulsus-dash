@@ -215,6 +215,12 @@ func TestAuditPersonalTold(t *testing.T) {
 		e.may(ada, "PUT", "/boards/"+board(ada, "root", mark())+"/folder", toPersonal)
 		folder(ada, "g", mark(), "root")
 		e.may(ada, "PATCH", "/folders/g", `{"parent":"personal","confirm":true}`)
+		// Deleted there, a query is gone altogether; another one was in Shared.
+		for uid, area := range map[string]string{"r": "personal", "s": "shared"} {
+			e.may(ada, "POST", "/saved-queries", fmt.Sprintf(`{"uid":%q,"title":"Gone","area":%q,"spec":{"lang":"promql","queries":[{"ref":"A","text":"up"}]}}`, uid, area))
+			etag := storetest.QueryString(t, e.tdb.SuperURL, "SELECT etag::text FROM saved_queries WHERE uid = $1", uid)
+			e.may(ada, "DELETE", "/saved-queries/"+uid, "", "If-Match", `"`+etag+`"`)
+		}
 		// Deleted in the Personal area of somebody who leaves.
 		dead := board(leeToken, "personal", mark())
 		e.may(leeToken, "DELETE", "/boards/"+dead, "", "If-Match", `"1"`)
@@ -249,8 +255,13 @@ func TestAuditPersonalTold(t *testing.T) {
 				t.Errorf("%s isn't in both an entry and the export", m)
 			}
 		}
-		if got := fmt.Sprint(owners["board "+b], "|", owners["folder f"], "|", owners["saved_query q"], "|", owners["board "+dead], "|", len(owners)); got != "Ada Okafor|Ada Okafor|Ada Okafor||5" {
+		if got := fmt.Sprint(owners["board "+b], "|", owners["folder f"], "|", owners["saved_query q"], "|", owners["saved_query r"], "|", owners["board "+dead], owners["saved_query s"], "|", len(owners)); got != "Ada Okafor|Ada Okafor|Ada Okafor|Ada Okafor||6" {
 			t.Errorf("in whose area: %s", got)
+		}
+		// All entries of the deleted query say it, in every form.
+		_, of := e.audit(adi, "subject="+storetest.QueryString(t, e.tdb.SuperURL, "SELECT subject_id::text FROM audit_events WHERE action = 'saved_query.delete' AND resource_id = 'r'"))
+		if owner := fmt.Sprintf(`"owner":{"id":%q,"name":"Ada Okafor"}`, e.ada.ID); strings.Count(of, owner) != 6 { // two entries in the list, by themselves and in the export
+			t.Errorf("whose the deleted query was: %s", of)
 		}
 		for _, s := range []string{"board.create Left to all", "board.create Mark 11 gone", "board.delete Mark 11 gone", "folder.delete Mark 12 gone", "saved_query.create Mark 8", "folder.create Mark 5",
 			"board.delete Seen by all gone", "folder.delete Seen folder gone", "user.boards_share Lee"} {

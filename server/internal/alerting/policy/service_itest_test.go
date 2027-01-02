@@ -541,7 +541,7 @@ func TestSimulateOwnerRoute(t *testing.T) {
 	}
 }
 
-// itest:policy-audit (T11-017): an entry names exactly the routes and inhibition rules that a save and an import added, removed and changed, by their ids, and no matcher's value.
+// itest:policy-audit (T11-017): an entry names exactly the routes and inhibition rules that a save and an import added, removed, changed and put in another order, by their ids, and no matcher's value. Every version has an entry that names something.
 func TestPolicyAudit(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -582,18 +582,64 @@ func TestPolicyAudit(t *testing.T) {
 			r1, i1 := ids(one)
 			r2, i2 := ids(two)
 			var got struct {
-				Routes, InhibitRules struct{ Added, Removed, Changed []string }
+				Routes, InhibitRules struct{ Added, Removed, Changed, Reordered []string }
 				From, To             int
 			}
-			raw := storetest.QueryString(t, e.tdb.SuperURL, "SELECT diff::text FROM audit_events WHERE action = 'notification_policy.update'")
-			if err := json.Unmarshal([]byte(raw), &got); err != nil {
-				t.Fatal(err)
+			last := func() string {
+				t.Helper()
+				raw := storetest.QueryString(t, e.tdb.SuperURL, "SELECT diff::text FROM audit_events WHERE resource_kind = 'notification_policy' ORDER BY at DESC LIMIT 1")
+				got.Routes, got.InhibitRules = struct{ Added, Removed, Changed, Reordered []string }{}, struct{ Added, Removed, Changed, Reordered []string }{}
+				if err := json.Unmarshal([]byte(raw), &got); err != nil {
+					t.Fatal(err)
+				}
+				return raw
 			}
-			if want := fmt.Sprintf("{{[%s] [%s] [%s]} {[%s] [%s] [%s]} 1 2}", r2["new"], r1["gone"], r1["slower"], i2[2], i1[2], i1[1]); fmt.Sprint(got) != want || r1["slower"] != r2["slower"] || i1[1] != i2[1] {
+			raw := last()
+			if want := fmt.Sprintf("{{[%s] [%s] [%s] []} {[%s] [%s] [%s] []} 1 2}", r2["new"], r1["gone"], r1["slower"], i2[2], i1[2], i1[1]); fmt.Sprint(got) != want || r1["slower"] != r2["slower"] || i1[1] != i2[1] {
 				t.Errorf("the entry says %v, want %s", got, want)
 			}
 			if strings.Contains(raw, "slower") || strings.Contains(raw, "critical") {
 				t.Errorf("it has a name or a value: %s", raw)
+			}
+			// The order of routes decides who is told, and that of the rules which of them is named. That of what a rule asks for decides nothing, but it is another version.
+			in := `,"routes":[{"matchers":[{"name":"a","op":"=","value":"1"}],"routes":[]},{"matchers":[{"name":"a","op":"=","value":"2"}],"routes":[]}]`
+			nested := func(order string) string {
+				return `{"name":"kept","matchers":[{"name":"team","op":"=","value":"kept"}]` + order + `}`
+			}
+			swapped := `,"routes":[{"matchers":[{"name":"a","op":"=","value":"2"}],"routes":[]},{"matchers":[{"name":"a","op":"=","value":"1"}],"routes":[]}]`
+			both := func(equal string) string {
+				return strings.Replace(rule("both", "minor"), `["cluster"]`, equal, 1)
+			}
+			// of is the route of a team below "kept" for a.
+			of := func(raw, a string) string {
+				var tr policy.Tree
+				if err := json.Unmarshal([]byte(raw), &tr); err != nil {
+					t.Fatal(err)
+				}
+				c, fe := policy.Compile(tr, 1)
+				if fe != nil {
+					t.Fatal(fe)
+				}
+				return c.Route(map[string]string{"team": "kept", "a": a}).Matches[0].Node.ID
+			}
+			base := tree(nested(in)+","+route("new", ""), rule("one", "critical")+","+both(`["cluster","zone"]`))
+			rb, ib := ids(base)
+			for i, c := range []struct{ name, raw, want string }{
+				{"routes", tree(route("new", "")+","+nested(in), rule("one", "critical")+","+both(`["cluster","zone"]`)), fmt.Sprintf("{{[] [] [] [%s %s]} {[] [] [] []}", rb["new"], rb["kept"])},
+				{"routes in a route", tree(nested(swapped)+","+route("new", ""), rule("one", "critical")+","+both(`["cluster","zone"]`)), fmt.Sprintf("{{[] [] [] [%s %s]} {[] [] [] []}", of(base, "2"), of(base, "1"))},
+				{"rules", tree(nested(in)+","+route("new", ""), both(`["cluster","zone"]`)+","+rule("one", "critical")), fmt.Sprintf("{{[] [] [] []} {[] [] [] [%s %s]}", ib[1], ib[0])},
+				{"a rule without one before it", tree(nested(in)+","+route("new", ""), both(`["cluster","zone"]`)), fmt.Sprintf("{{[] [] [] []} {[] [%s] [] []}", ib[0])},
+				{"what a rule asks for", tree(nested(in)+","+route("new", ""), rule("one", "critical")+","+both(`["zone","cluster"]`)), fmt.Sprintf("{{[] [] [] []} {[] [] [%s] []}", ib[1])},
+			} {
+				v := int64(2 + 2*i)
+				for j, raw := range []string{base, c.raw} {
+					if res, err := e.svc.Save(ctx, rc(e.org), v+int64(j), []byte(raw)); err != nil || !res.Changed {
+						t.Fatalf("%s: %+v, %v", c.name, res, err)
+					}
+				}
+				if last(); fmt.Sprint(got) != fmt.Sprintf("%s %d %d}", c.want, v+1, v+2) {
+					t.Errorf("the order of %s: the entry says %v, want %s", c.name, got, c.want)
+				}
 			}
 		})
 	}

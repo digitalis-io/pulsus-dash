@@ -361,11 +361,14 @@ describe('unit:audit-page: a row', () => {
   it('tells of somebody’s Personal area in full, whose it is, and opens it to them alone', async () => {
     const { user } = await open();
     const board = row('Made the board Salary costs');
-    expect(board).toHaveTextContent('in the Personal area of Ben Falk');
+    expect(board).toHaveTextContent('now in the Personal area of Ben Falk');
     await unfold(user, board);
     await within(board).findByText('Title: Salary costs');
-    expect(board).toHaveTextContent('Personal area ofBen Falk');
+    expect(board).toHaveTextContent('Now in the Personal area ofBen Falk');
     expect(within(board).queryByRole('link', { name: 'Open' })).toBeNull();
+    // Beside what was changed too: most entries of a board have that.
+    const save = row('Changed the board Salary costs');
+    expect(save).toHaveTextContent(/By team.*now in the Personal area of Ben Falk/);
     // From before the log told it.
     const query = row('Changed the query Who signed in late');
     await unfold(user, query);
