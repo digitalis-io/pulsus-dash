@@ -199,6 +199,32 @@ describe('ControlledFrame (plan #68 C2a2)', () => {
       }
     });
 
+    it('and came there before the first frame, with no cover to go, is hovered once the frame is there', () => {
+      const { canvas, inner } = setup({ stage: null });
+      pointer(canvas, 'pointerenter', 300, 100);
+      pointer(canvas, 'pointermove', 320, 108);
+      expect(inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+      inner.show(S1);
+      expect(at(inner)).toEqual(P);
+      expect(canvas.dataset['zone']).toBe('plot');
+      // Once: where it has left since, a later frame has none.
+      pointer(canvas, 'pointerleave', -10, -10);
+      inner.show({ ...S1 });
+      expect(at(inner)).toEqual({ kind: 'none' });
+    });
+
+    it('and had left before the first frame, or is a finger, is not', () => {
+      for (const how of ['left', 'touch'] as const) {
+        const { canvas, inner } = setup({ stage: null });
+        const pointerType = how === 'touch' ? 'touch' : 'mouse';
+        pointer(canvas, 'pointerenter', 320, 108, { pointerType });
+        pointer(canvas, 'pointermove', 320, 108, { pointerType });
+        if (how === 'left') pointer(canvas, 'pointerleave', -10, -10);
+        inner.show(S1);
+        expect(inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+      }
+    });
+
     it('is forgotten as the chart goes to 3D, where its leaving is not heard', () => {
       for (const type of ['pointerenter', 'pointermove']) {
         const { canvas, inner, f } = setup();
