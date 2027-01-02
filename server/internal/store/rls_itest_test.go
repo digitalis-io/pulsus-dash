@@ -46,19 +46,20 @@ type rlsFixture struct {
 
 // fixtures has one entry per tenant table. A new tenant table without an entry fails I1.
 var fixtures = map[string]rlsFixture{
-	"orgs":              {"id", "INSERT INTO orgs (id, slug, name) VALUES ($1, $3, $3 || ' ' || $2::text)"},
-	"tenant_bindings":   {"org_id", "INSERT INTO tenant_bindings (org_id, id, slug, datasource_url) VALUES ($1, $2, $3, 'http://localhost:9')"},
-	"folders":           {"org_id", "INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, $2, $3, $3, '/')"},
-	"boards":            {"org_id", "INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag) SELECT $1, $2, $3, f.id, $3, 1, 1 FROM folders f WHERE f.org_id = $1"},
-	"board_versions":    {"org_id", "INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, b.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM boards b WHERE b.org_id = $1 AND $2::uuid IS NOT NULL"},
-	"board_imports":     {"org_id", "INSERT INTO board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report) SELECT $1, v.board_id, v.version, $3, sha256($3::text::bytea), $3, 1, '{}' FROM board_versions v WHERE v.org_id = $1 AND $2::uuid IS NOT NULL"},
-	"board_events":      {"org_id", "INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private, live) SELECT $1, b.id, $2, 'move', 1, $3, 'local', false, true FROM boards b WHERE b.org_id = $1"},
-	"audit_events":      {"org_id", "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) VALUES ($1, 13, now(), $2, 'local', 'test ' || $3, sha256($3::text::bytea))"},
-	"stars":             {"org_id", "INSERT INTO stars (org_id, user_id, kind, object_id) SELECT $1, $2, 'board', $2 WHERE $3::text IS NOT NULL"},
-	"recent_views":      {"org_id", "INSERT INTO recent_views (org_id, user_id, kind, id, viewed_at) SELECT $1, $2, 'board', $2, now() WHERE $3::text IS NOT NULL"},
-	"audit_chain_heads": {"org_id", "INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, now(), $2, sha256($3::text::bytea))"},
-	"audit_chain_cuts":  {"org_id", "INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT $1, now(), sha256($3::text::bytea) WHERE $2::uuid IS NOT NULL"},
-	"annotations":       {"org_id", "INSERT INTO annotations (org_id, id, at, kind, text, author_kind) VALUES ($1, $2, now(), 'deploy', $3, 'local')"},
+	"orgs":               {"id", "INSERT INTO orgs (id, slug, name) VALUES ($1, $3, $3 || ' ' || $2::text)"},
+	"tenant_bindings":    {"org_id", "INSERT INTO tenant_bindings (org_id, id, slug, datasource_url) VALUES ($1, $2, $3, 'http://localhost:9')"},
+	"folders":            {"org_id", "INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, $2, $3, $3, '/')"},
+	"boards":             {"org_id", "INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag) SELECT $1, $2, $3, f.id, $3, 1, 1 FROM folders f WHERE f.org_id = $1"},
+	"board_versions":     {"org_id", "INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, b.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM boards b WHERE b.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"board_imports":      {"org_id", "INSERT INTO board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report) SELECT $1, v.board_id, v.version, $3, sha256($3::text::bytea), $3, 1, '{}' FROM board_versions v WHERE v.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"board_events":       {"org_id", "INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private, live) SELECT $1, b.id, $2, 'move', 1, $3, 'local', false, true FROM boards b WHERE b.org_id = $1"},
+	"audit_events":       {"org_id", "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) VALUES ($1, 13, now(), $2, 'local', 'test ' || $3, sha256($3::text::bytea))"},
+	"stars":              {"org_id", "INSERT INTO stars (org_id, user_id, kind, object_id) SELECT $1, $2, 'board', $2 WHERE $3::text IS NOT NULL"},
+	"recent_views":       {"org_id", "INSERT INTO recent_views (org_id, user_id, kind, id, viewed_at) SELECT $1, $2, 'board', $2, now() WHERE $3::text IS NOT NULL"},
+	"audit_chain_heads":  {"org_id", "INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, now(), $2, sha256($3::text::bytea))"},
+	"audit_chain_cuts":   {"org_id", "INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT $1, now(), sha256($3::text::bytea) WHERE $2::uuid IS NOT NULL"},
+	"audit_line_cursors": {"org_id", "INSERT INTO audit_line_cursors (org_id, last_at) SELECT $1, now() WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"annotations":        {"org_id", "INSERT INTO annotations (org_id, id, at, kind, text, author_kind) VALUES ($1, $2, now(), 'deploy', $3, 'local')"},
 	// The alert rule store (#524 Part A).
 	"alert_rules":                  {"org_id", "INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard) SELECT $1, $2, $3, f.id, $2, $3, 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1"},
 	"alert_rule_versions":          {"org_id", "INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, r.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL"},
@@ -190,7 +191,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 
 // newerTables come after insertOrder: they are of migrations after 53, and the tests that fill a database at an older schema from insertOrder
 // don't have them.
-var newerTables = []string{"saved_queries", "board_events", "audit_chain_cuts"}
+var newerTables = []string{"saved_queries", "board_events", "audit_chain_cuts", "audit_line_cursors"}
 
 // authTables have the policy owner_all (#60): the auth_* functions run as the owner before an organisation is bound.
 // pulsus_app has no grant at all on those that are true.
