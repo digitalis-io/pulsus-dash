@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // How far the lines of the audit log are (ENT-019, T11-017, docs/server/audit-log.md#its-lines).
@@ -29,16 +32,13 @@ func (t *OrgTx) AuditLinesWaiting(ctx context.Context, most int) (n int, err err
 	return n, nil
 }
 
-// TakeAuditLines is the time of the last entry that has its line, the zero one for none, and keeps the other servers from writing until the transaction ends. It says false while another one writes.
-// PostgreSQL ends a transaction that then rests for longer than hold, so a server that hangs at writing holds nobody up.
-func (t *OrgTx) TakeAuditLines(ctx context.Context, hold time.Duration) (last time.Time, ok bool, err error) {
+// TakeAuditLines claims the next lines for a time, and returns that of the last entry that has its line, the zero one for none. It says false while another claim runs.
+func (t *OrgTx) TakeAuditLines(ctx context.Context, claim uuid.UUID, hold time.Duration) (last time.Time, ok bool, err error) {
 	var at pgtype.Timestamptz
-	err = t.tx.QueryRow(ctx, `SELECT last_at FROM audit_line_cursors WHERE org_id = $1 FOR UPDATE SKIP LOCKED`, pgUUID(t.org)).Scan(&at)
+	err = t.tx.QueryRow(ctx, `UPDATE audit_line_cursors SET claim = $2, claim_until = clock_timestamp() + $3 WHERE org_id = $1 AND (claim_until > clock_timestamp()) IS NOT TRUE RETURNING last_at`,
+		pgUUID(t.org), pgUUID(claim), hold).Scan(&at)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return last, false, nil
-	}
-	if err == nil {
-		_, err = t.tx.Exec(ctx, `SELECT set_config('idle_in_transaction_session_timeout', $1, true)`, fmt.Sprintf("%dms", hold.Milliseconds()))
 	}
 	if err != nil {
 		return last, false, fmt.Errorf("store: audit lines: %w", err)
@@ -49,9 +49,14 @@ func (t *OrgTx) TakeAuditLines(ctx context.Context, hold time.Duration) (last ti
 	return last, true, nil
 }
 
-// AdvanceAuditLines says that every entry up to this time has its line, after TakeAuditLines in the same transaction.
-func (t *OrgTx) AdvanceAuditLines(ctx context.Context, at time.Time) error {
-	if _, err := t.tx.Exec(ctx, `UPDATE audit_line_cursors SET last_at = $2 WHERE org_id = $1`, pgUUID(t.org), at); err != nil {
+// EndAuditLines gives the claim back and says that every entry up to this time has its line, or nothing of that for the zero time. If the claim has run out it changes nothing, and is core.ErrFenced.
+func (t *OrgTx) EndAuditLines(ctx context.Context, claim uuid.UUID, last time.Time) error {
+	tag, err := t.tx.Exec(ctx, `UPDATE audit_line_cursors SET last_at = coalesce($3, last_at), claim = NULL, claim_until = NULL WHERE org_id = $1 AND claim = $2 AND claim_until > clock_timestamp()`,
+		pgUUID(t.org), pgUUID(claim), pgtype.Timestamptz{Time: last, Valid: !last.IsZero()})
+	if err == nil && tag.RowsAffected() == 0 {
+		err = core.ErrFenced
+	}
+	if err != nil {
 		return fmt.Errorf("store: audit lines: %w", err)
 	}
 	return nil

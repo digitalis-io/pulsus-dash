@@ -2,7 +2,7 @@
 
 `pulsus-dash serve` can write each entry of the [audit log](../api/audit-log.md) as one line, into its own log or into a file. The log collector on the machine takes it from there, as it takes every other log. So you can search who did what beside everything else, and let an alert rule look at it. It is **off** unless you turn it on. PostgreSQL has the original, and no change ever waits for a line or fails by it.
 
-**Whoever may read the lines reads who did what,** when and from which network address, with the names of boards, folders and saved queries in Personal areas: on the machine, and wherever the collector sends them. The audit page itself is for administrators alone. So choose by that where the collector sends them: a line of the audit log is known by [its mark](#a-line), and can go to another tenant than the rest.
+**Whoever may read the lines reads who did what,** when and from which network address, with the names of boards, folders and saved queries, and of a saved board the titles of its panels, sections and variables, and its title, time range and zone before and after, **also in Personal areas**: on the machine, and wherever the collector sends them. The audit page itself is for administrators alone. So choose by that where the collector sends them: a line of the audit log is known by [its mark](#a-line), and can go to another tenant than the rest.
 
 ## Turning it on
 
@@ -21,7 +21,7 @@ log:
 
 The variable is `PULSUS_DASH_LOG_AUDIT`. A restart applies it. Give every server the same, and a collector to each: one server at a time writes, whichever gets to it first, **on its own machine**. A release before this one refuses the key, so take it out before you go back to it.
 
-It begins with the next entry: what was written before gets no line. Turned off and on again it goes on where it was. To leave out what came in between, empty the table `audit_line_cursors` as its owner while it is off.
+It begins with the next entry: what was written before gets no line. Turned off and on again it goes on where it was. To leave out what came in between, run `TRUNCATE audit_line_cursors;` as the owner of the database while it is off; `DELETE` removes nothing there, and doesn't say so.
 
 **A copy of the database for tests** has the same entries to come: don't collect its lines among the real ones.
 
@@ -64,14 +64,14 @@ Leave out `copytruncate`: what is written between its copy and its cut is lost.
 | `kind`, `name`, `resource`, `subject`, `version` | What it was done to: its kind, its name at the moment of writing, its uid, its id, and the version of a board |
 | `values` | What the sentence on the audit page needs beside that, such as the new role |
 | `count` | Of refused attempts: how many, which is also in `values` |
-| `facts` | Of a board: which panels and settings changed, at most 50 |
+| `facts` | Of a board: the short facts of its history, at most 50: which panels, sections, variables and settings changed, by their titles, and the old and the new title, time range, zone or kind (`from`, `to`) |
 | `left_out` | `facts`, `values` or the rest of a long name isn't there, so that the line stays short |
 | `withheld` | Something of it can't be masked now, as the redaction policy can't be used or a newer release wrote the entry. It isn't in the line |
 | `has_diff` | The exact change is on the audit page; the line doesn't have it |
 | `request_id`, `org` | The request, as in the server's log; the id of the organisation |
 | `hash` | The entry's hash, for [the check](audit-log.md#is-the-log-as-it-was-written): `pulsus-dash audit check --expect HASH` with that of one recent line also finds a log that was written anew as a whole |
 
-A field that is empty isn't there. Passwords, the texts of tokens and secrets, e-mail addresses, and what your redaction policy covers in the names of rules and incidents aren't in it. By the hash somebody can confirm a guess of what is masked. That is accepted: masking is for what is shown.
+A field that is empty isn't there. Passwords, the texts of tokens and secrets, e-mail addresses, and what your redaction policy covers in the names of rules and incidents aren't in it, nor what looks like a login or a token in a name, as in the server's other lines. By the hash somebody can confirm a guess of what is masked. That is accepted: masking is for what is shown.
 
 **No line is longer than 15 KB,** since container runtimes cut a longer one after 16 KB and the journal after 48 KB. The journal also drops lines of a service that writes more than 10,000 in 30 seconds, so there are at most 200 entries a second. If you have set its `RateLimitBurst` lower, set it back for this service.
 
@@ -90,28 +90,37 @@ receivers:
     include: [/var/log/pulsus-dash/audit.log, /var/log/pulsus-dash/audit.log.1]
     start_at: beginning
     storage: file_storage
-    resource: {service.name: pulsus-dash}
+    retry_on_failure: {enabled: true, max_elapsed_time: 0}   # waits while the queue below is full
   journald/pulsus-dash:                          # instead, with log.audit: stream
     units: [pulsus-dash.service]
     storage: file_storage
-    resource: {service.name: pulsus-dash}
+    retry_on_failure: {enabled: true, max_elapsed_time: 0}
     operators:
       - {type: move, from: body.MESSAGE, to: body}   # the server's line alone
 
+processors:
+  resource/pulsus-dash:
+    attributes: [{key: service.name, value: pulsus-dash, action: upsert}]
+
 exporters:
-  otlphttp/logs:
+  otlp_http/logs:                                # otlphttp in older releases
     endpoint: https://pulsusdb.example:3100
     headers: {X-Scope-OrgID: main}
+    retry_on_failure: {max_elapsed_time: 0}      # tries until the lines are taken
+    sending_queue: {storage: file_storage}       # what waits is on the disk
 
 service:
   extensions: [file_storage]
   pipelines:
-    logs: {receivers: [filelog/audit], exporters: [otlphttp/logs]}
+    logs: {receivers: [filelog/audit], processors: [resource/pulsus-dash], exporters: [otlp_http/logs]}
 ```
 
 **Your log collector, if it has `scrape_configs`** and pushes to the log API of the source:
 
 ```yaml
+clients:
+  - url: https://pulsusdb.example:3100/…         # the push address of your source
+    backoff_config: {max_retries: 0}             # tries until the lines are taken
 scrape_configs:
   - job_name: pulsus-dash-audit
     static_configs:
@@ -119,9 +128,12 @@ scrape_configs:
         labels: {service_name: pulsus-dash, __path__: /var/log/pulsus-dash/audit.log}
   - job_name: pulsus-dash                        # instead, with log.audit: stream
     journal:
-      matches: _SYSTEMD_UNIT=pulsus-dash.service
       labels: {service_name: pulsus-dash}
+    relabel_configs:
+      - {source_labels: [__journal__systemd_unit], regex: pulsus-dash\.service, action: keep}
 ```
+
+**As they come, both lose lines when the store is away for long.** The first gives up after 5 minutes and has what waits only in memory, so a restart loses it too; the second gives up after 10 tries, some 8 minutes. They have noted the lines as read by then, and nothing here sends them again. So keep the settings for the tries and the queue that are in the examples. Lines that the store refuses are lost all the same: see the collector's own log. The original is in PostgreSQL.
 
 In containers take `stream`, and what collects the logs of your other containers.
 
@@ -137,7 +149,7 @@ With `log.format: text` and `stream` write `logfmt` for `json`. In a query that 
 
 ## Alert rules
 
-[audit-copy-rules.yaml](audit-copy-rules.yaml) has two rules. **First put the labels of your collector in place of `{service_name="pulsus-dash"}`,** then **Alerts › Rules › Import**. They come in paused, in the top folder and for the team `operations`; change that and the limits as you like, and turn them on.
+[audit-lines-rules.yaml](audit-lines-rules.yaml) has two rules. **First put the labels of your collector in place of `{service_name="pulsus-dash"}`,** then **Alerts › Rules › Import**. They come in paused, in the top folder and for the team `operations`; change that and the limits as you like, and turn them on.
 
 | Rule | Fires | Until |
 |---|---|---|
@@ -152,8 +164,9 @@ With `log.format: text` and `stream` write `logfmt` for `json`. In a query that 
 
 ## When something goes wrong
 
-- **Every entry gets its line, and a few get two:** if a server dies, loses the database or hangs for 10 seconds after the writing and before it could note that, or the disk is full in the middle of a batch, the batch is written again, perhaps on another machine. `id` tells.
-- **The server can't write,** or can't read the log: it says `audit_lines_wait` with the `error`, at most once an hour, and tries every 5 seconds; `audit_lines_written` says that it goes on. Meanwhile another server that can write does. All that waited comes then, as long as the audit log [is kept](../user/audit-log.md#how-long-it-is-kept).
+- **Every entry gets its line, and a few get two:** if a server dies or loses the database after the writing and before it could note that, or the writing of up to 200 lines takes longer than a minute, they are written again, perhaps on another machine. `id` tells. On a disk so slow that it always takes longer, they come again each time, and `audit_lines_wait` says so.
+- **A server dies or hangs while it writes:** the others, or the same one after its start, go on up to a minute later. Nothing else waits for it, and a server that hangs there stops all the same.
+- **The server can't write,** or can't read the log: it says `audit_lines_wait` with the `error`, at most once an hour, and tries every 5 seconds; `audit_lines_written` says that this server writes again. What a full disk had taken of a batch is removed from the file. Meanwhile another server that can write does. All that waited comes then, as long as the audit log [is kept](../user/audit-log.md#how-long-it-is-kept).
 - **The collector stands still:** the server doesn't know. The lines stay in the file or the journal, as long as your rotation or the journal keeps them, and the original is in PostgreSQL: read it on the audit page, or export it there. No lines looks like a quiet night, so watch the collector itself.
 
 | Metric, on each server's [admin listener](../server/alerting-status.md#the-admin-listener) | What it is | Alarm |

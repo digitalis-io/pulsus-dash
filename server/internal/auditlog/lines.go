@@ -20,20 +20,20 @@ import (
 )
 
 // The optional lines of the audit log (ENT-019, docs/server/audit-log.md#its-lines), in the server's own log or a file, for the machine's collector to take. Every server runs a Lines; one at a time
-// writes a batch. No change waits for it: it takes no lock of the log.
+// writes a batch. No change waits for it: no transaction is open and no connection is held while it writes.
 
 // lineLimits are how it goes on; the tests have quicker ones.
 type lineLimits struct {
 	every   time.Duration // a look at whether an entry waits
 	pace    time.Duration // from one batch to the next while some wait
-	hold    time.Duration // for how long the writing of a batch may keep the other servers from it
-	tx      time.Duration // all of a batch
+	hold    time.Duration // for how long a server has the next lines to itself: longer than a write takes
+	tx      time.Duration // one transaction
 	stop    time.Duration // what is under way when the server stops
 	entries int           // of a batch: by pace fewer than the 10,000 in 30 s from which on journald drops a service's lines
 	diffs   int           // bytes of diffs read for it, as they are stored
 }
 
-var linePart = lineLimits{every: 5 * time.Second, pace: time.Second, hold: 10 * time.Second, tx: 20 * time.Second, stop: 3 * time.Second, entries: 200, diffs: 1 << 20}
+var linePart = lineLimits{every: 5 * time.Second, pace: time.Second, hold: time.Minute, tx: 20 * time.Second, stop: time.Second, entries: 200, diffs: 1 << 20}
 
 const (
 	linesCounted = 10_000    // entries that wait are counted up to here
@@ -82,6 +82,7 @@ func (to LineTo) write(lines [][]byte) (err error) {
 	return nil
 }
 
+// addLines writes to the end of the file. What a full disk has of them goes again, or each try would add to it, unless somebody else has written behind it.
 func addLines(f lineFile, lines [][]byte) error {
 	st, err := f.Stat()
 	if err != nil {
@@ -90,7 +91,7 @@ func addLines(f lineFile, lines [][]byte) error {
 	if !st.Mode().IsRegular() {
 		return fmt.Errorf("%s isn't a regular file", st.Name())
 	}
-	if st.Size() > 0 { // a line that a crash or a full disk cut off must not take the next one with it
+	if st.Size() > 0 { // a line that a crash cut off must not take the next one with it
 		last := make([]byte, 1)
 		if _, err := f.ReadAt(last, st.Size()-1); err != nil {
 			return err
@@ -99,10 +100,16 @@ func addLines(f lineFile, lines [][]byte) error {
 			lines = slices.Insert(slices.Clone(lines), 0, []byte("\n"))
 		}
 	}
-	if _, err := f.Write(bytes.Join(lines, nil)); err != nil {
-		return err
+	n, err := f.Write(bytes.Join(lines, nil))
+	if err == nil {
+		err = f.Sync()
 	}
-	return f.Sync()
+	if err != nil {
+		if now, serr := f.Stat(); serr == nil && now.Size() == st.Size()+int64(n) {
+			err = errors.Join(err, f.Truncate(st.Size()))
+		}
+	}
+	return err
 }
 
 // Lines writes a line for each entry of an organisation's log.
@@ -131,19 +138,19 @@ func (s *Service) Lines(org core.OrgID, to LineTo, l *slog.Logger, reg prometheu
 	return w, nil
 }
 
-// Run writes until ctx ends. A batch under way then has a moment to come to its end, so that it isn't written twice.
+// Run writes until ctx ends. A batch under way then has a moment to come to its end, so that it isn't written twice. While a write hangs Run does too: nobody must wait for its end without a limit.
 func (w *Lines) Run(ctx context.Context) {
 	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(w.part.stop, cancel) })()
 	for {
 		wait := w.part.every
-		more, err := w.batch(work)
+		wrote, more, err := w.batch(work)
 		switch {
-		case err != nil && work.Err() == nil && time.Since(w.said) >= linesQuiet:
+		case err != nil && work.Err() == nil && (!w.failing || time.Since(w.said) >= linesQuiet):
 			w.failing, w.said = true, time.Now()
 			w.log.ErrorContext(ctx, "audit_lines_wait", "error", err.Error(), "help", "the lines of the audit log aren't written; it goes on trying, and says so once an hour. Nothing of the log is lost")
-		case err == nil && w.failing:
+		case wrote && w.failing: // that another server writes is no news of this one
 			w.failing = false
 			w.log.InfoContext(ctx, "audit_lines_written", "help", "the lines of the audit log go on")
 		}
@@ -158,55 +165,62 @@ func (w *Lines) Run(ctx context.Context) {
 	}
 }
 
-// batch writes the lines of the next entries, if some wait and no other server writes, and says whether more wait. The cursor moves when they are written: a server that dies in between leaves it, and the
-// lines are written again.
-func (w *Lines) batch(ctx context.Context) (more bool, err error) {
+// batch writes the lines of the next entries, if some wait and no other server writes, and says whether it has, and whether more wait. The cursor moves when they are written: a server that dies in
+// between leaves it, and the lines are written again.
+func (w *Lines) batch(ctx context.Context) (wrote, more bool, err error) {
 	// A fault in an entry must never end the server.
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("auditlog: lines: %v", r)
 		}
 	}()
-	ctx, cancel := context.WithTimeout(ctx, w.part.tx)
-	defer cancel()
-	waiting, wrote := 0, 0
-	err = w.s.db.Tx(ctx, w.org, func(ctx context.Context, tx *store.OrgTx) (err error) {
-		if !w.started {
-			if err := tx.StartAuditLines(ctx); err != nil {
-				return err
-			}
+	tx := func(fn func(ctx context.Context, tx *store.OrgTx) error) error {
+		ctx, cancel := context.WithTimeout(ctx, w.part.tx)
+		defer cancel()
+		return w.s.db.Tx(ctx, w.org, fn)
+	}
+	if !w.started {
+		if err := tx(func(ctx context.Context, tx *store.OrgTx) error { return tx.StartAuditLines(ctx) }); err != nil {
+			return false, false, err
 		}
-		if waiting, err = tx.AuditLinesWaiting(ctx, linesCounted); err != nil {
+		w.started = true
+	}
+	claim, waiting := uuid.New(), 0
+	var lines [][]byte
+	var last time.Time
+	if err := tx(func(ctx context.Context, tx *store.OrgTx) (err error) {
+		if waiting, err = tx.AuditLinesWaiting(ctx, linesCounted); err != nil || waiting == 0 {
 			return err
 		}
-		w.waiting.Set(float64(waiting)) // now, as the writing may hang
-		if waiting == 0 {
-			return nil
-		}
-		last, ok, err := tx.TakeAuditLines(ctx, w.part.hold)
+		after, ok, err := tx.TakeAuditLines(ctx, claim, w.part.hold)
 		if err != nil || !ok {
 			return err
 		}
-		lines, last, err := w.read(ctx, tx, last)
-		if err != nil || len(lines) == 0 {
+		if lines, last, err = w.read(ctx, tx, after); err != nil || len(lines) > 0 {
 			return err
 		}
-		if err := w.to.write(lines); err != nil {
-			return fmt.Errorf("auditlog: lines: %w", err)
-		}
-		wrote = len(lines)
-		return tx.AdvanceAuditLines(ctx, last)
-	})
-	if err != nil {
-		return false, err
+		return tx.EndAuditLines(ctx, claim, last)
+	}); err != nil {
+		return false, false, err
 	}
-	w.started = true
-	if wrote == 0 {
-		return false, nil
+	w.waiting.Set(float64(waiting)) // now, as the writing may hang
+	if len(lines) == 0 {
+		return false, false, nil
+	}
+	werr := w.to.write(lines)
+	if werr != nil {
+		last = time.Time{}
+	}
+	err = tx(func(ctx context.Context, tx *store.OrgTx) error { return tx.EndAuditLines(ctx, claim, last) })
+	if werr != nil {
+		return false, false, fmt.Errorf("auditlog: lines: %w", werr)
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("auditlog: these lines may be written again: %w", err)
 	}
 	w.written.SetToCurrentTime()
-	w.waiting.Set(float64(max(0, waiting-wrote)))
-	return waiting > wrote, nil
+	w.waiting.Set(float64(max(0, waiting-len(lines))))
+	return true, waiting > len(lines), nil
 }
 
 // read makes the lines of the entries after one, with the names of this moment, and returns the time of the last.

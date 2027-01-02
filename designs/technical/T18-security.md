@@ -651,7 +651,7 @@ targets. It is a `reqwest` client with:
   the log and the metric keep the exact rule for the operator (#615).
 
 **The lines of the audit log** (ENT-019, [ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md)) stay on the machine: the server writes them into its own log or a file, which it makes with the mode 0600, and
-sends them nowhere. Whoever may read them there, or where the operator's collector sends them, reads who did what, from which address, with the names of what is in Personal areas; the exact changes aren't in them. The hash in each line lets a reader confirm a guess of
+sends them nowhere. Whoever may read them there, or where the operator's collector sends them, reads who did what, from which address, with the names of what is in Personal areas and a board's short facts, old and new titles among them; the exact changes aren't in them. What looks like a credential is taken out as in any record of the log (T18-030). The hash in each line lets a reader confirm a guess of
 what is masked in the entry, which is accepted ([ADR-0106](../adr/0106-the-audit-log-tells-everything-to-administrators.md)).
 
 #### T18-022 — Browser data at rest is per user and scope

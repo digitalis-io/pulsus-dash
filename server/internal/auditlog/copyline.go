@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/telemetry"
 )
 
 // copied is a line, as docs/operations/audit-lines.md has it. It is a struct of its own, so that nothing gets into a line that isn't named here; what is empty is left out. Whoever reads the raw line has
@@ -113,13 +115,13 @@ func copyLine(v core.AuditView, org core.OrgID, hash []byte, text bool) ([]byte,
 			l.Facts, l.LeftOut = nil, true
 		}
 	}
-	// The page masks no names; here every text is masked. Each by itself, so that the order stays.
+	// The page masks no names; here every text is masked, and loses what the server's log takes out of any line. Each by itself, so that the order stays.
 	texts := []*string{&l.Text, &l.Action, &l.Who, &l.Token, &l.Kind, &l.Name, &l.Resource, &l.Owner, &l.RequestID}
 	for _, t := range texts {
-		*t = core.MaskEmails(*t)
+		*t = core.MaskEmails(telemetry.ScrubText(*t))
 	}
 	for _, raw := range []*json.RawMessage{&l.Values, &l.Facts} {
-		masked, err := core.MaskAuditDiff("", *raw)
+		masked, err := core.MaskAuditDiff("", scrubStrings(*raw))
 		if err != nil {
 			return nil, fmt.Errorf("auditlog: line of %s: %w", v.Action, err)
 		}
@@ -145,6 +147,28 @@ func copyLine(v core.AuditView, org core.OrgID, hash []byte, text bool) ([]byte,
 		return nil, fmt.Errorf("auditlog: line of %s: %w", v.Action, err)
 	}
 	return line, nil
+}
+
+// jsonString finds the strings of a JSON text.
+var jsonString = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
+// scrubStrings is a JSON text whose strings went through telemetry.ScrubText, each by itself.
+func scrubStrings(raw json.RawMessage) json.RawMessage {
+	return jsonString.ReplaceAllFunc(raw, func(quoted []byte) []byte {
+		var s string
+		if json.Unmarshal(quoted, &s) != nil {
+			return quoted
+		}
+		clean := telemetry.ScrubText(s)
+		if clean == s {
+			return quoted
+		}
+		out, err := json.Marshal(clean)
+		if err != nil {
+			return []byte(`""`)
+		}
+		return out
+	})
 }
 
 func (l copied) encode(text bool) ([]byte, error) {

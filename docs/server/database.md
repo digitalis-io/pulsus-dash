@@ -1647,6 +1647,7 @@ How far the [lines of the audit log](../operations/audit-lines.md) are (ENT-019)
 |---|---|
 | `org_id` | The key |
 | `last_at` | Every entry up to this time has its line, or is from before the lines began; `-infinity` if the log was empty then |
+| `claim`, `claim_until` | The server that writes the next lines, and until when the others leave them to it |
 
 - `pulsus_app` may read, insert and update, not delete.
 - A server of the release before doesn't know the table. What it writes into the log gets its lines from those beside it (`TestAuditLinesOldBinary`).

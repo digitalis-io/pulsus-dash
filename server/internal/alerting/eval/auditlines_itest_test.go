@@ -21,7 +21,7 @@ import (
 // itest:audit-lines-rules (ENT-019): the file with the two rules is imported as it stands, and both look at lines of the audit log among the server's others. A deleted board fires once for each board and person, with both
 // names, and ends; refused sign-ins fire above 20 in 5 minutes, all servers together, and 20 don't.
 func TestAuditLinesRules(t *testing.T) {
-	file, err := os.ReadFile("../../../../docs/operations/audit-copy-rules.yaml")
+	file, err := os.ReadFile("../../../../docs/operations/audit-lines-rules.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

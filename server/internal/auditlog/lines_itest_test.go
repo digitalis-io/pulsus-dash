@@ -292,7 +292,7 @@ func TestAuditLinesStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		storetest.Exec(t, e.tdb.SuperURL, "REVOKE SELECT ON audit_events FROM pulsus_app")
-		if _, err := w.batch(store.WithSystem(context.Background())); err == nil {
+		if _, _, err := w.batch(store.WithSystem(context.Background())); err == nil {
 			t.Error("the first look didn't fail")
 		}
 		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_line_cursors"); n != 1 {

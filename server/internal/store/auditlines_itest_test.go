@@ -14,8 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// itest:audit-lines-cursor (T11-017, ENT-019): one server at a time has the cursor, and the others don't wait for it; it begins at the head of the log and moves only with the transaction; who holds it and
-// does nothing loses it.
+// itest:audit-lines-cursor (T11-017, ENT-019): one server at a time has the claim, and only it moves the cursor, as long as the claim runs; it begins at the head of the log.
 func TestAuditLinesCursor(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -45,44 +44,48 @@ func TestAuditLinesCursor(t *testing.T) {
 				})
 				return ev
 			}
-			take := func(ctx context.Context, tx *OrgTx, hold time.Duration, want time.Time, free bool) {
+			one, two := uuid.New(), uuid.New()
+			take := func(claim uuid.UUID, hold time.Duration, want time.Time, free bool) {
 				t.Helper()
-				if at, ok, err := tx.TakeAuditLines(ctx, hold); err != nil || ok != free || !at.Equal(want) {
-					t.Errorf("taken: %v, %v, %v; want %v, %v", at, ok, err, want, free)
+				must(func(ctx context.Context, tx *OrgTx) error {
+					if at, ok, err := tx.TakeAuditLines(ctx, claim, hold); err != nil || ok != free || !at.Equal(want) {
+						t.Errorf("taken: %v, %v, %v; want %v, %v", at, ok, err, want, free)
+					}
+					return nil
+				})
+			}
+			end := func(claim uuid.UUID, last time.Time, want error) {
+				t.Helper()
+				if err := tx(func(ctx context.Context, tx *OrgTx) error { return tx.EndAuditLines(ctx, claim, last) }); !errors.Is(err, want) {
+					t.Errorf("the end: %v, want %v", err, want)
 				}
 			}
 			start := func(ctx context.Context, tx *OrgTx) error { return tx.StartAuditLines(ctx) }
 			now := time.Now().UTC()
 			must(start) // of an empty log: its first entry counts, whatever the clock of who writes it
 			waits(0)
-			one := write(now.Add(-time.Minute))
+			first := write(now.Add(-time.Minute)).At
 			must(start) // again: it stays where it is
 			waits(1)
-			must(func(ctx context.Context, held *OrgTx) error {
-				take(ctx, held, time.Minute, time.Time{}, true)
-				must(func(ctx context.Context, tx *OrgTx) error { take(ctx, tx, time.Minute, time.Time{}, false); return nil })
-				write(now) // no change waits for who writes lines
-				return held.AdvanceAuditLines(ctx, one.At)
-			})
+			take(one, time.Minute, time.Time{}, true)
+			take(two, time.Minute, time.Time{}, false)
+			end(two, now, core.ErrFenced)
+			end(one, time.Time{}, nil) // nothing was written
 			waits(1)
-			write(now)
-			write(now)
+			take(two, time.Minute, time.Time{}, true)
+			end(two, first, nil)
+			waits(0)
+			for range 3 {
+				write(now)
+			}
 			waits(2) // no further than that
-			no := errors.New("no")
-			if err := tx(func(ctx context.Context, tx *OrgTx) error {
-				take(ctx, tx, time.Minute, one.At, true)
-				return errors.Join(tx.AdvanceAuditLines(ctx, now), no)
-			}); !errors.Is(err, no) {
-				t.Error(err)
-			}
-			if err := tx(func(ctx context.Context, held *OrgTx) error {
-				take(ctx, held, 50*time.Millisecond, one.At, true)
-				time.Sleep(time.Second)
-				must(func(ctx context.Context, tx *OrgTx) error { take(ctx, tx, time.Minute, one.At, true); return nil })
-				return held.AdvanceAuditLines(ctx, now)
-			}); err == nil {
-				t.Error("who held it for too long moved it")
-			}
+			take(one, 50*time.Millisecond, first, true)
+			time.Sleep(100 * time.Millisecond)
+			end(one, now, core.ErrFenced) // it ran out
+			take(two, time.Minute, first, true)
+			end(one, now, core.ErrFenced)
+			end(two, now.Add(time.Second), nil)
+			waits(0)
 			storetest.Exec(t, db.SuperURL, "DELETE FROM audit_line_cursors")
 			must(start) // of a log with entries: none of them counts
 			waits(0)

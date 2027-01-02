@@ -1640,7 +1640,7 @@ CREATE INDEX ON audit_events (org_id, actor_id, action, at);
 CREATE INDEX ON audit_events (org_id, token_id, at) WHERE token_id IS NOT NULL;
 CREATE INDEX ON audit_events (org_id, token_id, action, at) WHERE token_id IS NOT NULL;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM pulsus_app, pulsus_ro;
-CREATE TABLE audit_line_cursors (org_id uuid PRIMARY KEY, last_at timestamptz NOT NULL);   -- migration 60
+CREATE TABLE audit_line_cursors (org_id uuid PRIMARY KEY, last_at timestamptz NOT NULL, claim uuid, claim_until timestamptz);   -- migration 60
 CREATE TABLE git_repos (org_id uuid, id uuid, url text, branch text, path text, direction text,
   auth_ref uuid, last_sync_sha text, last_sync_at timestamptz, PRIMARY KEY (org_id, id));
 CREATE TABLE import_jobs (org_id uuid, id uuid, kind text, status text, report jsonb, created_by uuid,
@@ -1685,8 +1685,8 @@ visible event, which may be below the retention floor (T11-010).
 - *Export (ENT-018).* `audit.export` MUST be committed before anything is read, and the export has what is older than it, page by page, by the same rule as any answer. Access MUST be asked for again at each page. A filter by a uid means one thing for the whole export. One that can't be finished MUST be cut, and every form of the file MUST say itself that it is whole, since not every way to the caller shows a cut. A server that stops cuts it at once.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
-- *The lines (ENT-019, [ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md)).* Any server writes, one at a time by a lock on its organisation's row of `audit_line_cursors`, which the others skip; it moves `last_at` in the same transaction, after the lines are written (a file: on the disk). Entries go in the order of `at`, each at least once, and a reader knows a line that came twice by `id`.
-  It MUST NOT take a lock of the log, and PostgreSQL MUST end the transaction when the writing hangs. It begins at the head of the log: nothing older gets a line. A line has the sentence of the audit page in the same words, and what an answer has but for the diff, with the entry's hash, and e-mail addresses masked in every text. What can't be masked isn't in it, and it says so; it MUST NOT hold up those after it.
+- *The lines (ENT-019, [ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md)).* Any server writes, one at a time by a claim in `audit_line_cursors` that runs out by the database's clock; it moves `last_at` after the lines are written (a file: on the disk), and MUST NOT once its claim has run out. Entries go in the order of `at`, each at least once, and a reader knows a line that came twice by `id`.
+  It MUST NOT take a lock of the log, nor keep a transaction or a connection while it writes. It begins at the head of the log: nothing older gets a line. A line has the sentence of the audit page in the same words, and what an answer has but for the diff, with the entry's hash, and e-mail addresses masked in every text. What can't be masked isn't in it, and it says so; it MUST NOT hold up those after it.
 
 ### 4.8 Migrations
 

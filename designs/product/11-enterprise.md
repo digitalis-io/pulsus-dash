@@ -272,7 +272,7 @@ only Sam's silences are listed.
 **MUST** · M-UI6 · Admin
 
 An operator MUST be able to get the audit log to a SIEM, a PulsusDB or any other store of logs, through the log collector of the machine: the server writes each entry as one line, into its own log or a file, and MUST NOT send it anywhere itself
-([ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md), [guide](../../docs/operations/audit-lines.md)). It MUST be off unless configured, as the lines have names and network addresses, also of what is in Personal areas; exact changes stay in PostgreSQL.
+([ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md), [guide](../../docs/operations/audit-lines.md)). It MUST be off unless configured, as the lines have names and network addresses, also of what is in Personal areas, and the short facts of a board's changes; exact changes stay in PostgreSQL.
 No change MUST ever wait for a line or fail by it, every entry from the start on MUST get its line, and a line that comes twice MUST be known by the entry's id.
 
 *Acceptance:* Given the lines are turned on, when an audit event is written, then its line is in the server's log or the file; when they are off, no line is written anywhere.

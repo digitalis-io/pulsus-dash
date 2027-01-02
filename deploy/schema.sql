@@ -2772,7 +2772,10 @@ ALTER TABLE ONLY public.audit_events_r13 FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.audit_line_cursors (
     org_id uuid NOT NULL,
-    last_at timestamp with time zone NOT NULL
+    last_at timestamp with time zone NOT NULL,
+    claim uuid,
+    claim_until timestamp with time zone,
+    CONSTRAINT audit_line_cursors_check CHECK (((claim IS NULL) = (claim_until IS NULL)))
 );
 
 ALTER TABLE ONLY public.audit_line_cursors FORCE ROW LEVEL SECURITY;

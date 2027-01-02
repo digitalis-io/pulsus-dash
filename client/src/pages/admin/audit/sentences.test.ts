@@ -1,5 +1,5 @@
 /**
- * `unit:audit-sentences` (ENT-019): the lines of the audit log's copy have the page's sentence, which the server makes from words of its own. This fixture is read on both sides
+ * `unit:audit-sentences` (ENT-019): the audit log's lines have the page's sentence, which the server makes from words of its own. This fixture is read on both sides
  * (`server/internal/auditlog/words_test.go`), so neither can change alone. After a change here write the new text into it, and change `words.go` as well.
  */
 import { expect, it } from 'vitest';
