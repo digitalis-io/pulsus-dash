@@ -229,6 +229,16 @@ function noticeText(p: FramePlan, run: ExploreRun): string {
 const rowOf = (rows: readonly SeriesRow[], key: string | null): string | null =>
   key === null || rows.some((r) => r.key === key) ? key : earlierKey(key);
 
+/** The sides of a range have one colour: the marks of the table tell them apart. Null: it is none. */
+function rangeShapeOf(plan: FramePlan | null, rows: readonly SeriesRow[]) {
+  const spec = plan?.spec;
+  if (spec?.kind !== 'line' || spec.tooltip?.of === undefined) return null;
+  return swatchShapes(
+    spec,
+    rows.map((r) => r.key),
+  );
+}
+
 export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const { shown } = p;
   const { window: win } = useTimeContext();
@@ -263,17 +273,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
     () => (plan?.spec == null ? undefined : drawnColours(plan.spec, plan.data)),
     [plan],
   );
-  // The sides of a range have one colour: what they are drawn as tells them apart.
-  const rangeShape = useMemo(
-    () =>
-      plan?.spec?.kind === 'line' && plan.spec.tooltip?.of !== undefined
-        ? swatchShapes(
-            plan.spec,
-            p.rows.map((r) => r.key),
-          )
-        : null,
-    [plan, p.rows],
-  );
+  const rangeShape = rangeShapeOf(plan, p.rows);
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'explore',

@@ -84,7 +84,7 @@ test.describe('e2e:board-stable-topk (fake)', () => {
 
       // The PromQL page ranks the same query by default, and says so in its menu.
       await page.goto(`/t/demo/query/promql?${WIN}&q=${encodeURIComponent(Q)}`);
-      await expect(page.locator('[data-rank-menu]')).toHaveText('Top 10 by average');
+      await expect(page.locator('[data-shown-menu]')).toHaveText('Top 10 by average');
     } finally {
       await deleteBoard(request, uid);
     }

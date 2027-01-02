@@ -29,11 +29,15 @@ test.describe('e2e:series-shown on a board (fake)', () => {
   test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 1100 } });
 
   let uid: string | null = null;
-  let asked = 0;
+  let asked: string[] = [];
   test.beforeEach(async ({ page, request }, info) => {
-    asked = 0;
+    asked = [];
+    page.on('request', (r) => {
+      const body = r.url().includes('/query/promql/range') ? (r.postData() ?? '') : '';
+      // What is read ahead comes some time after the board, whatever is done on it.
+      if (body !== '' && !body.includes('"priority":"low"')) asked.push(body);
+    });
     await answerWith(page, () => {
-      asked += 1;
       return { names: PODS, scale: 1 };
     });
     const legend = { mode: 'table' };
@@ -59,9 +63,7 @@ test.describe('e2e:series-shown on a board (fake)', () => {
     page,
     request,
   }) => {
-    // What is read ahead of the range has come.
-    await page.waitForLoadState('networkidle');
-    const before = asked;
+    const before = [...asked];
     const lines = panel(page, 'Lines');
     await expect(menuOf(lines)).toHaveText('All 30');
     await choose(page, lines, 'Top 10');
@@ -75,7 +77,7 @@ test.describe('e2e:series-shown on a board (fake)', () => {
     await expect
       .poll(() => names(panel(page, 'Range at first')))
       .toEqual(['Highest', 'Average', 'Lowest']);
-    expect(asked).toBe(before);
+    expect(asked).toEqual(before);
     // For oneself: neither the board nor the next visit has it.
     const saved = (await (await request.get(`${BOARDS_API}/${uid ?? ''}`)).json()) as {
       spec: { panels: { vis: { shown?: string } }[] };
