@@ -1,6 +1,9 @@
 /** `unit:cut`: what is held whole is cut here as the server would cut it, and what is repeated to a source that doesn't give all series (T07-043). */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/types';
+import type { RankStat } from '../data/decode';
 import type { SeriesFrame } from '../data/frames';
 import { plannedAs } from '../test/exploreTestKit';
 import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
@@ -48,6 +51,28 @@ describe('unit:cut', () => {
       expect(o.planned.top).toEqual({ k: 2, by: stat, series: 5, partial: false });
     },
   );
+
+  it('cuts the cases that the server has too as it does (unit:top-cases)', () => {
+    interface Case {
+      readonly by: RankStat;
+      readonly k: number;
+      readonly series: readonly (readonly (string | null)[])[];
+      readonly kept: readonly number[];
+    }
+    const cases = JSON.parse(
+      readFileSync(join(__dirname, '../../../wire/fixtures/top/cases.json'), 'utf8'),
+    ) as readonly Case[];
+    expect(cases.length).toBeGreaterThanOrEqual(300);
+    // Go writes infinities so.
+    const number = (p: string | null): number =>
+      p === null || p === 'NaN' ? NaN : Number(p.replace('Inf', 'Infinity'));
+    const wrong = cases.filter((c) => {
+      const all = c.series.map((points, i) => frame({ i: String(i) }, points.map(number)));
+      const kept = shown(cutHeld(answer('w', all), by({ most: c.k, by: c.by }))).map(Number);
+      return JSON.stringify(kept) !== JSON.stringify(c.kept);
+    });
+    expect(wrong).toEqual([]);
+  });
 
   it('p95 is between two values, as the server has it', () => {
     expect(statOf(frame({}, [4, 1, 3, 2]), 'p95')).toBeCloseTo(3.85, 12);

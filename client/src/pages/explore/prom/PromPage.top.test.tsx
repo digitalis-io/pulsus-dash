@@ -388,6 +388,88 @@ it('says when an earlier time wasn’t given whole, and not that lines had no da
   expect(p.asked.at(-1)?.top?.keep).toHaveLength(60);
 });
 
+it.each(['one request', 'the store'])(
+  'tells of lines that were there earlier and are gone now, read by %s',
+  async (way) => {
+    const c = clock();
+    const p = await open(url('up', '&cmp=1d', 'demo', SLIDING), {
+      now: c.now,
+      // Of the three of a day before one is left.
+      answer: (r, a) => (r.toMs > T - 12 * HOUR ? { ...a, series: a.series.slice(0, 1) } : a),
+    });
+    const words = '2 that were there 1d earlier are gone now, and don’t show.';
+    expect(await screen.findByText(words)).toBeVisible();
+    if (way === 'the store') {
+      const asked = await c.later(p, 60_000);
+      expect(asked[0]?.top?.k).toBe(1000);
+      await waitFor(() => {
+        expect(p.asked.at(-1)?.toMs).toBeLessThan(T - 12 * HOUR);
+      });
+      await act(() => new Promise((done) => setTimeout(done, 100)));
+      expect(screen.getByText(words)).toBeVisible();
+    }
+    expect(p.asked.every((r) => r.top?.keep === undefined)).toBe(true);
+  },
+);
+
+it('what was refused whole isn’t asked for whole at each refresh', async () => {
+  const c = clock();
+  const p = await open(url('up', '', 'demo', `from=now-4d&to=now&refresh=off`), {
+    now: c.now,
+    top: () => new ApiError('timeout', 'too slow'),
+  });
+  await waitFor(() => {
+    expect(p.asked.length).toBeGreaterThan(1);
+  });
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  expect(p.asked.filter((r) => r.top?.k === 60)).toHaveLength(1);
+  await c.later(p, 600_000);
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  expect(p.asked.filter((r) => r.top?.k === 60)).toHaveLength(1);
+});
+
+it('a long read says that it goes on in shorter pieces, and can be stopped', async () => {
+  const api = new StubApi();
+  const real = api.queryRange.bind(api);
+  const asked: RangeRequest[] = [];
+  let isOut = false;
+  vi.spyOn(api, 'queryRange').mockImplementation(async (t, r, signal) => {
+    asked.push(r);
+    if (!isOut) {
+      if (r.top?.k === 60) throw new ApiError('tooBroad', 'too much');
+      await new Promise((_, no) => {
+        signal?.addEventListener('abort', () => {
+          no(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    }
+    return real(t, r, signal);
+  });
+  const { user } = renderApp(url('up', '', 'demo', DAYS), { api });
+  await ready();
+  act(() => {
+    resizeAll(1000, 240);
+  });
+  expect(
+    await screen.findByText(
+      'All at once was too much, so it is read in shorter pieces now.',
+      {},
+      { timeout: 8000 },
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(await screen.findByText('Stopped.')).toBeVisible();
+  const n = asked.length;
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  expect(asked).toHaveLength(n);
+  const again = screen.getByRole('button', { name: 'Read again' });
+  expect(again).toHaveFocus();
+  isOut = true;
+  await user.keyboard('{Enter}');
+  expect(await heading('3 series')).toBeVisible();
+  expect(screen.queryByText('Stopped.')).toBeNull();
+});
+
 it('a panel can’t show the same lines of a source that doesn’t give all, and the page says so', async () => {
   await open(url('stub_wide'), { top: inPart });
   await heading('60 of at least 5,000 series');

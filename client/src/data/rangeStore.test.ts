@@ -485,6 +485,28 @@ describe('rangeStore scope (#304 §4.5, ADR-0038)', () => {
 });
 
 describe('rangeStore memory (#304 §4.2, §4.7)', () => {
+  it('a part with more series than a view takes isn’t held, and stops no view that takes them all', async () => {
+    const { api, store } = setup();
+    const board = view(W1);
+    const v = { ...board, most: { k: 2, by: 'mean' } as const };
+    const all = [1, 2, 3].map((i) => fn({ i: String(i) }, () => i));
+    const p = store.load('o', v);
+    await drain();
+    expect(api.calls[0]?.req.top).toEqual(v.most);
+    const top = { k: 2, by: 'mean', series: 3, partial: false } as const;
+    api.calls[0]?.respond({ series: all.slice(1), scope: A1, top });
+    await expect(p).rejects.toBeInstanceOf(StoreBypass);
+    expect(store.bypassed(v)).toBe(true);
+    expect(store.peek(v)).toBeNull();
+    // A board's panel of the same query and step.
+    expect(store.bypassed(board)).toBe(false);
+    const q = store.load('board', board);
+    await drain();
+    expect(api.calls[1]?.req.top).toBeUndefined();
+    api.calls[1]?.respond({ series: all, scope: A1 });
+    expect((await q).visible.series).toHaveLength(3);
+  });
+
   it('oversized view bypasses', async () => {
     const { api, store } = setup(bucketsPerRequest(5));
     const v = view({ fromMs: 10 * B, toMs: 10 * B + 1_200 * STEP });

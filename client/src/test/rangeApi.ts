@@ -46,6 +46,8 @@ export const fn = (
 export interface Answer {
   readonly series?: readonly FnSeries[];
   readonly scope?: ScopeStamp | null;
+  /** It was cut to its highest series. */
+  readonly top?: PlannedQuery['top'];
   readonly completeness?: Partial<Completeness>;
   /** Answer on this step instead of the request's. */
   readonly stepMs?: number;
@@ -71,7 +73,7 @@ export function gridResult(g: Grid, query: string, a: Answer = {}): RangeResult 
     return { key: keyHash(s.labels), labels: s.labels, timestamps: ts, values };
   });
   return {
-    planned: planned(query, g.stepMs),
+    planned: { ...planned(query, g.stepMs), ...(a.top === undefined ? {} : { top: a.top }) },
     startMs: g.startMs,
     endMs: g.endMs,
     stepMs: g.stepMs,

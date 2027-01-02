@@ -79,7 +79,13 @@ export interface ExploreRun {
   /** `shown` is an answer to the question asked now, if maybe an older one (`data/answered.ts`), also when a refresh has failed. */
   readonly answers: boolean;
   /** Aborts the key's request in flight, its first fetch included, then fetches again. */
-  rerun(): void;
+  readonly rerun: () => void;
+  /** Ends the read in flight; nothing is read then until `rerun`, a refresh or another question. */
+  readonly stop: () => void;
+  /** It was stopped, and has no answer. */
+  readonly stopped: boolean;
+  /** The range was too much at once, and is read in shorter pieces now. */
+  readonly inParts: boolean;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
   readonly runAt?: RunAt;
   /** `runAt`, and whether the source gave only a part of that time: a line that isn't there may have been. */
@@ -350,6 +356,12 @@ export function useExploreRun(a: RunInput): ExploreRun {
       store.release(owner);
     };
   }, [store, owner, view, enabled]);
+  /** One read: the key, and what a refresh of it or Run changes. */
+  const readId = JSON.stringify([key, epoch]);
+  const [stoppedAt, setStoppedAt] = useState('');
+  const [partsAt, setPartsAt] = useState('');
+  /** The question whose whole range was refused: its parts are asked for first from then on. */
+  const refused = useRef<Known | null>(null);
   const fromAssembly = (a: Assembled, v: RangeView, durationMs: number): RunOutcome => ({
     text: q,
     planned: a.visible.planned,
@@ -402,6 +414,26 @@ export function useExploreRun(a: RunInput): ExploreRun {
             if (!(e instanceof StoreBypass)) throw e;
           }
         }
+        // The store asks for the range in parts, as it does for a board.
+        const isPossible = (): boolean =>
+          most !== null && planned !== null && !store.bypassed(planned);
+        const inParts = async (v: RangeView): Promise<RunOutcome> => {
+          setPartsAt(readId);
+          store.retain(owner, v);
+          try {
+            return await fromStore(v);
+          } catch (e) {
+            store.release(owner);
+            throw e;
+          }
+        };
+        if (view === null && planned !== null && isNow(refused.current) && isPossible()) {
+          try {
+            return await inParts(planned);
+          } catch (e) {
+            if (!(e instanceof StoreBypass)) throw e;
+          }
+        }
         const whole = store.scheduler.exec(signal, (sig, priority) =>
           whenFree(sig, shown, () =>
             api.queryRange(
@@ -426,14 +458,13 @@ export function useExploreRun(a: RunInput): ExploreRun {
         try {
           r = await whole;
         } catch (e) {
-          // The whole range at once is too much for the source. The store asks for it in parts, as it does for a board.
-          const isPossible = most !== null && planned !== null && !store.bypassed(planned);
-          if (!isPossible || !refusedForCost(e) || (many ?? manyInError(e)) !== undefined) throw e;
-          store.retain(owner, planned);
+          // The whole range at once is too much for the source.
+          if (!refusedForCost(e) || (many ?? manyInError(e)) !== undefined) throw e;
+          refused.current = { of: askedOf, range, seq: runSeq };
+          if (planned === null || !isPossible()) throw e;
           try {
-            return await fromStore(planned);
+            return await inParts(planned);
           } catch (x) {
-            store.release(owner);
             throw isAbort(x) ? x : e;
           }
         }
@@ -462,8 +493,14 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const refetch = query.refetch;
   const rerun = useCallback(() => {
     setRunSeq((n) => n + 1);
+    setStoppedAt('');
     void queryClient.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
   }, [queryClient, key, refetch]);
+  const stop = useCallback(() => {
+    setStoppedAt(readId);
+    void queryClient.cancelQueries({ queryKey: key, exact: true });
+  }, [queryClient, key, readId]);
+  const isStopped = stoppedAt === readId;
   // A same-key view the held data no longer satisfies (Run, Refresh now): load again. A load in
   // flight for an older view is superseded at once, not awaited (#561); a cold load (no data yet)
   // alike, and an older load that ended with none.
@@ -478,14 +515,14 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // not held): without, the load in flight is cancelled first, then the run refetched.
   const isOwn = hasData && !query.isPlaceholderData;
   useEffect(() => {
-    if (!enabled || view === null) return;
+    if (!enabled || view === null || isStopped) return;
     const loading = loadingRef.current;
     const older = earlierLoad(loading, view) && (fetchingNow || !hasData);
     const stale = behind && (!fetchingNow || loading !== view);
     if (!older && !stale) return;
     if (isOwn || !fetchingNow) void refetch({ cancelRefetch: true });
     else void queryClient.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
-  }, [behind, hasData, isOwn, view, enabled, fetchingNow, refetch, queryClient, key]);
+  }, [behind, hasData, isOwn, view, enabled, isStopped, fetchingNow, refetch, queryClient, key]);
 
   const data = query.data;
   // Kept while rendering (not in an effect): the last success of this key that is not a placeholder.
@@ -539,9 +576,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // Beside an answer that was cut the same series are read, whatever was highest then.
   const beside = useMemo((): TopRequest | undefined => {
     if (most === null) return undefined;
-    if (shown?.result.kind !== 'series') return { k: MOST_BESIDE, by };
+    // Beside a whole answer all lines of then are read: those that are gone now are told of.
+    if (shown?.result.kind !== 'series' || shown.planned.top === undefined)
+      return { k: MOST_BESIDE, by };
     const keep = shown.result.series.map((s) => s.key);
-    if (keep.length > MOST_BESIDE) return undefined;
     const again = manyOf(shown.planned, null);
     return { k: most, by, keep, ...(again === undefined ? {} : { many: again }) };
   }, [most, by, shown]);
@@ -628,6 +666,9 @@ export function useExploreRun(a: RunInput): ExploreRun {
       settled,
       answers,
       rerun,
+      stop,
+      stopped: isStopped && !query.isFetching && !answers,
+      inParts: partsAt === readId && query.isFetching,
       ...(runAt === undefined || readAt === undefined ? {} : { runAt, readAt, runScope }),
     }),
     [
@@ -640,6 +681,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
       settled,
       answers,
       rerun,
+      stop,
+      isStopped,
+      partsAt,
+      readId,
       runAt,
       readAt,
       runScope,

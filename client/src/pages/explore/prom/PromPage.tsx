@@ -38,7 +38,7 @@ import {
 import { filtersOf, isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, listsOf, useMetricsNow, type PromScope } from '../../../explore/prom/reads';
-import { cutAt, cutOf, gatherEdit, gatherWay } from '../../../explore/prom/gather';
+import { cutAt, cutOf, gatherEdit, gatherWay, type GatherWay } from '../../../explore/prom/gather';
 import { Previews } from '../../../explore/prom/usePreviews';
 import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
 import { mainOf, useRuns } from '../../../explore/prom/useSeveral';
@@ -92,6 +92,7 @@ import { piePlan } from '../../../vis/pie';
 import { useExploreAlertModel } from '../../board/AlertLayer';
 import { focusRun } from '../browse/QueryActions';
 import { ExplorerLayout } from '../browse/ExplorerLayout';
+import { SlowRead, Stopped } from '../browse/ReadBars';
 import frame from '../browse/frame.module.css';
 import { useFolds, type StackHandle } from '../browse/Stack';
 import { toSearch } from '../browse/traysContext';
@@ -609,27 +610,55 @@ function PromView(): JSX.Element {
   const isTooMuch = isApiError(run.error) && run.error.kind === 'tooBroad' && !dirty;
   // The button goes once all are put together: the focus goes to what takes that back.
   const undoRef = useRef<HTMLButtonElement>(null);
-  const toUndo = useRef(false);
+  /** The text of its press, until that is over. */
+  const toUndo = useRef<string | null>(null);
   useEffect(() => {
-    if (!toUndo.current || undoRef.current?.disabled !== false) return;
-    toUndo.current = false;
-    undoRef.current.focus();
+    if (toUndo.current === null) return;
+    if (query.now() === toUndo.current) {
+      // It changed nothing.
+      if (!press.waits) toUndo.current = null;
+      return;
+    }
+    if (undoRef.current?.disabled !== false) return;
+    toUndo.current = null;
+    const now = document.activeElement;
+    // Who has gone on meanwhile stays there.
+    if (now === null || now === document.body || now.matches('[data-gather] *'))
+      undoRef.current.focus();
   });
+  const onGather = useCallback(
+    (at: number, text: string, way: GatherWay) => {
+      onHand(at);
+      toUndo.current = query.now();
+      pressNow([gatherEdit(way)], text);
+    },
+    [onHand, query, pressNow],
+  );
   const gatherButton = (at: number, text: string) => {
     const way = gatherWay(reading(text), metrics);
     const words = tq(`top.${way}`);
     return (
-      <Button
-        onPress={() => {
-          onHand(at);
-          pressNow([gatherEdit(way)], text);
-          toUndo.current = true;
-        }}
-      >
-        {isSeveral ? tq('top.of', { words, letter: queries[at]?.letter ?? '' }) : words}
-      </Button>
+      <span data-gather="">
+        <Button
+          onPress={() => {
+            onGather(at, text, way);
+          }}
+        >
+          {isSeveral ? tq('top.of', { words, letter: queries[at]?.letter ?? '' }) : words}
+        </Button>
+      </span>
     );
   };
+  // A refresh of what shows goes on quietly.
+  const over = total.stopped ? (
+    <Stopped onAgain={total.rerun} />
+  ) : total.fetching && !total.answers ? (
+    <SlowRead
+      key={`${whole} ${range}`}
+      more={total.inParts ? tq('slow.parts') : ''}
+      onStop={total.stop}
+    />
+  ) : null;
   const counted = seriesCount(drawnQueries.flatMap((x) => x.shown ?? []));
 
   const pairsOf = useCallback((w: string) => writePromAsks(rest, asksOf(w)), [rest]);
@@ -922,6 +951,7 @@ function PromView(): JSX.Element {
               onNarrow={onNarrow}
               chartRef={chartRef}
               tools={save.board}
+              over={over}
               top={cutOf(drawnQueries[at])}
               gather={at < 0 ? null : gatherButton(at, cutText)}
               counted={counted}

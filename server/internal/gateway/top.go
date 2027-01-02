@@ -100,6 +100,19 @@ func (c topCut) of(src promplan.Stream, p promplan.Planned) (promplan.Stream, pr
 	if err != nil && !pulsusdb.IsBodyCap(err) {
 		return nil, p, err
 	}
+	if own {
+		// The source can't choose better: an average over the range says nothing of what was chosen for each moment.
+		if err != nil {
+			return nil, p, err
+		}
+		if out.Completeness().Truncated {
+			p.Top = &promplan.TopWire{K: c.top.K, By: string(c.top.By), Series: n, Partial: true}
+			if c.top.Keep == nil && promplan.Held(out) < n {
+				p.Top.Chosen = n
+			}
+			return out, p, nil
+		}
+	}
 	if err != nil || out.Completeness().Truncated {
 		c.again()
 		return c.atSource(p, promplan.Many{Series: n}, err)
