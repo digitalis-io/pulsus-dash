@@ -78,6 +78,8 @@ export function ChangeDialog({
     if (sent.current || disabled || !mayAnswer) return;
     sent.current = true;
     isAnswer.current = true;
+    // The button is disabled now, and another one may take its place: it would lose the focus, or the dialog would give it to whatever comes first. A field that sent it by Enter keeps it.
+    if (document.activeElement instanceof HTMLButtonElement) line.current?.focus();
     // These two run only while the dialog is there.
     change.mutate(undefined, {
       onSuccess: onSent,
