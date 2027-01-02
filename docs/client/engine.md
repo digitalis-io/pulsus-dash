@@ -1576,6 +1576,24 @@ their uniforms change. `golden:engine-hover` renders `line-50` with series 3 hov
 light (`line-50-hover-*.png`), T1 and T2 within mean ꟻLIP 0.001. In 3D the key resolves to its lane
 instead (`View3d::hover`, [engine-3d](engine-3d.md#no-default-emphasis-and-the-hover)).
 
+### The picture kept under a pointer
+
+Without a fast GPU a pass over all lines takes long: 60 lines of 240 points took about 150 ms on a software GPU, and a hover
+emphasis needs two. So on T2 (WebGL2) a 2D frame with a hover or a band is drawn in two parts. `dash_scene::keep_2d`
+splits the list: `under`, the layer with every line of the hovered one's dim layer dimmed (or as it stands, without a
+hovered line), and `over`, that line alone at 1.5 times its width, then whatever follows it, the text and the overlay.
+`Renderer::render_kept` (`line/still.rs`) draws `under` into a texture once and each frame puts it on the surface with
+`over` on top. Its key is the layer's build and the variant, so going from line to line draws no other line again. At most
+two pictures are held; a new layer build, another size or a frame without a pointer drops them.
+
+- The picture is the one drawn whole, but for the edge of the hovered line: its own dimmed stroke lies under it.
+- A list that can't be split (`keep_2d` gives None), a running fade, 3D and T1 (WebGPU) are drawn whole as before.
+- The first frame after a new layer still draws all lines once.
+
+`frame_set_one_dot` (a `one-dot` message) gives the crosshair one dot (T27-016). Neither is a layer input.
+
+Gates: `kept_pictures` (`dash-marks/tests/selection_passes.rs`), `a_burst_of_moves_is_one_hover` (`dash-core/tests/frames.rs`).
+
 ### A board panel's alerts (#526 part B)
 
 A board line panel's linked rules reach the renderer as the line `VisSpec`'s `alerts?: AlertPaint` (and the `bars` one's, #646, which
