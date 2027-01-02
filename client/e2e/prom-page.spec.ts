@@ -295,7 +295,19 @@ for (const at of [
     } else await button.click();
     await query(page).toBe('avg(stub_wide)');
     await expect(button).toHaveCount(0);
-    await page.getByRole('button', { name: 'Undo' }).first().click();
+    // The button is gone: the focus is on what takes its press back.
+    const undo = page.getByRole('button', { name: 'Undo' }).first();
+    await expect(undo).toBeFocused();
+    if (at.keys) await page.keyboard.press('Enter');
+    else await undo.click();
     await query(page).toBe('stub_wide');
     await expect(button).toBeVisible();
   });
+
+test('e2e:prom-page-top: what isn’t an amount has an average, by keys', async ({ page }) => {
+  await open(page, PAGE('demo', 'max by (pod) (rate(stub_wide[5m]))'));
+  await expect(ready(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Average of all' }).focus();
+  await page.keyboard.press('Enter');
+  await query(page).toBe('avg(max by (pod) (rate(stub_wide[5m])))');
+});

@@ -135,15 +135,17 @@ at each step all the same, the choice would change nothing: there are only words
 | Module | What it does |
 |---|---|
 | `explore/useExploreRun.ts`, `most` | sends `top` with each request. Absent: the answer is whole |
-| `explore/useCut.ts` | by what is cut, and how it is read. The highest of a range are known only with all of it, so one request has the whole window. An answer that had few enough series is read through the range store from the next window on, part by part, as on a board. `manyOf`: what is repeated to a source that doesn't give all series |
+| `explore/useExploreRun.ts`, the run | How it is read. The highest of a range are known only with all of it, so the first request has the whole window, and the server cuts. An answer that it gave whole (no `planned.top`) goes on through the range store, in parts, as on a board: that is all that is remembered, and not how long the range was. A request that is refused as too much, or runs out of time, is read through the store at once |
+| `explore/cut.ts` | Pure. `cutHeld` cuts what the store holds when it has grown past the number, by the same statistics as the server (`SelectTop`; `unit:cut` and `unit:top-select` have the same cases). `manyOf`, `manyInError`: what is repeated to a source that doesn't give all series |
+| `RangeView.most` | No part is held with more than `MOST_HELD` (1,000) series: the server cuts it, the store lets go of the view, and one request has the whole window again |
 | `boards/rank.ts`, `topBy` | the statistic: `rank` of the address, `last` for a kind that shows one value a line |
 | `explore/statusText.ts`, `seriesCount` | *60 of 412*, *60 of at least 5,000*, *60 of many* |
-| `explore/prom/gather.ts` | the button: whether all of them have a sum, an average, or a sum for each `le`. It is the press of **+ Function** with `again`, so it goes round the whole |
+| `explore/prom/gather.ts` | the button: whether all of them have a sum, an average, or a sum for each `le`. The highest, lowest or average of some (`max by (…)`) has an average. It is the press of **+ Function** with `again`, so it goes round the whole |
 | `pages/explore/RankMenu.tsx` | says by what it was cut; the menu is only for a top that stands in the text |
 
-- **The choice of a source** (`asOfMs`) is asked for again until the range has moved on by a quarter (`GOOD_FOR`): until then no line comes or goes, and a refresh is one read.
-- **An earlier time** asks for the series that show now by their keys (`keep`).
-- **Auto** doesn't make a heatmap of an answer that was cut, and a heatmap that somebody chose is asked for without `top`, as on a board.
+- **The choice of a source** (`asOfMs`) is asked for again until the range has moved on by a quarter (`GOOD_FOR`): until then no line comes or goes, and a refresh is one read. What was said is repeated only while the same range, as it is written, moves on or grows: after Run, or a move to another time, the source is asked anew.
+- **An earlier time** asks for the series that show now by their keys (`keep`). Where the source gives only a part of that time, the page says that instead of which lines had no data (`ReadAt`, `isPart`).
+- **Auto** makes a heatmap of a histogram's buckets, so for it an answer of nothing else isn't cut (`top.buckets`), on the server and in `cutHeld`; drawn as lines, or among other queries, it is. It doesn't make one of an answer that was cut, and a heatmap that somebody chose is asked for without `top`, as on a board.
 - **A change of the kind** doesn't ask again for an answer that is whole, though it would be ranked by something else.
 
 **Back within one drawing.** The router draws in a transition, so a press and the browser's Back can both be over before anything is drawn. `useTextQuery` therefore follows Back and Forward by the router itself (`Steps.went`), at once: the text and Undo are where the
@@ -176,7 +178,7 @@ The server plans a panel as it plans the page. `panelOf` writes down what differ
 | The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself. Of several queries in several units: an override for each where the kind takes one (`FIELD_KIND_PROPS`), else plain numbers. While one is still being read the button waits; one without an answer must be hidden or taken out first, since its unit isn't known |
 | Several queries | `queries`, those that are shown, with the letters of the page (`refsOf`: from A on when one of them is E or F); four at most. Those on the axis on the right by an override of their query |
 | `line=` | A threshold |
-| The cut to the highest series | `topk(k, …)` round the text, and by what in `rankBy`. The rate that the server adds to a bare counter is written into it, since only a bare one gets it. A text with a top of its own stays as it is: round another one it would be chosen at each moment. The hint says so |
+| The cut to the highest series | `topk(k, …)` round the text, and by what in `rankBy`. The rate that the server adds to a bare counter is written into it, since only a bare one gets it. A text with a top of its own stays as it is: round another one it would be chosen at each moment. The hint says so. Of a source that doesn't give all series a board can't choose over the range and does it at each moment: the hint says that too |
 | `rank` | `rankBy`; `step` for a kind that shows one value a line, where the page runs a top as written |
 | The table and its order | a legend table on the right, below where it doesn't fit |
 | Short names | `legendFormat`, only where the lines have no label but those they are grouped by |

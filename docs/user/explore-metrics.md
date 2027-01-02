@@ -234,11 +234,11 @@ query as written.
 The chart and the table show at most 60 series of each query, the highest. The heads of both say of how many, such as *60 of 412 series*.
 
 - **Highest** is over the whole time range, so a line doesn't come and go: by average, as the words over the chart say. A stat, bar chart or pie shows the latest value, and goes by that. A query that chooses a top itself is ranked by what its menu says.
-- **Add them all up** beside the number puts all series together, not only those that show. It is **Average of all** where a sum would mean nothing, such as for a gauge or a percentile, and **Add them up by le** for the buckets of a histogram. It is a function like any other: **Undo** and × take it back.
-- **At least 5,000 series**: the data source doesn't give all of them, so it chooses the highest itself. They stay the same until the time range has moved on by a quarter. *Top at each moment* says that it can't even do that: lines may come and go then.
-- When the data source refuses the query as too broad, the button stands at the error.
-- A **heatmap** needs all buckets, so nothing is left out. What limits it is what limits one on a board: the data source, and 5 million points.
-- **Create alert** takes the query as it is, with all its series, and says so. A panel that you **Add to a board** gets the same top, `topk(…)` in its query; of a query that chooses a top itself it shows all lines, and the page says so before.
+- **Add them all up** beside the number puts all series together, not only those that show. It is **Average of all** where a sum would mean nothing, such as for a gauge, a percentile or the highest of some rates, and **Add them up by le** for the buckets of a histogram. It is a function like any other: **Undo** and × take it back.
+- **At least 5,000 series**: the data source doesn't give all of them, so it chooses the highest itself. They stay the same until the time range has moved on by a quarter. *Top at each moment* says that it can't even do that: lines may come and go then, and there are more than 60 in all. **Run**, or another time range, asks the data source anew.
+- When the data source refuses the query as too broad, the button stands at the error. Of a query with fewer than 1,000 series the page tries shorter pieces of the time range first.
+- A **heatmap**, also one that *Auto* chose, needs all buckets, so nothing is left out. What limits it is what limits one on a board: the data source, and 5 million points.
+- **Create alert** takes the query as it is, with all its series, and says so. A panel that you **Add to a board** gets the same top, `topk(…)` in its query; of a query that chooses a top itself it shows all lines, and the page says so before. If the data source doesn't give all series, a board can't choose the same lines: a panel then has the highest at each moment.
 
 ## The series table
 

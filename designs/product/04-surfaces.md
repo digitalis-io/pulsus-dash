@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.44-rc · 2027-01-02 |
+| **Version** | 1.45-rc · 2027-01-02 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -577,7 +577,7 @@ heatmap, counters → rate line, gauges → line, single value → stat). Multip
 expressions over them MUST be supported, shown overlaid or as small multiples. On the PromQL page (up to six queries, overlaid) it
 MUST be plain which query the lists and functions are about; each has a letter that stays, and can be hidden, copied and taken out; one that fails MUST leave the others; numbers in another unit MUST stand on an axis of their own. The same
 queries at an earlier time, dashed, and a line at a limit can be drawn beside them. The address keeps all of it. Of a query with more series than can be told apart the page MUST show the highest over the range, say of how many they
-are, and offer to put all of them together; it MUST NOT do that by itself. An alert made of it is on all of them, and says so; a panel shows the same lines.
+are, and offer to put all of them together; it MUST NOT do that by itself. An alert made of it is on all of them, and says so; a panel shows the same lines, or says why it can't.
 
 *Acceptance:* Given a histogram metric, when run, then a heatmap is shown; and given queries A and B
 and expression `A / B`, the three can be shown overlaid or as small multiples.
@@ -1443,3 +1443,4 @@ release and in the team channel.
 | 1.42-rc | 2027-01-01 | SRF-083: trace queries too |
 | 1.43-rc | 2027-01-01 | SRF-081: the texts in the lines are chips, and one row is open. SRF-093: the width of the lists |
 | 1.44-rc | 2027-01-02 | SRF-030: of many series the highest, and never added up by itself |
+| 1.45-rc | 2027-01-02 | SRF-030: a panel that can't show the same lines says so |

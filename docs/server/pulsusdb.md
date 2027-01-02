@@ -620,7 +620,7 @@ for 577 series × 1 008 points by p95 (`bench:stable-topk-select`,
 ### Answers with many series
 
 Implements [T07-043](../../designs/technical/T07-scene-query-planner.md). A range request may carry `top: {k, by}`: whatever the text is, the answer has the `k` (1 to 1000) highest series by `by`, over the whole
-window, and `planned.top` says of how many. Unlike `rank` it reads nothing in the text: the text is sent as it is planned, and a top of its own is ranked first. Without `top` every series is in the answer. The PromQL page sends it; boards, alerts and programs don't unless they ask.
+window, and `planned.top` says of how many. Unlike `rank` it reads nothing in the text: the text is sent as it is planned, and a top of its own is ranked first, and cut at its own end: of the lowest 100 the 60 lowest. Without `top` every series is in the answer. The PromQL page sends it; boards, alerts and programs don't unless they ask.
 
 | `gateway/top.go` | `prom/rank.go` |
 |---|---|
@@ -632,19 +632,21 @@ window, and `planned.top` says of how many. Unlike `rank` it reads nothing in th
 |---|---|
 | `{k, by, series: 412}` | the highest `k` of 412 |
 | `{…, partial: true, as_of}` | The source doesn't give all series: `series` is how many it gave, so there are more. It chose the highest itself, over a time as long as the window that ends at `as_of` (ms) |
-| `{…, partial: true}` | It refuses that too. These are from the highest of each moment: they come and go |
+| `{…, partial: true}` | It refuses that too. These are the highest of each moment: they come and go, and in all there are more than `k` |
+| `{…, chosen: 702}` | A top for each moment took 702 series in all, the source's or one that the text has itself (`topk` that isn't ranked). Cut to `k` by an average, most moments would have no line. Up to 500 (`MaxAtEach`) are given, those that were in it the most often |
 
 A source doesn't give all when its answer is cut (its own limit, or `MaxPoints`, 5 million) or is larger than `DataBody` (256 MB). It is then asked, where X is the text as planned:
 
 ```
-(X) and topk(k, avg_over_time((X)[window:step] @ as_of))
+(X) and topk(k, avg_over_time(((X) <= +Inf)[window:step] @ as_of))
 ```
 
-`@` fixes the choice, so each step has the same series, and the same `as_of` gives them again. When that is refused (`query_invalid`, `too_broad`) it is asked for `topk(k, X)`. `max`, `p95` and `last` go by `max_over_time`, `quantile_over_time(0.95, …)` and `last_over_time`.
+The comparison leaves out moments without a number (0/0 while nothing comes in), which don't count in `SelectTop` either; an infinity does. `@` fixes the choice, so each step has the same series, and the same `as_of` gives them again. When that is refused (`query_invalid`, `too_broad`) it is asked for `topk(k, X)`. The choice has a `timeout_ms` of its own, so a request can take twice as long. If it has no answer either, the error has `hint.many`, for the next request to repeat. `max`, `p95` and `last` go by `max_over_time`, `quantile_over_time(0.95, …)` and `last_over_time`.
 
 | Member of `top` | For |
 |---|---|
 | `many: {series, as_of?, each_moment?}` | what `planned.top` said before. The first read is left out then, so a refresh is one read, not two or three. Without `as_of` the choice is made anew, at the end of the window |
+| `buckets: true` | an answer that has nothing but the buckets of a histogram (`le`) isn't cut: it is drawn as one picture |
 | `keep: [key, …]` | these series instead of the highest, as the lines of a day before are read beside those of now. `planned.top` is absent then, unless `partial` |
 
 A histogram that is sent as its rate (`sum by (le)`) is never cut: it is one picture of all its buckets. Positions of errors stay those of the raw text. The log line `promql_top_at_source` counts the second reads. Tests: `unit:top-select`, `unit:top-texts`, `itest:top`, `itest:top-many`.

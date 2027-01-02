@@ -34,7 +34,7 @@ import type { QueryLanguage } from '../editor/lang/types';
 import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
-import { cutHeld, manyInError, manyOf, MOST_HELD, type Cut, type Many } from './cut';
+import { cutHeld, manyInError, manyOf, MOST_HELD, type Many } from './cut';
 
 /** The frame plan of a string result, whatever the vis. */
 export const STRING_PLAN: FramePlan = { spec: null, data: null, notice: 'string' };
