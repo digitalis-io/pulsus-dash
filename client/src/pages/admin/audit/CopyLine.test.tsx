@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuditCopy } from '../../../api/audit';
 import { StubApi } from '../../../api/StubApi';
 import { ApiError } from '../../../api/types';
+import { NO_AUDIT_FILTER } from '../../../state/useAuditParams';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { renderApp, T } from '../../../test/renderApp';
 import { seedWith } from '../../../test/seeds';
@@ -83,6 +84,18 @@ describe('unit:audit-copy-line-page', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh now' }));
     await screen.findByText(/^Everything is copied/);
     expect(screen.queryByText(/Not copied/)).toBeNull();
+  });
+
+  it('leads to the entry that holds up the rest', async () => {
+    const api = new StubApi(seedWith(), () => T);
+    const last = (await (await api.audit()).list(NO_AUDIT_FILTER, { fromMs: 0, toMs: null }))
+      .items[3];
+    const entry = last?.id ?? '';
+    const { user, router } = await open({ on: true, failingSince: at, reason: 'mask', entry });
+    await user.click(await screen.findByRole('button', { name: 'Show this entry' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toContain(`entry=${entry}`);
+    });
   });
 
   it('a reason that only a newer server knows is a fault of the server', async () => {

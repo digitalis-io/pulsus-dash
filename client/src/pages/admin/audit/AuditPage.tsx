@@ -115,9 +115,9 @@ export function AuditPage(): JSX.Element {
     toList,
   };
   const keep = useAuditKeep(timeZone);
-  /** An entry that the check has led to doesn't wait for the list. */
+  /** An entry that the check or the copy has led to doesn't wait for the list. */
   const [led, setLed] = useState('');
-  const check = useAuditCheck(timeZone, (id) => {
+  const show = (id: string): void => {
     toList();
     setLed(id);
     set({ entry: id });
@@ -125,7 +125,8 @@ export function AuditPage(): JSX.Element {
     requestAnimationFrame(() => {
       room.current?.querySelector(`[data-entry="${id}"]`)?.scrollIntoView({ block: 'center' });
     });
-  });
+  };
+  const check = useAuditCheck(timeZone, show);
   const everything = (
     <Button
       onPress={() => {
@@ -178,7 +179,7 @@ export function AuditPage(): JSX.Element {
         {exporting.said}
       </p>
       {keep.line}
-      <CopyLine timeZone={timeZone} />
+      <CopyLine timeZone={timeZone} show={show} />
       {check.result}
       {!canSignOut && <p className={cx(pages['muted'])}>{tau('signInOff')}</p>}
       <div

@@ -275,7 +275,7 @@ export const auditMessages = {
   'copy.address.do': 'Check the address in the server’s settings.',
   'copy.refused': 'it refuses the entries',
   'copy.refused.do': 'Look at its own log.',
-  'copy.mask': 'an entry can’t be masked',
+  'copy.mask': 'an entry can’t be masked, and all after it wait',
   'copy.mask.do': 'Save the redaction policy again.',
   'copy.other': 'the server has a fault',
   'copy.other.do': 'Look at the server’s log.',

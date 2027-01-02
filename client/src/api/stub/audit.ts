@@ -557,6 +557,7 @@ export class StubAudit implements AuditApi {
       failingSince: since.at,
       reason: how as NonNullable<AuditCopy['reason']>,
       skipped: 12,
+      ...(how === 'mask' ? { entry: since.id } : {}),
     });
   }
 

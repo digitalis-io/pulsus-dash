@@ -301,8 +301,10 @@ func TestAuditCopyWithheld(t *testing.T) {
 	copyClusters(t, func(t *testing.T, e *copyEnv) {
 		e.pol, _ = redact.NewLoader(redact.LoaderOptions{})
 		c := e.copier(time.Hour)
+		var at time.Time
 		if err := e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
-			_, err := tx.AppendAudit(ctx, core.AuditEvent{ID: uuid.New(), At: time.Now(), Actor: core.LocalActor(), Action: "silence.create", ResourceKind: "silence", ResourceID: "s", Diff: []byte(`{"scope": {"of a newer release": []}}`)})
+			ev, err := tx.AppendAudit(ctx, core.AuditEvent{ID: uuid.New(), At: time.Now(), Actor: core.LocalActor(), Action: "silence.create", ResourceKind: "silence", ResourceID: "s", Diff: []byte(`{"scope": {"of a newer release": []}}`)})
+			at = ev.At
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -310,6 +312,9 @@ func TestAuditCopyWithheld(t *testing.T) {
 		e.until("it waits", func() bool { return e.cursor("failures") >= "2" })
 		if c.did(c.requests, "failed") < 2 || len(e.src.Heads()) != 0 || e.cursor("skipped") != "0" {
 			t.Errorf("%d failed, %d requests, %s skipped", c.did(c.requests, "failed"), len(e.src.Heads()), e.cursor("skipped"))
+		}
+		if id := strconv.FormatInt(at.UnixMicro(), 10); c.log.count(id) != 1 || !strings.Contains(e.cursor("last_error"), id) {
+			t.Errorf("which entry it is isn't said: %s; %s", e.cursor("last_error"), c.log.b.String())
 		}
 	})
 }
@@ -697,5 +702,73 @@ func TestAuditCopyPoisonLarge(t *testing.T) {
 		if lines, times := e.got(); len(lines) != 3 || len(times) != 3 || e.cursor("skipped") != "1" {
 			t.Errorf("%d lines of %d entries, %s skipped", len(lines), len(times), e.cursor("skipped"))
 		}
+	})
+}
+
+// itest:audit-copy-poison-limited: a source that takes only so many requests at a time doesn't keep the copy before a line that it refuses: what one round finds out the next one goes on from, and nothing
+// that was taken is sent again, but once by a server that took over and doesn't know of it.
+func TestAuditCopyPoisonLimited(t *testing.T) {
+	copyClusters(t, func(t *testing.T, e *copyEnv) {
+		for servers := 1; servers <= 2; servers++ {
+			first := e.copier(time.Hour)
+			first.stop()
+			at, had := time.Now().UTC().Truncate(time.Microsecond), len(e.src.Lines())
+			bad := strconv.FormatInt(at.UnixMicro(), 10)
+			var mu sync.Mutex
+			quick, last := 0, time.Time{}
+			e.src.Answer = func(_ int, lines []pulsusfake.LogLine) pulsusfake.LogsAnswer {
+				mu.Lock()
+				defer mu.Unlock()
+				if time.Since(last) > 150*time.Millisecond {
+					quick = 0
+				}
+				quick, last = quick+1, time.Now()
+				switch {
+				case quick > 10: // finding the line takes 9, and the 10th is the one after it
+					return pulsusfake.LogsAnswer{Status: 429}
+				case strings.Contains(lines[0].Body, bad):
+					return pulsusfake.LogsAnswer{Status: 400}
+				}
+				return pulsusfake.LogsAnswer{}
+			}
+			e.many(500, at, time.Microsecond)
+			var all []*copying
+			for range servers {
+				all = append(all, e.copier(time.Hour))
+			}
+			e.until("all others", func() bool { return e.cursor("last_at = (SELECT max(at) FROM audit_events)") == "true" })
+			for _, c := range all {
+				c.stop()
+			}
+			lines, _ := e.got()
+			times := map[string]int{}
+			for _, l := range lines[had:] {
+				times[l.ID]++
+			}
+			most := 0
+			for _, n := range times {
+				most = max(most, n)
+			}
+			if len(times) != 499 || times[bad] != 0 || most > servers || e.cursor("skipped") != strconv.Itoa(servers) {
+				t.Errorf("%d servers: %d entries, at most %d times, %s skipped", servers, len(times), most, e.cursor("skipped"))
+			}
+		}
+	})
+}
+
+// A server that stops between two requests doesn't wait for the next one, and leaves the copy to another at once.
+func TestAuditCopyStopsBetween(t *testing.T) {
+	copyClusters(t, func(t *testing.T, e *copyEnv) {
+		e.says(&pulsusfake.LogsAnswer{Status: 400})
+		c := e.copier(time.Hour, func(p *copyLimits) { p.pace, p.stop = time.Hour, time.Hour })
+		e.many(4, time.Now(), time.Microsecond)
+		e.until("the first request", func() bool { return len(e.src.Heads()) == 1 })
+		begin := time.Now()
+		if c.stop(); time.Since(begin) > 5*time.Second || e.cursor("claim_until <= clock_timestamp()") != "true" || e.cursor("failures") != "0" {
+			t.Errorf("after %v: claimed until %s, %s failures", time.Since(begin), e.cursor("claim_until"), e.cursor("failures"))
+		}
+		e.says(nil)
+		e.copier(time.Hour)
+		e.until("another sends them", e.has(4))
 	})
 }

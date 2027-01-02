@@ -115,6 +115,7 @@ func TestAuditCopyRoute(t *testing.T) {
 		`{"copiedTo":"2026-12-27T09:00:00Z","on":true,"skipped":3}`: {On: true, To: at, Skipped: 3},
 		`{"copiedTo":"2026-12-27T09:00:00Z","failingSince":"2026-12-27T09:02:00Z","on":true,"reason":"denied","waiting":{"count":1000,"orMore":true,"since":"2026-12-27T09:01:00Z"}}`: {On: true, To: at,
 			Waiting: 1000, OrMore: true, Since: at.Add(time.Minute), Failing: at.Add(2 * time.Minute), Why: core.AuditCopyDenied},
+		`{"entry":"1798362000123456","failingSince":"2026-12-27T09:00:00Z","on":true,"reason":"mask"}`: {On: true, Failing: at, Why: core.AuditCopyMask, Entry: time.UnixMicro(1798362000123456)},
 	} {
 		w := httptest.NewRecorder()
 		New(Deps{Org: core.OrgID(uuid.New()), AuditLog: auditStub{copy: c}}).ServeHTTP(w, httptest.NewRequest("GET", auditRoute+"/copy", nil))

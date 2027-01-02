@@ -8904,6 +8904,9 @@ type AuditCopy struct {
 	// CopiedTo The time of the last entry that was sent or skipped: nothing before it waits. Absent while nothing was written since the copy began; what was written before that is never sent
 	CopiedTo *time.Time `json:"copiedTo,omitempty"`
 
+	// Entry The id of the entry that holds up all after it, where the reason is mask
+	Entry *string `json:"entry,omitempty"`
+
 	// FailingSince Since when nothing could be sent; absent while nothing fails. The servers go on trying
 	FailingSince *time.Time `json:"failingSince,omitempty"`
 

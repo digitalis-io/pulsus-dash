@@ -190,6 +190,9 @@ func (a *auditRoutes) copy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.AuditCopy{On: c.On, CopiedTo: present(c.To), FailingSince: present(c.Failing), Reason: present(api.AuditCopyReason(c.Why)), Skipped: present(c.Skipped)}
+	if !c.Entry.IsZero() {
+		out.Entry = present(auditID(c.Entry))
+	}
 	if c.Waiting > 0 {
 		out.Waiting = &api.AuditCopyWaiting{Count: int64(c.Waiting), OrMore: present(c.OrMore), Since: c.Since}
 	}

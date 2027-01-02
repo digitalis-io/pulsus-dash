@@ -1,6 +1,8 @@
 package core
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,7 +16,8 @@ type AuditCopy struct {
 	Since   time.Time // the time of the first of them
 	Failing time.Time // since when nothing could be sent; zero: nothing fails
 	Why     AuditCopyFault
-	Skipped int64 // entries that were never sent, as they were too old or refused
+	Entry   time.Time // the entry that holds up the rest, of AuditCopyMask alone
+	Skipped int64     // entries that were never sent, as they were too old or refused
 }
 
 // AuditCopyFault is why the copy isn't sent, in a word of ours: never an address, nor a text of the source or the database.
@@ -44,7 +47,6 @@ var auditCopyFaults = []struct {
 	{"the source answers 4", AuditCopyRefused}, {"the source took none", AuditCopyRefused},
 	{"the source answers ", AuditCopyAddress}, // a redirect, or a 200 of something else
 	{"the source", AuditCopyAway}, {"the connection to the source", AuditCopyAway},
-	{"an entry can't be masked", AuditCopyMask},
 }
 
 // AuditCopyFaultOf reads the error that the cursor of the copy has kept; what isn't the source's is AuditCopyOther, such as a text of the database.
@@ -57,5 +59,20 @@ func AuditCopyFaultOf(kept string) AuditCopyFault {
 			return f.is
 		}
 	}
+	if !AuditCopyEntryOf(kept).IsZero() {
+		return AuditCopyMask
+	}
 	return AuditCopyOther
+}
+
+var auditCopyEntry = regexp.MustCompile(`^the entry ([0-9]{1,18}) can't be masked`)
+
+// AuditCopyEntryOf is the time of the entry that the error names as one that can't be masked, and zero if it names none.
+func AuditCopyEntryOf(kept string) time.Time {
+	m := auditCopyEntry.FindStringSubmatch(kept)
+	if m == nil {
+		return time.Time{}
+	}
+	us, _ := strconv.ParseInt(m[1], 10, 64) // digits that fit
+	return time.UnixMicro(us).UTC()
 }

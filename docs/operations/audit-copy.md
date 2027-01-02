@@ -72,7 +72,7 @@ By a bare `| json` every line is a series of its own in a metric query, since `i
 
 One server at a time sends, whichever gets to it first: `POST /v1/logs` (OTLP, protobuf), at most 500 entries or 512 KB, and one batch a second. An entry arrives within seconds. At some 1 KB for each entry that is little; while somebody tries passwords it is at most some 50 MB a day for each server.
 
-**Each entry comes at least once.** It comes twice if the source took it and the answer was lost or cut off, if the database couldn't note that it was taken, if a server died at that moment, or if it stood still for more than a minute. The source keeps both lines, so a rule that adds up may count them twice.
+**Each entry comes at least once.** It comes twice if the source took it and the answer was lost or cut off, if the database couldn't note that it was taken, if a server died at that moment, if it stood still for more than a minute, or if another server takes over, or the same one starts anew, while [a line that is refused](#what-is-never-sent) is being told from the others: then once more for each that does. The source keeps both lines, so a rule that adds up may count them twice.
 
 Entries have the time at which they were written. One that is more than a minute ahead of the database's clock gets the time of sending, and its own stays in `at`: a rule would look past it otherwise.
 
@@ -119,9 +119,9 @@ Entries have the time at which they were written. One that is more than a minute
 |---|---|---|
 | `the source can't be reached`, `… doesn't answer in time`, `… answers 429`, `… 503` | again after 5 s, then twice as long each time up to 5 min, or as long as the source asks for, up to 15 min | the source, the network |
 | `the source answers 401`, `403` | again every 5 min | the credentials: the user must be allowed to write |
-| `the source answers 404`, `405`, `415`, `307`, or `… 200, but not as one that takes log lines` | again every 5 min | the address: a PulsusDB that takes writes, without a path of a route, and what is in front of it. A redirect isn't followed, and only an answer in OTLP's own form counts |
+| `the source answers 404`, `405`, `415`, `307`, or `… 200, but not as one that takes log lines` | again every 5 min | the address: a PulsusDB that takes writes, without a path of a route, and what is in front of it. A redirect isn't followed, and only an answer in OTLP's own form counts. If it passes the lines on all the same but answers in its own way (202, or JSON), they are stored again with each try, every 5 minutes: turn the copy off until that is mended |
 | `the source answers 400`, `422`, `413`, or `the source took none of the lines` | the request is halved until one line is refused alone, and [that one is skipped](#what-is-never-sent) once one after it is taken. If this stays in the log none is, and nothing is skipped: again as in the first row | the source's own log, its limits for a line |
-| `an entry can't be masked: …` | again as in the first row: what a line can't have now it could never get later | save the redaction policy anew. Or a server of a newer release wrote an entry that this one can't read: finish the update |
+| `the entry … can't be masked: …`, with its id | again as in the first row: what a line can't have now it could never get later. **All entries after it wait as well,** sign-ins and all, until this is mended or the entry is older than `max_age`; then it is skipped and counted, and the rest goes on | save the redaction policy anew. Or a server of a newer release wrote an entry that this one can't read: finish the update |
 
 The wait is kept in the database and holds for all servers, also after a restart.
 
@@ -129,7 +129,7 @@ The wait is kept in the database and holds for all servers, also after a restart
 
 - **Too old.** A PulsusDB takes a line that is older than it keeps logs, answers that all is well, and drops it. Nobody sees that here, so **set `max_age` below the time for which the source keeps logs.** Older entries are skipped in one step and counted, up to 100,000 at a time; `or_more` says that there may be more, and with a `count` of 1 that counting them took too long. The default of 7 days
   is also how long the source may be away without a loss. The audit log itself has them all.
-- **Refused.** If the source refuses a line by itself, the entries after it are tried one by one, at most 10. Once one of them is taken it isn't the source but the line: it is tried once more and then skipped, counted, and named in the log by its id (`ids`). Until then it waits, so the newest entry waits for the next one, and so do all if more than 10 in a row are refused.
+- **Refused.** If the source refuses a line by itself, the entries after it are tried one by one, at most 10. Once one of them is taken it isn't the source but the line: it is tried once more and then skipped, counted, and named in the log by its id (`ids`). Until then it waits, so the newest entry waits for the next one, and so do all if more than 10 in a row are refused: until they are taken, or older than `max_age`. All this goes at the pace of one request a second, and a round that is broken off is gone on with in the next.
 - **Not taken.** When the source takes a request but not some of its lines, those are skipped and counted, and the log has the first and the last id of the request. They can't be sent again, as the others would double.
 
 **Clocks.** An entry is never of an earlier time than the one before it. So one server whose clock is ahead moves the entries of all to that time until it has come. One whose clock is more than 5 minutes behind writes entries, on a quiet log, that are already past what a rule looks at. Keep the clocks in step (NTP).

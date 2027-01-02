@@ -196,7 +196,7 @@ api "$PULSUSIX/api/dash/v1/audit/copy"
 - **`on`** is the setting of the server that answers. If it is false there is nothing else.
 - **`copiedTo`** is the time of the last entry that was sent or skipped. Without `waiting` that is the newest one, however long ago it was. It isn't there while nothing was written since the copy began.
 - **`waiting`** counts up to 1,000 entries; `orMore` says that there may be more.
-- **`failingSince`** and **`reason`** are there while nothing can be sent: `away` (not reached), `slow` (no answer in time), `busy` (too much to do, or a fault), `denied` (the user or the password), `address` (what answers takes no log lines), `refused` (it refuses the entries), `mask` (an entry can't be masked), `other` (a fault of the servers).
+- **`failingSince`** and **`reason`** are there while nothing can be sent: `away` (not reached), `slow` (no answer in time), `busy` (too much to do, or a fault), `denied` (the user or the password), `address` (what answers takes no log lines), `refused` (it refuses the entries), `mask` (an entry can't be masked; `entry` is its id, and all after it wait), `other` (a fault of the servers).
 - **`skipped`** is how many entries were never sent since the copy began, as they were too old or refused. This log has them.
 
 Where the copy goes is never said.

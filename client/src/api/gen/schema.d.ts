@@ -5820,6 +5820,8 @@ export interface components {
              * @enum {string}
              */
             reason?: "away" | "slow" | "busy" | "denied" | "address" | "refused" | "mask" | "other";
+            /** @description The id of the entry that holds up all after it, where the reason is mask */
+            entry?: string;
             /**
              * Format: int64
              * @description How many entries were never sent since the copy began, as they were older than audit_copy.max_age or the PulsusDB refused them; absent for none. Of very many at once it is the least that it can be

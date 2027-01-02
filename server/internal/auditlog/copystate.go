@@ -31,6 +31,7 @@ func (s *Service) AuditCopy(ctx context.Context, rc *core.RequestCtx) (core.Audi
 		out.Since, out.Skipped = st.Oldest, st.Skipped
 		if !st.FailingSince.IsZero() {
 			out.Failing, out.Why = st.FailingSince, core.AuditCopyFaultOf(st.Error)
+			out.Entry = core.AuditCopyEntryOf(st.Error)
 		}
 		if st.Oldest.IsZero() {
 			return nil

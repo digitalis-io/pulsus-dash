@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import type { AuditCopy } from '../../../api/audit';
 import { useApi } from '../../../app/providers';
+import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Section } from '../../../kit/Section';
 import { StateEncoding } from '../../../theme/stateEncoding';
@@ -59,7 +60,14 @@ function said(c: AuditCopy, at: (iso: string) => string): readonly string[] {
   ];
 }
 
-export function CopyLine({ timeZone }: { readonly timeZone: string }): JSX.Element | null {
+export function CopyLine({
+  timeZone,
+  show,
+}: {
+  readonly timeZone: string;
+  /** Leads to an entry, as the check does. */
+  readonly show: (id: string) => void;
+}): JSX.Element | null {
   const api = useApi();
   const { data, isError } = useQuery({
     queryKey: COPY,
@@ -74,6 +82,7 @@ export function CopyLine({ timeZone }: { readonly timeZone: string }): JSX.Eleme
   const quiet = said(data, at).join(' ');
   if (data.failingSince === undefined) return <p className={cx(pages['muted'])}>{quiet}</p>;
   const [why, todo] = own(WHY, data.reason ?? '') ?? WHY.other;
+  const { entry } = data;
   const { glyph, className } = StateEncoding.degraded;
   return (
     <Section hue={3} title={tau('copy.title')} isPadded>
@@ -86,6 +95,17 @@ export function CopyLine({ timeZone }: { readonly timeZone: string }): JSX.Eleme
           {tau(todo)} {tau('copy.again')}
         </p>
         <p className={cx(pages['muted'])}>{quiet}</p>
+        {entry !== undefined && (
+          <div>
+            <Button
+              onPress={() => {
+                show(entry);
+              }}
+            >
+              {tau('check.show')}
+            </Button>
+          </div>
+        )}
       </div>
     </Section>
   );
