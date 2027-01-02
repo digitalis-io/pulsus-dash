@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.321-rc · 2027-01-02 |
+| **Version** | 1.322-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1390,6 +1390,7 @@ the merge train), nightly (release blocker).
 | `itest:audit-hash-chain` | #60: Events of before migration 51 and after it, with a token and without, verify; a changed, removed or added `token_id` doesn't | PR | yes |
 | `itest:audit-hash-fields` | #992: One chain from before migration 57, over it, and with the writes of schema 56 in between verifies; a subject, version or address changed, added or removed doesn't | PR | yes |
 | `unit:audit-routes`, `itest:audit-every-change` | #992: Every route that isn't a GET, and every command, says what it leaves in the audit log or why nothing. Each change leaves exactly its entries and changes exactly the rows and columns that it names, in one transaction, and its entries tell each of them as it was and is, and nothing else; one that is refused, or whose entry can't be written, leaves nothing; what only reads answers and changes nothing | PR | yes |
+| `itest:policy-audit` | #992: An entry names the routes and the inhibition rules that a save of the notification policy added, removed and changed, and no others | PR | yes |
 | `itest:audit-hash-stored`, `itest:audit-hash-form` | #992: Random entries and a real board with small numbers are hashed as the database gives them back: numbers, keys that come twice, escapes, times, addresses; what `jsonb` doesn't take is refused; new hashes show their form, and the log has since when it has them, with writes of the release before in between | PR | yes |
 | `itest:audit-subjects` | #992: Every action of boards, folders, contact points and saved queries has the id of its thing, `uid.free` that of the one that gave the uid up | PR | yes |
 | `itest:audit-masks-email` | #992: Contact points with addresses in seven forms, created, changed in one address, and replaced by Jira: none in the audit log, and the chain verifies; `unit:audit-mask` has the places and the queries that stay | PR | yes |
@@ -2545,3 +2546,4 @@ Meta-testing:
 | 1.319-rc | 2027-01-02 | §7.1 `e2e:silence-block` |
 | 1.320-rc | 2027-01-01 | §7.1 adds `unit:lists-width`, `unit:width-edge`, `unit:widths`; `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts` and `e2e:query-frame` follow the chips and the width of the lists |
 | 1.321-rc | 2027-01-02 | #992: §7.1 `unit:audit-routes`, `itest:audit-every-change` |
+| 1.322-rc | 2027-01-02 | #992: §7.1 `itest:policy-audit`; `unit:audit-exactly` what an entry tells beside its document |

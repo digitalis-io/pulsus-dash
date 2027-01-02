@@ -317,6 +317,7 @@ func (c *auditDone) told() {
 			}
 		}
 	}
+	c.settled(tell)
 	diffs := make([]any, len(c.entries))
 	for i, en := range c.entries {
 		if err := json.Unmarshal([]byte(en[10]), &diffs[i]); err != nil {
@@ -355,6 +356,26 @@ func (c *auditDone) told() {
 			c.patch(en, patch, tell)
 		} else if m, ok := diffs[i].(map[string]any); ok {
 			c.object(en, m, tell)
+		}
+	}
+}
+
+// settled: what lists show of a board or a rule is that of the spec of its newest version, so a change of it alone is told.
+func (c *auditDone) settled(tell func(string, ...any)) {
+	for _, r := range c.rows {
+		versions := map[string]string{"boards": "board_versions WHERE board_id", "alert_rules": "alert_rule_versions WHERE rule_id"}[r.table]
+		if versions == "" || r.now == nil {
+			continue
+		}
+		var spec map[string]any
+		raw := storetest.QueryString(c.e.t, c.e.db.SuperURL, "SELECT spec::text FROM "+versions+" = $1::text::uuid AND version = $2::text::bigint", r.now["id"], fmt.Sprint(r.now["head_version"]))
+		if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+			c.e.t.Fatal(err)
+		}
+		for _, col := range []string{"title", "tags", "kind"} {
+			if v, ok := r.now[col]; ok && !same(v, spec[col]) && (!nothing(v) || !nothing(spec[col])) {
+				tell("%s: its %s is %v, and its newest version says %v", r, col, v, spec[col])
+			}
 		}
 	}
 }
@@ -497,7 +518,7 @@ func without(a, b any) []any {
 	return out
 }
 
-// same compares two values as JSON, in which masked addresses are as good as any.
+// same compares two values as JSON.
 func same(a, b any) bool {
 	norm := func(v any) (out any) {
 		raw, _ := json.Marshal(v)

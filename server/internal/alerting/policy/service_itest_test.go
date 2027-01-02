@@ -540,3 +540,61 @@ func TestSimulateOwnerRoute(t *testing.T) {
 		})
 	}
 }
+
+// itest:policy-audit (T11-017): an entry names exactly the routes and inhibition rules that a save and an import added, removed and changed, by their ids, and no matcher's value.
+func TestPolicyAudit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			route := func(team, more string) string {
+				return `{"name":"` + team + `","matchers":[{"name":"team","op":"=","value":"` + team + `"}],"routes":[]` + more + `}`
+			}
+			rule := func(name, severity string) string {
+				return `{"name":"` + name + `","sourceMatchers":[{"name":"severity","op":"=","value":"` + severity + `"}],"targetMatchers":[{"name":"severity","op":"=","value":"info"}],"equal":["cluster"]}`
+			}
+			tree := func(routes, rules string) string { return `{"routes":[` + routes + `],"inhibitRules":[` + rules + `]}` }
+			// ids is the route of each team and the inhibition rules, in the order of the tree.
+			ids := func(raw string) (of map[string]string, rules []string) {
+				var tr policy.Tree
+				if err := json.Unmarshal([]byte(raw), &tr); err != nil {
+					t.Fatal(err)
+				}
+				c, fe := policy.Compile(tr, 1)
+				if fe != nil {
+					t.Fatal(fe)
+				}
+				of = map[string]string{}
+				for _, team := range []string{"kept", "slower", "gone", "new"} {
+					if m := c.Route(map[string]string{"team": team}).Matches; len(m) > 0 {
+						of[team] = m[0].Node.ID
+					}
+				}
+				return of, c.InhibitIDs()
+			}
+			one := tree(route("kept", "")+","+route("slower", "")+","+route("gone", ""), rule("kept", "critical")+","+rule("renamed", "major")+","+rule("gone", "minor"))
+			two := tree(route("kept", "")+","+route("slower", `,"groupWait":"5m"`)+","+route("new", ""), rule("kept", "critical")+","+rule("its new name", "major")+","+rule("new", "warning"))
+			for i, raw := range []string{one, two} {
+				if _, err := e.svc.Save(ctx, rc(e.org), int64(i), []byte(raw)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r1, i1 := ids(one)
+			r2, i2 := ids(two)
+			var got struct {
+				Routes, InhibitRules struct{ Added, Removed, Changed []string }
+				From, To             int
+			}
+			raw := storetest.QueryString(t, e.tdb.SuperURL, "SELECT diff::text FROM audit_events WHERE action = 'notification_policy.update'")
+			if err := json.Unmarshal([]byte(raw), &got); err != nil {
+				t.Fatal(err)
+			}
+			if want := fmt.Sprintf("{{[%s] [%s] [%s]} {[%s] [%s] [%s]} 1 2}", r2["new"], r1["gone"], r1["slower"], i2[2], i1[2], i1[1]); fmt.Sprint(got) != want || r1["slower"] != r2["slower"] || i1[1] != i2[1] {
+				t.Errorf("the entry says %v, want %s", got, want)
+			}
+			if strings.Contains(raw, "slower") || strings.Contains(raw, "critical") {
+				t.Errorf("it has a name or a value: %s", raw)
+			}
+		})
+	}
+}

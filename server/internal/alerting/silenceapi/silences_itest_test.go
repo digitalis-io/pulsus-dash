@@ -740,6 +740,9 @@ func TestSilenceEndWindowOrAll(t *testing.T) {
 		if o := e.do("POST", route+"/nightly/end", `{"which":"all"}`, 200); o.str("state") != "ended" || !e.waking("nightly") {
 			t.Errorf("all of it ended: %v", o)
 		}
+		if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT string_agg(diff->>'which', ', ' ORDER BY at) FROM audit_events WHERE action = 'silence.end'"); got != "window, all" {
+			t.Errorf("the audit log says that these ended: %s", got)
+		}
 		// The only window of a one-off is all of it.
 		e.add("once", `{"rules":["disk"]}`, forHour)
 		if o := e.do("POST", route+"/once/end", `{"which":"window"}`, 200); o.str("state") != "ended" {

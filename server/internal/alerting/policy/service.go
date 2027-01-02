@@ -356,7 +356,7 @@ func routeSigs(t Tree) map[string]string {
 	}
 	walk(t.Routes, nil)
 	root := t
-	root.Routes = nil
+	root.Routes, root.InhibitRules = nil, nil // the rules have ids of their own
 	b, _ := json.Marshal(root)
 	out[c.Root().ID] = string(b)
 	return out

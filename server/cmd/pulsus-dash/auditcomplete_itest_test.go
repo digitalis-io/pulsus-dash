@@ -713,6 +713,9 @@ func (e *auditEnv) watched(viewer auditCaller) {
 		const saved = api + "/saved-queries"
 		e.run(auditStep{route: "PATCH " + saved + "/{uid}", args: "k-$w", etag: saved + "/k-$w", body: `{"title":"Seven"}`, want: []string{"saved_query.update saved_query:k-$w"}, rows: "~saved_queries:k-$w(title)"}, viewer)
 	})
+	e.would("a move of a board that also changes its title", "its title is Board!, and its newest version says Board", fn("NEW.title := NEW.title || '!';")+"CREATE TRIGGER audit_mutant BEFORE UPDATE OF folder_id ON boards"+on, undo, func() {
+		e.run(auditStep{route: "PUT " + api + "/boards/{uid}/folder", args: "m-$w", body: `{"folder":"g-$w"}`, want: []string{"board.move board:m-$w"}, rows: "+board_events:m-$w ~boards:m-$w(folder_id)"}, viewer)
+	})
 	entry := func(action string) string {
 		return `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT org_id, 13, max(at) + interval '1 microsecond', gen_random_uuid(), 'system', '` + action + `', sha256('x') FROM audit_events GROUP BY org_id;`
 	}
