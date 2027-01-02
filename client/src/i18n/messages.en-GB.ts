@@ -7,8 +7,7 @@
  */
 import { startMessages } from './messages.start';
 
-export const messages = {
-  ...startMessages,
+const pageMessages = {
   'board.notFound': 'Board not found',
   'board.notFoundDetail': 'The board does not exist, or it was deleted.',
   'board.back': 'Back to boards',
@@ -1718,5 +1717,11 @@ export const messages = {
   'state.legend': 'Legend',
   'state.table.caption': '{n} parts',
 } as const;
+
+/**
+ * With those of the start. Not `{ ...startMessages }`: a build keeps a spread that nothing uses, and with it the strings in each
+ * worker (`worker-catalogue`).
+ */
+export const messages = /* @__PURE__ */ Object.assign({}, startMessages, pageMessages);
 
 export type MessageId = keyof typeof messages;
