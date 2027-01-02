@@ -57,6 +57,17 @@ describe('unit:log-own-time', () => {
     '{"@timestamp":"2027-01-02T01:34:00.971Z","message":"ready"}',
     `{"level":"info","ts":${S}.971123,"msg":"ready"}`,
     `{"level":30,"time":${MS},"pid":7,"msg":"ready"}`,
+    // Access logs: the address or host, the ident and the user come first.
+    '10.0.0.7 - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    '10.0.0.7 - ann [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7 "-" "agent/1.0"',
+    '10.0.0.7 ident ann [02/Jan/2027:01:34:00 -0730] "GET / HTTP/1.1" 200 7',
+    '::1 - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    '2001:db8::7 - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    '[2001:db8::7] - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    'web1 - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    '- - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    'shop.example:443 10.0.0.7 - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    'shop.example - - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
   ])('%j has one', (line) => {
     expect(hasOwnTime(line, AT)).toBe(true);
   });
@@ -81,7 +92,14 @@ describe('unit:log-own-time', () => {
     '42 rows in 7 ms',
     '20270102 ready',
     '10.12.13.14 - - ready',
-    '10.0.0.7 - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    // Near the form of an access log, and not it.
+    'ready [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    'the job ran [02/Jan/2027:01:34:00 +0000] "nightly"',
+    'backup - done [02/Jan/2027:01:34:00 +0000]',
+    '10.0.0.7 - - was here at [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    '10.0.0.7 - - [42] "GET / HTTP/1.1" 200 7',
+    '10.0.0.7 - - [02/Jan/2027:25:34:00 +0000] "GET / HTTP/1.1" 200 7',
+    `${'x'.repeat(200)} - - [02/Jan/2027:01:34:00 +0000] "GET / HTTP/1.1" 200 7`,
     '10:20:30:40:50:60 joined',
     '01:34:00 since the last one',
     '1.27.3 ready',
@@ -121,10 +139,13 @@ describe('unit:log-own-time', () => {
       'a=1 ',
       '{"a":1,',
       '"',
+      'a.b ',
+      '- ',
+      '.:',
     ].map((x) => x.repeat(50_000));
     const t0 = performance.now();
     for (let i = 0; i < 200; i += 1) for (const x of slow) hasOwnTime(x, AT);
-    // 2,200 lines, where a screen has some 60.
+    // 2,800 lines, where a screen has some 60.
     expect(performance.now() - t0).toBeLessThan(500);
   });
 });
