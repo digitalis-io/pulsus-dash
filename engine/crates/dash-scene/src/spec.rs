@@ -3,6 +3,7 @@
 use dash_axes::VisKind;
 pub use dash_axes::scale::{AxisScale, Placement, ScaleSpec};
 use dash_scales::Range64;
+use dash_tokens::OTHER_COLOUR;
 use dash_units::Unit;
 
 /// ADR-0020's `valueRange`.
@@ -210,7 +211,7 @@ pub struct SeriesStyle {
     pub axis: Option<AxisPlacement>,
     #[serde(default)]
     pub own: Option<crate::style::LineStyle>,
-    /// 0..7: a colour of its own (T28-004), before its level's and its key's; no style of its own.
+    /// 0..8: a colour of its own (T28-004; 8: [`OTHER_COLOUR`]), before its level's and its key's; no style of its own.
     #[serde(default)]
     pub colour: Option<u8>,
 }
@@ -225,12 +226,17 @@ impl SeriesColours {
     pub fn of_styles(styles: &std::collections::BTreeMap<String, SeriesStyle>) -> Self {
         let given: std::collections::BTreeMap<u64, u8> = styles
             .iter()
-            .filter_map(|(k, s)| Some((u64::from_str_radix(k, 16).ok()?, s.colour? % 8)))
+            .filter_map(|(k, s)| {
+                Some((
+                    u64::from_str_radix(k, 16).ok()?,
+                    s.colour?.min(OTHER_COLOUR),
+                ))
+            })
             .collect();
         Self((!given.is_empty()).then(|| std::sync::Arc::new(given)))
     }
 
-    /// 0..7: the colour index of the series `meta`: the given one, else its level's or its key's.
+    /// 0..8: the colour index of the series `meta`: the given one, else its level's or its key's.
     pub fn of(&self, meta: &dash_wire::SeriesMeta) -> u8 {
         self.0
             .as_ref()

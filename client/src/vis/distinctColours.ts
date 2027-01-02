@@ -65,8 +65,8 @@ export function withSeriesColours(
   if (spec.kind !== 'line' && spec.kind !== 'bars') return spec;
   const chosen = coloursOn(spec);
   const inside = new Set(shown.map((s) => s.key));
-  const xs = held.map(({ key, labels }): Coloured => {
-    const colourIndex = chosen?.[key];
+  const xs = held.map(({ key, labels, colourIndex: own }): Coloured => {
+    const colourIndex = chosen?.[key] ?? own;
     const beyond = !inside.has(key);
     return { key, labels, beyond, ...(colourIndex === undefined ? {} : { colourIndex }) };
   });
@@ -80,9 +80,13 @@ export function withColours(
   settled: ReadonlyMap<string, number>,
 ): VisSpec {
   if (spec.kind !== 'line' && spec.kind !== 'bars') return spec;
+  const chosen = coloursOn(spec);
   const moved = xs.flatMap((x) => {
     const i = settled.get(x.key);
-    return i === undefined || i === seriesColourIndex(x) ? [] : [[x.key, i] as const];
+    // A renderer knows the usual one by the key and the labels alone.
+    const isThere =
+      i === chosen?.[x.key] || i === seriesColourIndex({ key: x.key, labels: x.labels });
+    return i === undefined || isThere ? [] : [[x.key, i] as const];
   });
   if (moved.length === 0) return spec;
   // By key, so that another order in the answer is no other spec.

@@ -12,8 +12,30 @@ export const SHOWN: readonly Shown[] = ['top10', 'top20', 'top50', 'top100', 'al
 /** What the PromQL page shows of a query with more series, until somebody chooses. */
 export const USUAL_ON_PAGE: Shown = 'top50';
 
-/** The kinds of chart, on the PromQL page, that the choice is for; the others have the usual number of a page. */
-export const choosesShown = (kind: string | null): boolean => kind === 'line' || kind === 'bars';
+const TOPS = SHOWN.filter((x) => x !== 'range');
+
+/** What can be chosen for a kind of chart; none where a part of the series would be no picture of them. A range is of lines. */
+export function choicesOf(kind: string | null): readonly Shown[] {
+  switch (kind) {
+    case 'line':
+      return SHOWN;
+    case 'bars':
+    case 'barchart':
+    case 'bargauge':
+    case 'table':
+    case 'pie':
+      return TOPS;
+    default:
+      return [];
+  }
+}
+
+/** What the PromQL page shows of a query: what was chosen, where the kind asked for has that, else the usual. */
+export function shownOnPage(kind: string, chosen: Shown | undefined): Shown {
+  // `auto` is lines wherever this matters.
+  const all = choicesOf(kind === 'auto' ? 'line' : kind);
+  return chosen !== undefined && all.includes(chosen) ? chosen : USUAL_ON_PAGE;
+}
 
 const COUNTS = { top10: 10, top20: 20, top50: 50, top100: 100 } as const;
 

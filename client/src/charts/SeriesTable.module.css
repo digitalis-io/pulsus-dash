@@ -166,7 +166,8 @@
 .swatch5,
 .swatch6,
 .swatch7,
-.swatch8 {
+.swatch8,
+.swatch9 {
   flex: none;
   width: var(--space-3);
   height: var(--space-3);
@@ -203,6 +204,10 @@
 
 .swatch8 {
   background: var(--series-8);
+}
+
+.swatch9 {
+  background: var(--category-other);
 }
 
 .num {

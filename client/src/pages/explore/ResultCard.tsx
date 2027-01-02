@@ -45,7 +45,7 @@ import {
 import { earlierKey, type Merged } from '../../explore/prom/several';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import type { PlannedTop } from '../../data/decode';
-import type { ExploreRun } from '../../explore/useExploreRun';
+import type { ExploreRun, RunOutcome } from '../../explore/useExploreRun';
 import { tq } from '../../i18n/messages.promPage';
 import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
@@ -104,6 +104,8 @@ export interface ResultCardProps {
   readonly q: string;
   readonly params: ExploreParams;
   readonly run: ExploreRun;
+  /** What is drawn: `Drawing.shown`. */
+  readonly shown: RunOutcome | null;
   readonly auto: AutoVis | null;
   /** The vis drawn; null only for a string result. */
   readonly vis: VisKind | null;
@@ -227,7 +229,7 @@ const rowOf = (rows: readonly SeriesRow[], key: string | null): string | null =>
   key === null || rows.some((r) => r.key === key) ? key : earlierKey(key);
 
 export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
-  const shown = p.run.shown;
+  const { shown } = p;
   const { window: win } = useTimeContext();
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && shown !== null;

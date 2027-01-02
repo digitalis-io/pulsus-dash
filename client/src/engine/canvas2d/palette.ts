@@ -92,7 +92,8 @@ export function themeColours(t: ThemeName): ThemeColours {
     focus: c.focus,
     selection: c.selection,
     dimmed: opacity.dimmed,
-    series: seriesPalette[t],
+    // The last is `OTHER_COLOUR`.
+    series: [...seriesPalette[t], c['category-other']],
     ramp: sequentialRamp[t],
     state: {
       ok: StateColours.ok.colour[t],

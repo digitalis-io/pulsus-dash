@@ -475,6 +475,10 @@
   background: var(--series-8);
 }
 
+.s9 {
+  background: var(--category-other);
+}
+
 .name {
   flex: 1;
   min-width: 0;

@@ -62,7 +62,7 @@ export function seriesCounts(all: readonly RunOutcome[]): {
   let [drawn, n, atLeast, isCut] = [0, 0, false, false];
   for (const { result: r, planned } of all) {
     const mine = r.kind === 'series' ? r.series.length : r.kind === 'scalar' ? 1 : 0;
-    drawn += mine;
+    drawn += planned.top?.rest === 'range' ? 0 : mine;
     n += planned.top?.series ?? mine;
     isCut ||= planned.top !== undefined;
     atLeast ||= planned.top?.partial === true;
@@ -74,6 +74,8 @@ export function seriesCounts(all: readonly RunOutcome[]): {
 export function seriesCount(all: readonly RunOutcome[]): string {
   const { n: of, drawn: shown, atLeast: isPartial, isCut } = seriesCounts(all);
   const n = COUNT.format(shown);
+  if (all.some((o) => o.planned.top?.rest === 'range'))
+    return isPartial ? t('explore.status.atLeast', { n: COUNT.format(of) }) : COUNT.format(of);
   return isCut
     ? t('explore.status.of', {
         n,

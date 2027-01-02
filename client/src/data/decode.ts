@@ -54,6 +54,11 @@ export interface PlannedTop {
   readonly asOfMs?: number;
   /** A top for each moment took so many series in all: these were in it the most often. */
   readonly chosen?: number;
+  /**
+   * `sum`: the last series is what those left out add up to. `range`: the answer is the highest, the average and the lowest of
+   * all series at each time (T07-044).
+   */
+  readonly rest?: 'sum' | 'range';
 }
 
 /** What the server planned and sent (plan #112 §3.8, OpenAPI `PlannedQuery`). */
@@ -308,10 +313,13 @@ function decodeRank(v: unknown, path: string): PlannedRank {
   };
 }
 
+const RESTS = ['sum', 'range'] as const;
+
 function decodeTop(v: unknown, path: string): PlannedTop {
   const r = object(v, path);
   const asOf = optional(r, 'as_of', path, nonNegative);
   const chosen = optional(r, 'chosen', path, nonNegative);
+  const rest = optional(r, 'rest', path, (v, at) => oneOf(v, at, RESTS));
   return {
     k: nonNegative(r['k'], `${path}/k`),
     by: oneOf(r['by'], `${path}/by`, RANK_STATS),
@@ -319,6 +327,7 @@ function decodeTop(v: unknown, path: string): PlannedTop {
     partial: optional(r, 'partial', path, boolean) === true,
     ...(asOf === null ? {} : { asOfMs: asOf }),
     ...(chosen === null ? {} : { chosen }),
+    ...(rest === null ? {} : { rest }),
   };
 }
 

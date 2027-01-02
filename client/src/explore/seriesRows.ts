@@ -5,7 +5,7 @@
  */
 import type { Mark } from '../data/frames';
 import { MAX_SERIES } from '../engine/canvas2d/limits';
-import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
+import { OTHER_COLOUR, seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import type { ExploreResult } from '../vis/autovis';
 import { seriesDisplayName } from '../vis/legendFormat';
 import { SCALAR_KEY, scalarSeries } from '../vis/framePlan';
@@ -99,7 +99,8 @@ const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
 
 /**
  * `null` state → response order; numbers with `null` last in both directions; ties: the `lead`
- * rows first (a board panel's problem series, T27-009 (c), #526 part B), then by name, key.
+ * rows first (a board panel's problem series, T27-009 (c), #526 part B), then by name, key. What the series left out
+ * add up to stands last, however they are sorted.
  */
 export function sortRows(
   rows: readonly SeriesRow[],
@@ -116,10 +117,15 @@ export function sortRows(
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
     return x === y ? 0 : sign * (x < y ? -1 : 1);
   };
+  const rest = (r: SeriesRow): number => (r.colourIndex === OTHER_COLOUR ? 1 : 0);
   const led = (r: SeriesRow): number => (lead?.has(r.key) === true ? 0 : 1);
   return [...rows].sort(
     (a, b) =>
-      primary(a, b) || led(a) - led(b) || byCodeUnits(a.name, b.name) || byCodeUnits(a.key, b.key),
+      rest(a) - rest(b) ||
+      primary(a, b) ||
+      led(a) - led(b) ||
+      byCodeUnits(a.name, b.name) ||
+      byCodeUnits(a.key, b.key),
   );
 }
 
@@ -166,8 +172,10 @@ export function problemRows(
 export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readonly SeriesRow[] {
   if (r.kind !== 'series' || r.series.length < 2) return rows;
   const values = new Map<string, Set<string>>();
-  const names = new Set(r.series.flatMap((s) => Object.keys(s.labels)));
-  for (const n of names) values.set(n, new Set(r.series.map((s) => s.labels[n] ?? '')));
+  // What is worked out of others has no labels to tell it from them.
+  const own = r.series.filter((s) => s.colourIndex === undefined);
+  const names = new Set(own.flatMap((s) => Object.keys(s.labels)));
+  for (const n of names) values.set(n, new Set(own.map((s) => s.labels[n] ?? '')));
   const differ = [...names].filter((n) => (values.get(n)?.size ?? 0) > 1);
   const [one] = differ;
   if (one === undefined) return rows;

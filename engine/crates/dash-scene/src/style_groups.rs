@@ -130,7 +130,11 @@ pub fn own_values_key(spec: &LineSpec) -> u64 {
             match &o.stack {
                 None => w.push(0),
                 Some(st) => {
-                    w.push(1 + u64::from(st.mode == StackMode::Percent));
+                    w.push(match st.mode {
+                        StackMode::Normal => 1,
+                        StackMode::Percent => 2,
+                        StackMode::Band => 3,
+                    });
                     w.extend(st.group.bytes().map(u64::from));
                 }
             }

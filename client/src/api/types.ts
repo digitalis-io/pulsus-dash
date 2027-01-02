@@ -61,6 +61,8 @@ export interface TopRequest {
   readonly keep?: readonly string[];
   /** An answer of nothing but a histogram's buckets isn't cut: it is drawn as one picture. */
   readonly buckets?: boolean;
+  /** What else is given of the series that are left out (T07-044): what they add up to, or the range of all in place of any. */
+  readonly rest?: 'sum' | 'range';
   /** What an earlier answer said of a source that doesn't give all series: it isn't asked for them again. */
   readonly many?: {
     readonly series: number;

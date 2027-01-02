@@ -67,9 +67,9 @@ import { logPanelPath, PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logP
 import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns, type PanelRuns } from '../../boards/usePanelRuns';
-import type { RankEntry } from '../../boards/rank';
+import { rankNotes, type RankEntry } from '../../boards/rank';
 import { shownView, type ShownOf } from '../../boards/panelTop';
-import { SHOWN, type Shown } from '../../boards/shown';
+import type { Shown } from '../../boards/shown';
 import { usePanelShown } from './usePanelShown';
 import { ShownMenu } from '../../charts/ShownMenu';
 import { PanelAgeNote } from './PanelAgeNote';
@@ -186,6 +186,7 @@ import { GeoMapBody } from './GeoMapBody';
 import { LegendSwatch, rowColourKeys, type OnSeriesColour } from './LegendSwatch';
 import { TablePanelBody, type PanelTableBody } from './TablePanelBody';
 import type { GeomapOptions } from '../../vis/geo/frame';
+import { isMadeUp } from '../../vis/madeUp';
 import { panelUnits } from '../../vis/units';
 import { isWidgetPanel } from '../../widgets/kinds';
 
@@ -687,6 +688,12 @@ const PanelChart = memo(function PanelChart({
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
     // A grid's tile targets carry their own states (`StatTiles`).
     const grid = view.data.kind === 'stats' && view.data.tiles.length > 1;
+    if (baseInspect !== undefined && (view.vis === 'line' || view.vis === 'bars'))
+      // Nobody can be asked about a side of a range, or about what the others add up to.
+      return (target, ...rest) => {
+        if (!('key' in target) || target.key === null || !isMadeUp(target.key))
+          baseInspect(target, ...rest);
+      };
     if (baseInspect === undefined || view.vis !== 'stat' || grid) return baseInspect;
     return (target, source, returnFocus) => {
       baseInspect(
@@ -1565,10 +1572,9 @@ export const PanelFrame = memo(
   }),
 );
 
-/** What a board's panel can show of its series. */
-const BOARD_SHOWN = SHOWN.filter((x) => x !== 'range');
 /** With few series, all of which show, there is little to choose: the menu comes with the tools. */
-const isQuiet = (of: ShownOf, shown: Shown): boolean => shown === 'all' && of.n <= 10;
+const isQuiet = (of: ShownOf, shown: Shown, ranks: readonly RankEntry[]): boolean =>
+  shown === 'all' && of.n <= 10 && ranks.length === 0;
 
 /** A data panel: its run, header tools and chart body (today's panel, before widgets). */
 const DataPanelFrame = forwardRef<
@@ -1651,7 +1657,13 @@ const DataPanelFrame = forwardRef<
     [whole, shown, sources],
   );
   const shownMenu = shownOf !== null && (
-    <ShownMenu {...shownOf} value={shown} choices={BOARD_SHOWN} title={title} onChange={onShown} />
+    <ShownMenu
+      {...shownOf}
+      value={shown}
+      title={title}
+      note={rankNotes(ranks).join(' · ')}
+      onChange={onShown}
+    />
   );
   const geo = useMemo(() => panelGeo(panel, run), [panel, run]);
   // A refresh over a shown outcome stays quiet: the chart follows it (no shimmer).
@@ -1889,7 +1901,7 @@ const DataPanelFrame = forwardRef<
           {notices !== null && (
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
-          <PanelRankNote entries={ranks} />
+          {shownOf === null && <PanelRankNote entries={ranks} />}
           <PanelNewerNote shown={isCutPanel(panel)} />
           <PanelStepNote names={badSteps} />
           <PanelWideNote all={wide} />
@@ -1910,7 +1922,9 @@ const DataPanelFrame = forwardRef<
         {/* The menu stands at the end, where the tools never cover it. */}
         <div
           className={cx(styles['headEnd'])}
-          data-head-end={shownOf === null ? 'none' : isQuiet(shownOf, shown) ? 'quiet' : 'menu'}
+          data-head-end={
+            shownOf === null ? 'none' : isQuiet(shownOf, shown, ranks) ? 'quiet' : 'menu'
+          }
         >
           <div className={cx(styles['tools'])}>
             <View3dTool

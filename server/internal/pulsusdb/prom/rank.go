@@ -259,6 +259,8 @@ type seriesStream struct {
 	ss   []*pulsusdb.Series
 	i    int
 	comp pulsusdb.Completeness
+	// rest: the last of ss is what those left out add up to.
+	rest bool
 }
 
 func (s *seriesStream) Next() (*pulsusdb.Series, error) {
@@ -271,12 +273,22 @@ func (s *seriesStream) Next() (*pulsusdb.Series, error) {
 
 func (s *seriesStream) Completeness() pulsusdb.Completeness { return s.comp }
 
-// Held is how many series a selection kept; 0 for a stream that is read from elsewhere.
+// Held is how many series a selection kept, what the others add up to not counted; 0 for a stream that is read from elsewhere.
 func Held(s Stream) int {
-	if h, ok := s.(*seriesStream); ok {
-		return len(h.ss)
+	h, ok := s.(*seriesStream)
+	switch {
+	case !ok:
+		return 0
+	case h.rest:
+		return len(h.ss) - 1
 	}
-	return 0
+	return len(h.ss)
+}
+
+// HasRest reports whether the last series of a selection is what those left out add up to.
+func HasRest(s Stream) bool {
+	h, ok := s.(*seriesStream)
+	return ok && h.rest
 }
 
 // candidate is one series read, with its statistic and its place upstream.
@@ -331,16 +343,18 @@ func (g *group) Pop() any {
 	return x
 }
 
-// offer keeps c when the group holds fewer than k or c is kept before the root.
-func (g *group) offer(c candidate, k int) {
+// offer keeps c when the group holds fewer than k or c is kept before the root; left is what isn't kept for it, nil for none.
+func (g *group) offer(c candidate, k int) (left *pulsusdb.Series) {
 	if len(g.c) < k {
 		heap.Push(g, c)
-		return
+		return nil
 	}
 	if before(c, g.c[0], g.top) {
-		g.c[0] = c
+		left, g.c[0] = g.c[0].s, c
 		heap.Fix(g, 0)
+		return left
 	}
+	return c.s
 }
 
 // groupKey is the group of ls: the by labels' values, or every label but the without labels and
@@ -377,13 +391,14 @@ func groupKey(ls []pulsusdb.Label, r Rank) string {
 // is truncated: a cut read is never ranked, the caller falls back (§4.1). It holds at most k series
 // per group.
 func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error) {
-	out, tooMany, n, _, err = SelectRankedMost(s, r, 0)
+	out, tooMany, n, _, err = SelectRankedMost(s, r, 0, false)
 	return out, tooMany, n, err
 }
 
 // SelectRankedMost is SelectRanked with at most most of the kept series, 0 for all: the best by r's own order, so of a
 // bottomk the lowest. kept is how many there were.
-func SelectRankedMost(s Stream, r Rank, most int) (out Stream, tooMany bool, n, kept int, err error) {
+// With sum the last series of out is what those left out by most add up to, once any are.
+func SelectRankedMost(s Stream, r Rank, most int, sum bool) (out Stream, tooMany bool, n, kept int, err error) {
 	top := r.Op != "bottomk"
 	groups := map[string]*group{}
 	var order []string
@@ -417,15 +432,28 @@ func SelectRankedMost(s Stream, r Rank, most int) (out Stream, tooMany bool, n, 
 		all = append(all, groups[key].c...)
 	}
 	kept = len(all)
+	var left steps
 	if most > 0 && kept > most {
 		sort.Slice(all, func(i, j int) bool { return before(all[i], all[j], top) })
+		if sum {
+			ls, err := applyWraps(inOrder(all[most:]), r.Wraps, r.By, r.Finite)
+			if err != nil {
+				return nil, false, n, kept, err
+			}
+			for _, x := range ls {
+				left.add(x)
+			}
+		}
 		all = all[:most]
 	}
 	ss, err := applyWraps(inOrder(all), r.Wraps, r.By, r.Finite)
 	if err != nil {
 		return nil, false, n, kept, err
 	}
-	return &seriesStream{ss: ss, comp: comp}, false, n, kept, nil
+	if x := left.total(); x != nil {
+		ss = append(ss, x)
+	}
+	return &seriesStream{ss: ss, comp: comp, rest: left.ts != nil}, false, n, kept, nil
 }
 
 // MaxTop is the most series a Top keeps, and the most keys it is given.
@@ -444,6 +472,8 @@ type Top struct {
 	Keep map[uint64]struct{}
 	// Buckets gives a histogram whole, as it is drawn as one picture: an answer that has nothing but buckets.
 	Buckets bool
+	// Rest: what else is given of the series that are left out.
+	Rest Rest
 	// Many is set when it is known that the source doesn't give all series.
 	Many *Many
 }
@@ -467,6 +497,9 @@ type TopWire struct {
 	Partial bool   `json:"partial,omitempty"`
 	AsOf    int64  `json:"as_of,omitempty"`
 	Chosen  int    `json:"chosen,omitempty"`
+	// Rest says what the answer has beside or in place of the K: RestSum, one more series, the last, that the others add up to;
+	// RestRange, the three of SelectRange alone.
+	Rest string `json:"rest,omitempty"`
 }
 
 // SelectTop reads s to its end and keeps t's series, in upstream order, with s's completeness; n is
@@ -500,29 +533,44 @@ func SelectAtEach(s Stream, t Top) (out Stream, n int, err error) {
 	})
 }
 
-func selectBest(s Stream, t Top, k int, of func(*pulsusdb.Series) float64) (out Stream, n int, err error) {
-	g := &group{top: true}
-	// Every series so far, while they are the buckets of a histogram.
-	var buckets []candidate
-	whole, finite := t.Buckets && t.Keep == nil, false
+// each gives f the series of s that have a sample in the range, to the end of s; n is how many.
+func each(s Stream, f func(*pulsusdb.Series)) (n int, err error) {
 	for {
 		ser, err := s.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return n, nil
 		}
 		if err != nil {
-			return nil, n, err
+			return n, err
 		}
 		if !slices.Contains(ser.Present, true) {
 			continue // nothing of it is in the range
 		}
-		c := candidate{s: ser, pos: n}
 		n++
+		f(ser)
+	}
+}
+
+func selectBest(s Stream, t Top, k int, of func(*pulsusdb.Series) float64) (out Stream, n int, err error) {
+	g := &group{top: true}
+	var left steps
+	offer := func(c candidate) {
+		if x := g.offer(c, k); x != nil && t.Rest == RestSum {
+			left.add(x)
+		}
+	}
+	// Every series so far, while they are the buckets of a histogram.
+	var buckets []candidate
+	whole, finite := t.Buckets && t.Keep == nil, false
+	at := 0
+	n, err = each(s, func(ser *pulsusdb.Series) {
+		c := candidate{s: ser, pos: at}
+		at++
 		if t.Keep != nil {
 			if _, ok := t.Keep[ser.Key]; ok {
 				g.c = append(g.c, c)
 			}
-			continue
+			return
 		}
 		c.stat = of(ser)
 		if whole {
@@ -530,24 +578,32 @@ func selectBest(s Stream, t Top, k int, of func(*pulsusdb.Series) float64) (out 
 			if ok {
 				finite = finite || !math.IsInf(le, 0)
 				buckets = append(buckets, c)
-				continue
+				return
 			}
 			whole = false
 			for _, b := range buckets {
-				g.offer(b, k)
+				offer(b)
 			}
 			buckets = nil
 		}
-		g.offer(c, k)
+		offer(c)
+	})
+	if err != nil {
+		return nil, n, err
 	}
 	comp := s.Completeness()
 	if whole && finite && !comp.Truncated {
 		return &seriesStream{ss: inOrder(buckets), comp: comp}, n, nil
 	}
 	for _, b := range buckets {
-		g.offer(b, k)
+		offer(b)
 	}
-	return &seriesStream{ss: inOrder(g.c), comp: comp}, n, nil
+	kept := &seriesStream{ss: inOrder(g.c), comp: comp}
+	// Of a part of all series it would be a part of the sum.
+	if x := left.total(); x != nil && !comp.Truncated {
+		kept.ss, kept.rest = append(kept.ss, x), true
+	}
+	return kept, n, nil
 }
 
 // bound is the upper bound of a bucket; false when the series is none.

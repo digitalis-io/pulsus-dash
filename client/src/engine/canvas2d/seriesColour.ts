@@ -36,6 +36,9 @@ export const LEVEL_COLOUR: Readonly<Record<string, number>> = Object.freeze({
   unknown: 2,
 });
 
+/** The index of `category-other`: what the series left out of a stack add up to (T07-044). No series has it by itself. */
+export const OTHER_COLOUR = 8;
+
 /** The colour index of a log level in `labels`; null without one. */
 export function levelColourIndex(labels: Readonly<Record<string, string>>): number | null {
   for (const label of LEVEL_LABELS) {

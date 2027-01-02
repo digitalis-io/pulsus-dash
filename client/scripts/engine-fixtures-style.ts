@@ -3,7 +3,7 @@
  * `vis/style.ts` (`stackSeries`) and the band polygons, scheme pieces and hue turns of
  * `canvas2d/fill.ts`, which `dash-scene::style` must equal on the same inputs (`tests/style.rs`).
  *
- * Stack cases: groups apart, a missing sample, percent shares, a sum of 0, negative piles, a
+ * Stack cases: groups apart, a missing sample, a band, percent shares, a sum of 0, negative piles, a
  * series changing pile, a zero of a negated series on the pile below (#888), an unstacked series beside a stack, a stack on each axis (#565), and the gallery's `line-stacked` and
  * `line-percent` data. Band cases: a flat and a stacked join, a change of pile, a pinned axis with
  * the line above and below the plot, gaps (a NaN top, a NaN base, a NaN inside a column), the
@@ -20,7 +20,7 @@ interface SeriesIn {
   timestamps: Float64Array;
   values: Float64Array;
 }
-type Stack = { mode: 'normal' | 'percent'; group: string } | null;
+type Stack = { mode: 'normal' | 'percent' | 'band'; group: string } | null;
 interface Stacked {
   series: readonly SeriesIn[];
   bases: readonly (Float64Array | null)[];
@@ -186,6 +186,7 @@ export async function styleStackRows(root: string, win: Window): Promise<unknown
   const s = await load(root);
   const normal: Stack = { mode: 'normal', group: 'A' };
   const percent: Stack = { mode: 'percent', group: 'A' };
+  const band: Stack = { mode: 'band', group: 'range' };
   const b: Stack = { mode: 'normal', group: 'B' };
   const rows = [
     stackCase(s, 'groups', [
@@ -197,6 +198,12 @@ export async function styleStackRows(root: string, win: Window): Promise<unknown
       { s: series(key(1), [0, 2], [4, 6]), stack: normal },
       { s: series(key(2), [0, 1, 2], [1, 1, NaN]), stack: normal },
       { s: series(key(3), [0, 1, 2], [2, 2, 2]), stack: normal },
+    ]),
+    // A range: each filled as far as the first, whatever its sign; a time that one of them hasn't.
+    stackCase(s, 'band', [
+      { s: series(key(1), [0, 1, 2], [5, 2, NaN]), stack: band },
+      { s: series(key(2), [0, 1, 2], [1, 1, 1]), stack: null },
+      { s: series(key(3), [0, 1, 2, 3], [-3, 2, 1, 0]), stack: band },
     ]),
     stackCase(s, 'percent', [
       { s: series(key(1), [0, 1, 2], [1, 0, 0.1]), stack: percent },

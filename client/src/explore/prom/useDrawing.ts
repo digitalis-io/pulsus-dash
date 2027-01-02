@@ -22,18 +22,25 @@ import { withColours } from '../../vis/distinctColours';
 import { framePlan, type FramePlan } from '../../vis/framePlan';
 import { settleColours } from '../../vis/settleColours';
 import type { PanelUnits } from '../../vis/units';
-import { STRING_PLAN, type ExploreRun } from '../useExploreRun';
+import { shownNumber } from '../../charts/ShownMenu';
+import { SIDES, sideKey } from '../../vis/madeUp';
+import { tp } from '../../boards/t';
+import { withOther } from '../cut';
+import { seriesCounts } from '../statusText';
+import { STRING_PLAN, type ExploreRun, type RunOutcome } from '../useExploreRun';
 import { reading } from './asked';
 import { drawnNow, queriesNow, type DrawnNow } from './nowDrawn';
 import {
   coverageOf,
   highestLast,
   keptOn,
+  keyOf,
   mergedPlan,
   seriesOf,
   withEarlier,
   withLimit,
   withOneInTooltip,
+  withRanges,
   type Merged,
 } from './several';
 import { useKeptColours } from './useKeptColours';
@@ -65,6 +72,8 @@ export interface Drawing {
   readonly merged: Merged | null;
   /** The run of the chart. */
   readonly whole: ExploreRun;
+  /** What the chart is of: the answer of the run, and what the series left out add up to where its parts are all there is. */
+  readonly shown: RunOutcome | null;
   readonly auto: AutoVis | null;
   readonly vis: VisKind | null;
   readonly units: PanelUnits;
@@ -97,9 +106,22 @@ export function useDrawing(p: DrawingInput): Drawing {
     [queries],
   );
   const [kept, keep] = useKeptColours(question);
-  const merged = useMerged(queries, mine, kept);
+  // The parts of a stack or a pie are all there is: what was left out is one more.
+  const isWhole = p.vis === 'bars' || p.vis === 'pie';
+  const parts = useMemo(
+    () =>
+      isWhole
+        ? mine.map((q) => (q.shown === null ? q : { ...q, shown: withOther(q.shown) }))
+        : mine,
+    [mine, isWhole],
+  );
+  const merged = useMerged(queries, parts, kept);
   const whole = useWhole(queries, each, merged, main);
-  const { shown } = whole;
+  const shown = useMemo(
+    () =>
+      whole.shown !== null && merged === null && isWhole ? withOther(whole.shown) : whole.shown,
+    [whole.shown, merged, isWhole],
+  );
   const colours = useMemo(
     () =>
       merged !== null || shown?.result.kind !== 'series'
@@ -116,6 +138,8 @@ export function useDrawing(p: DrawingInput): Drawing {
       return shown.result.kind === 'series' && shown.result.source === 'instant'
         ? { vis: 'stat', rule: 7 }
         : { vis: 'line', rule: 14 };
+    // The sides of a range are lines, whatever their numbers are.
+    if (shown.planned.top?.rest === 'range') return { vis: 'line', rule: 14 };
     return autoVis({
       // Some of its buckets are no picture of a histogram.
       histogram: shown.planned.histogram && shown.planned.top === undefined,
@@ -198,9 +222,21 @@ export function useDrawing(p: DrawingInput): Drawing {
     agoMs: ago,
   });
   const present = shown?.result.kind === 'series' ? shown.result.series : null;
+  const ranges = useMemo(
+    () =>
+      mine.flatMap((q) =>
+        q.shown?.planned.top?.rest === 'range'
+          ? [SIDES.map((side) => keyOf(merged === null ? '' : q.letter, sideKey(side)))]
+          : [],
+      ),
+    [mine, merged],
+  );
+  const counts = useMemo(() => seriesCounts(mine.flatMap((q) => q.shown ?? [])), [mine]);
+  const ofRange =
+    ranges.length === 0 ? null : tp('range.of', { n: shownNumber({ ...counts, drawn: 0 }) });
   const plan = useMemo(() => {
     if (drawing === null) return null;
-    let out = drawing.plan;
+    let out = withRanges(drawing.plan, ranges);
     if (cmp !== null && ago !== null && earlier.series.length > 0)
       out = withEarlier(
         out,
@@ -211,8 +247,8 @@ export function useDrawing(p: DrawingInput): Drawing {
       const at = formatValue(line, axisUnit(out.spec, drawing.units.value));
       out = withLimit(out, line, tq('limit.label', { value: at }));
     }
-    return withOneInTooltip(out);
-  }, [drawing, cmp, ago, earlier.series, line]);
+    return withOneInTooltip(out, ofRange);
+  }, [drawing, cmp, ago, earlier.series, line, ranges, ofRange]);
   const missing = useMemo(() => {
     const { of, series } = earlier.read;
     if (ago === null || !earlier.settled || present === null || of.length === 0) return null;
@@ -234,6 +270,7 @@ export function useDrawing(p: DrawingInput): Drawing {
   return {
     merged,
     whole,
+    shown,
     auto,
     vis,
     units,

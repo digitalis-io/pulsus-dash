@@ -1978,6 +1978,7 @@ function ChartFrameBody({
           mode={tip.mode}
           sort={tip.sort}
           pairs={tip.pairs}
+          of={tip.of}
           data={frameData}
           lines={spec.kind === 'line'}
           plain={plainTooltip}

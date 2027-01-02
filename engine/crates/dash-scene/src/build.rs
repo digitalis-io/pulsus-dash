@@ -12,7 +12,7 @@ use dash_marks::desc::{
 };
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
-use dash_tokens::{ColourRole, Rgba8, colour, series_palette};
+use dash_tokens::{ColourRole, OTHER_COLOUR, Rgba8, colour, series_palette};
 use std::sync::Arc;
 
 use dash_wire::Chunk;
@@ -190,7 +190,9 @@ pub fn build(v: &Viewport) -> (DrawList, Option<FrameSummary>) {
 /// on the plot plane. Every instance carries its lane, so a new view only calls [`forms::apply_view`].
 pub fn build_frame(v: &Viewport) -> Built {
     let mut palette = [colour(v.theme, ColourRole::ChartGrid); dash_marks::PALETTE_SLOTS];
-    palette[..8].copy_from_slice(&series_palette(v.theme));
+    let series = series_palette(v.theme);
+    palette[..8].copy_from_slice(&series[..8]);
+    palette[usize::from(dash_marks::OTHER_SLOT)] = series[usize::from(OTHER_COLOUR)];
     palette[9] = colour(v.theme, ColourRole::ChartAxis);
     palette[usize::from(dash_marks::MUTED_SLOT)] = colour(v.theme, ColourRole::TextMuted);
     let cam = *v.camera.plot();
@@ -624,8 +626,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         _ => spec,
     };
     let mut layer = LayerText::default();
-    let colour_of =
-        |c: &Chunk| series_palette(v.theme)[usize::from(spec.colours.of(&c.series[0])) % 8];
+    let colour_of = |c: &Chunk| series_palette(v.theme)[usize::from(spec.colours.of(&c.series[0]))];
     if primary_right {
         // The primary axis on the right: its labels there, in its first series' colour.
         let lane = plan.lanes.first().copied().map_or(0.0, lane_now);
@@ -818,7 +819,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 axis: (m.ku as f32, m.ou as f32),
                 colour_slots: c.series[..n_shown]
                     .iter()
-                    .map(|s| spec.colours.of(s))
+                    .map(|s| dash_marks::slot_of(spec.colours.of(s)))
                     .collect(),
                 lanes,
                 emphasis,
@@ -1419,7 +1420,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 let pal = series_palette(v.theme);
                 let colours: Vec<_> = chunk.series[..shown]
                     .iter()
-                    .map(|s| pal[usize::from(spec.colours.of(s)) % 8])
+                    .map(|s| pal[usize::from(spec.colours.of(s))])
                     .collect();
                 heads = head_shapes(chunk, &colours, &axis, &plot, x, t);
                 let reveal = Some(Reveal {
@@ -2074,7 +2075,7 @@ pub(crate) fn fill_item(
         let base = stacked
             .and_then(|st| st.bases.get(s))
             .and_then(|b| b.as_deref());
-        let colour = pal[usize::from(c.spec.colours.of(&chunk.series[s])) % 8];
+        let colour = pal[usize::from(c.spec.colours.of(&chunk.series[s]))];
         let dim = matched.is_some_and(|m| !m.get(s).copied().unwrap_or(false));
         let mul = if dim {
             f64::from(dash_tokens::opacity::DIMMED)
@@ -2231,7 +2232,7 @@ pub(crate) fn series_marks(
     let base = stacked
         .and_then(|st| st.bases.get(s))
         .and_then(|b| b.as_deref());
-    let colour = series_palette(m.theme)[usize::from(m.spec.colours.of(&chunk.series[s])) % 8];
+    let colour = series_palette(m.theme)[usize::from(m.spec.colours.of(&chunk.series[s]))];
     let dim = matched.is_some_and(|mm| !mm.get(s).copied().unwrap_or(false));
     let a = alpha
         * if dim {

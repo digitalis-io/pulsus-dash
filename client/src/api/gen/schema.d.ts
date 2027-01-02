@@ -3382,6 +3382,8 @@ export interface components {
             keep?: string[];
             /** @default false */
             buckets: boolean;
+            /** @enum {string} */
+            rest?: "sum" | "range";
             many?: {
                 /** Format: int64 */
                 series: number;
@@ -3472,6 +3474,8 @@ export interface components {
             /** Format: int64 */
             as_of?: number;
             chosen?: number;
+            /** @enum {string} */
+            rest?: "sum" | "range";
         };
         /** @description A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k, grouped (a by or without clause) and by. Declined, the text as written ran per step: reason k (k is not a number from 1 to 1000), shape (the top-k is not at the top) or too_many (the inner expression's read was cut; series is how many were read). */
         PlannedRank: {

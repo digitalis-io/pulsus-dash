@@ -16,7 +16,7 @@ pub struct DrawList {
     /// Reduced from the camera's f64 `DMat4` (column-major).
     pub view_proj: [[f32; 4]; 4],
     /// Slots 0–7 series, 8 `chart-grid`, 9 `chart-axis` (the baseline), 10 `text-muted` (the 3D
-    /// stack's group total, #410: [`MUTED_SLOT`]).
+    /// stack's group total, #410: [`MUTED_SLOT`]), 11 `category-other` ([`OTHER_SLOT`]).
     pub palette: [Rgba8; PALETTE_SLOTS],
     /// Plot rect in CSS px; manual axis only.
     pub clip: Option<[f32; 4]>,
@@ -28,10 +28,22 @@ pub struct DrawList {
 }
 
 /// The palette's slots ([`DrawList::palette`]).
-pub const PALETTE_SLOTS: usize = 11;
+pub const PALETTE_SLOTS: usize = 12;
 
 /// The palette slot of `text-muted` (#410; T27 §4.3: the stack's group total in 3D).
 pub const MUTED_SLOT: u8 = 10;
+
+/// The palette slot of `category-other`: what the series left out of a stack add up to.
+pub const OTHER_SLOT: u8 = 11;
+
+/// The palette slot of a series' colour index ([`dash_tokens::OTHER_COLOUR`] past the eight).
+pub fn slot_of(colour_index: u8) -> u8 {
+    if colour_index < dash_tokens::OTHER_COLOUR {
+        colour_index
+    } else {
+        OTHER_SLOT
+    }
+}
 
 /// How a draw list is drawn (#69 Part 1, plan §3.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

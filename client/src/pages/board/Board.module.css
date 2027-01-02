@@ -1332,6 +1332,10 @@
   --tint: var(--series-8);
 }
 
+.legendItem[data-series='9'] {
+  --tint: var(--category-other);
+}
+
 .legendItem[aria-pressed='true'] {
   box-shadow: inset 0 0 0 var(--border-hairline) var(--accent);
 }

@@ -101,6 +101,8 @@ export interface ChartTooltipProps {
   readonly sort?: TooltipSort;
   /** Each line's own line of another time (`TooltipSpec.pairs`): in `single` its value stands under the line's. */
   readonly pairs?: Readonly<Record<string, string>> | undefined;
+  /** Of how many series the lines are a range (`TooltipSpec.of`): under the time. */
+  readonly of?: string | undefined;
   /** The chart's data: in `single` the labels of the one series (`seriesDetail`). */
   readonly data?: FrameData | null;
   /** The rows are lines: in `single`, those that lie on the one shown are counted. */
@@ -155,7 +157,8 @@ function stackedTotals(
   const all = new Map<string, Pile>();
   for (const r of rows) {
     const st = stacked === true ? { mode: 'normal', group: '' } : stacked(r.key);
-    if (st === null) continue;
+    // The sides of a band add up to nothing.
+    if (st === null || st.mode === 'band') continue;
     const side = sides?.right.has(r.key) === true ? 'right' : 'left';
     const id = `${side}|${st.mode}|${st.group}`;
     const pile = all.get(id);
@@ -232,6 +235,7 @@ export function ChartTooltip({
   mode = 'all',
   sort = 'desc',
   pairs,
+  of,
   data = null,
   lines = false,
   plain = false,
@@ -510,6 +514,11 @@ export function ChartTooltip({
             <div className={cx(styles['time'])} data-time="" ref={measure}>
               {shown.tMs === null ? '' : timeText(shown.tMs)}
             </div>
+            {of !== undefined && (
+              <div className={cx(styles['time'])} data-of="">
+                {of}
+              </div>
+            )}
             {label !== null && label.label !== '' && (
               <div className={cx(styles['range'])} data-label="">
                 {label.label}

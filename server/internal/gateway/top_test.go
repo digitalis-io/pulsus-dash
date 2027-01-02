@@ -77,6 +77,14 @@ func manySource(t *testing.T, refuse ...string) (url string, asked func() []stri
 				return
 			}
 		}
+		if strings.Contains(q, "label_replace(") {
+			var sides []string
+			for _, x := range [][2]string{{"count", "12"}, {"highest", "12"}, {"average", "6.5"}, {"lowest", "1"}} {
+				sides = append(sides, `{"metric":{"range":"`+x[0]+`"},"values":[[1767225600,"`+x[1]+`"]]}`)
+			}
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[` + strings.Join(sides, ",") + `]}}`))
+			return
+		}
 		from, to := 1, 12
 		if strings.Contains(q, "topk(") {
 			from = 10

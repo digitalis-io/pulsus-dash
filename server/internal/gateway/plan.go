@@ -139,6 +139,10 @@ func toAPIPlanned(w promplan.PlannedWire) *api.PlannedQuery {
 			v := t.Chosen
 			p.Top.Chosen = &v
 		}
+		if t.Rest != "" {
+			v := api.PlannedTopRest(t.Rest)
+			p.Top.Rest = &v
+		}
 	}
 	return p
 }
@@ -213,6 +217,10 @@ func appendPlanned(b []byte, w promplan.PlannedWire) []byte {
 		if t.Chosen != 0 {
 			b = append(b, `,"chosen":`...)
 			b = strconv.AppendInt(b, int64(t.Chosen), 10)
+		}
+		if t.Rest != "" {
+			b = append(b, `,"rest":`...)
+			b = appendString(b, t.Rest)
 		}
 		b = append(b, '}')
 	}

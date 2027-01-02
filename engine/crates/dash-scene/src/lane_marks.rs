@@ -157,7 +157,7 @@ pub fn lane_marks(
             }
         }
         // The series' own colour (the colour sources' input, T30-004).
-        let colour = pal[usize::from(m.colours.of(&chunk.series[s])) % 8];
+        let colour = pal[usize::from(m.colours.of(&chunk.series[s]))];
         let dim = matched.is_some_and(|mm| !mm.get(s).copied().unwrap_or(false));
         let mul = if dim {
             dash_tokens::opacity::DIMMED

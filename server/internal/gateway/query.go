@@ -303,7 +303,9 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	}
 	// A histogram that is drawn as its rate is one picture of all its buckets.
 	if top != nil && pr.planned.Histogram {
-		if pr.planned.RateApplied {
+		if top.Rest == promplan.RestRange {
+			top.Buckets = false
+		} else if pr.planned.RateApplied {
 			top = nil
 		}
 	} else if top != nil {
@@ -337,10 +339,10 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		sel := *ranked
 		sel.Finite = req.RankFinite != nil && *req.RankFinite
 		most := 0
-		if top != nil && top.Keep == nil {
+		if top != nil && top.Keep == nil && top.Rest != promplan.RestRange {
 			most = top.K
 		}
-		out, tooMany, n, kept, err := promplan.SelectRankedMost(rs, sel, most)
+		out, tooMany, n, kept, err := promplan.SelectRankedMost(rs, sel, most, top != nil && top.Rest == promplan.RestSum)
 		// What is in it is too large to be read, and may be ranked by the source all the same.
 		if top != nil && pulsusdb.IsBodyCap(err) {
 			tooMany, err = true, nil
@@ -371,7 +373,7 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		default:
 			src = out
 			if most > 0 && kept > most {
-				pr.planned.Top = &promplan.TopWire{K: most, By: string(sel.By), Series: kept}
+				pr.planned.Top = &promplan.TopWire{K: most, By: string(sel.By), Series: kept, Rest: restOf(out)}
 			}
 		}
 	}

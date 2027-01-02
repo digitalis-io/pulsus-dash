@@ -21,6 +21,6 @@ pub use desc::{
     Align, Area, BandPattern, Baseline, Chip, ColourMode, ColourMorph, DepthMode, DrawList,
     DrawnEvent, Emphasis, EmphasisMode, FillVertex, FontKind, LaneFill, LaneMarks, LineBand,
     LineDash, LineDepth, MARK_BOX_DEPTH, MARK_SPRITE_PUSH, MAX_LINE_BANDS, MUTED_SLOT, MarkItem,
-    OverlayShape, PALETTE_SLOTS, PlaneQuad, PlaneRule, RULE_DASH_CSS, RampRows, Reveal, TextAnchor,
-    TextRun, View3d,
+    OTHER_SLOT, OverlayShape, PALETTE_SLOTS, PlaneQuad, PlaneRule, RULE_DASH_CSS, RampRows, Reveal,
+    TextAnchor, TextRun, View3d, slot_of,
 };

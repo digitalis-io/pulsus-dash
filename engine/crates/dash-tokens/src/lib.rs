@@ -143,12 +143,18 @@ pub fn colour(theme: Theme, role: ColourRole) -> Rgba8 {
     }
 }
 
-/// The eight series colours of `theme` (slot = `series_colour_index`).
-pub fn series_palette(theme: Theme) -> [Rgba8; 8] {
-    SERIES_PALETTE[match theme {
-        Theme::Dark => 0,
-        Theme::Light => 1,
-    }]
+/// The colour index of what the series left out add up to (TS `OTHER_COLOUR`): `category-other`, no series' own.
+pub const OTHER_COLOUR: u8 = 8;
+
+/// The series colours of `theme`: the eight of `series_colour_index`, then [`OTHER_COLOUR`]'s.
+pub fn series_palette(theme: Theme) -> [Rgba8; 9] {
+    let (at, other) = match theme {
+        Theme::Dark => (0, colour::dark::CATEGORY_OTHER),
+        Theme::Light => (1, colour::light::CATEGORY_OTHER),
+    };
+    let mut all = [other; 9];
+    all[..8].copy_from_slice(&SERIES_PALETTE[at]);
+    all
 }
 
 // OKLab (Ottosson), as the client's `vis/colourBy.ts`: the same expressions in the same order, in

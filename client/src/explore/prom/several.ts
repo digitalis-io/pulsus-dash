@@ -15,6 +15,7 @@ import type { ExploreResult, VisKind } from '../../vis/autovis';
 import { framePlan, scalarSeries, type FramePlan } from '../../vis/framePlan';
 import { seriesDisplayName } from '../../vis/legendFormat';
 import { settleColours, type Coloured } from '../../vis/settleColours';
+import { isSide, rangeStyles } from '../../vis/madeUp';
 import type { PanelUnits } from '../../vis/units';
 import { seriesRows, shortNames } from '../seriesRows';
 import { reading } from './asked';
@@ -87,8 +88,8 @@ export const keptOn = (
 ): readonly Coloured[] =>
   kept.size === 0
     ? all
-    : all.map(({ key, labels }) => {
-        const colourIndex = kept.get(key);
+    : all.map(({ key, labels, colourIndex: own }) => {
+        const colourIndex = own ?? kept.get(key);
         return { key, labels, ...(colourIndex === undefined ? {} : { colourIndex }) };
       });
 
@@ -136,10 +137,18 @@ export function mergeAnswers(
       const key = keyOf(letter, s.key);
       lines.set(key, { at: a.at, letter, raw: s.key });
       units.set(key, a.units.value);
-      short.set(key, `${letter} · ${shorts.get(s.key) ?? nameOf(a.text)}`);
+      short.set(key, `${letter} · ${s.name ?? shorts.get(s.key) ?? nameOf(a.text)}`);
       const whole =
-        Object.keys(s.labels).length === 0 ? nameOf(a.text) : seriesDisplayName(s, null);
-      return { ...s, key, name: `${letter} · ${whole}` };
+        s.name === undefined && Object.keys(s.labels).length === 0
+          ? nameOf(a.text)
+          : seriesDisplayName(s, null);
+      return {
+        ...s,
+        key,
+        name: `${letter} · ${whole}`,
+        // The sides of a range have one colour, that of their query.
+        ...(isSide(s.key) ? { colourIndex: LETTERS.indexOf(letter) } : {}),
+      };
     });
   });
   const taken = [
@@ -290,6 +299,21 @@ export function mergedPlan(
   };
 }
 
+/** `plan` with the sides of each range drawn as a band and a line in it. `ranges`: the keys of each. */
+export function withRanges(plan: FramePlan, ranges: readonly (readonly string[])[]): FramePlan {
+  if (plan.data === null || plan.spec.kind !== 'line' || ranges.length === 0) return plan;
+  const { spec } = plan;
+  const styles = ranges.map((keys) => {
+    const { colour, axis } = spec.seriesStyle?.[keys[0] ?? ''] ?? {};
+    return rangeStyles(spec, keys, {
+      ...(colour === undefined ? {} : { colour }),
+      ...(axis === undefined ? {} : { axis }),
+    });
+  });
+  const seriesStyle = Object.assign({}, spec.seriesStyle, ...styles) as Record<string, SeriesStyle>;
+  return { ...plan, spec: { ...spec, seriesStyle } };
+}
+
 /** A thin dashed stroke with nothing under it. */
 const DASHED: LineStyle = Object.freeze({
   fill: null,
@@ -377,12 +401,14 @@ export function withEarlier(plan: FramePlan, e: Earlier, suffix: string): FrameP
 
 /**
  * `plan` with a tooltip about the one line, bar or bucket under the pointer (T27-016), a line and its own of an earlier
- * time together.
+ * time together. Of a range it has all sides, as they stand; `range`: of how many series it is, null where there is none.
  */
-export function withOneInTooltip(plan: FramePlan): FramePlan {
+export function withOneInTooltip(plan: FramePlan, range: string | null = null): FramePlan {
   if (plan.data === null) return plan;
   const { spec, data } = plan;
   if (spec.kind !== 'line' && spec.kind !== 'bars' && spec.kind !== 'heatmap') return plan;
+  if (range !== null && spec.kind === 'line')
+    return { ...plan, spec: { ...spec, tooltip: { mode: 'all', sort: 'none', of: range } } };
   const keys = new Set(data.kind === 'series' ? data.series.map((s) => s.key) : []);
   const pairs = [...keys].flatMap((k) => {
     const other = earlierKey(k);

@@ -112,9 +112,12 @@ export type FillStyle =
       readonly gradient: 'none' | 'opacity' | 'hue' | 'scheme';
     };
 
-/** A stack (T27-004): `normal` adds values, `percent` their shares; per `group` (1–40 chars). */
+/**
+ * A stack (T27-004): `normal` adds values, `percent` their shares; per `group` (1–40 chars). Under `band` nothing adds up:
+ * each series of the group is filled as far as its first one (T07-044, a range).
+ */
 export interface StackStyle {
-  readonly mode: 'normal' | 'percent';
+  readonly mode: 'normal' | 'percent' | 'band';
   readonly group: string;
 }
 
@@ -283,7 +286,7 @@ export interface SeriesStyle {
   readonly axis?: 'left' | 'right' | 'hidden';
   readonly own?: LineStyle;
   /**
-   * 0..7: the colour it is drawn in, before its level's and its key's: one of its own (T28-004), or the one it took
+   * 0..7, or `OTHER_COLOUR`: the colour it is drawn in, before its level's and its key's: one of its own (T28-004), or the one it took
    * where another series has its usual one (ADR-0095). It makes no style of its own.
    */
   readonly colour?: number;
@@ -634,6 +637,8 @@ export interface TooltipSpec {
   readonly sort: TooltipSort;
   /** Each line's own line of another time, by key and both ways: `single` has its value too. Absent = none. */
   readonly pairs?: Readonly<Record<string, string>>;
+  /** The lines are ranges of so many series (T07-044), which the card says under the time. Absent = none. */
+  readonly of?: string;
 }
 
 /**

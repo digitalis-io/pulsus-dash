@@ -355,7 +355,8 @@ function onTimes(s: SeriesFrame, times: Float64Array): Float64Array {
  * union times, in f64. A value that is not finite adds 0 and leaves its own top NaN; `percent`
  * divides by the group's sum of |v| at that time (×100; sum 0 → 0), each pile held within ±100; a
  * value ≥ 0 piles up from 0, one < 0 down from 0 in its own pile. A 0 of a negated series (T27-005) belongs
- * to the pile below: its line runs on along that pile, not up to zero.
+ * to the pile below: its line runs on along that pile, not up to zero. Under `band` the values stay as they are, and the
+ * base of each but the group's first is that one's value.
  */
 export function stackSeries(
   series: readonly SeriesFrame[],
@@ -383,6 +384,21 @@ export function stackSeries(
     const below = members.map((s) => styles(s.key).negateY === true);
     const pct = g.startsWith('percent\u0000');
     percent ||= pct;
+    if (g.startsWith('band\u0000')) {
+      idx.forEach((i, m) => {
+        const [s, v] = [series[i], values[m] ?? new Float64Array(n)];
+        if (s === undefined) return;
+        out[i] = { ...s, timestamps: times, values: v };
+        raw[i] = v;
+        if (m === 0) return;
+        const first = values[0] ?? v;
+        bases[i] = v.map((own, k) => {
+          const to = first[k] ?? NaN;
+          return Number.isFinite(own) && Number.isFinite(to) ? to : own;
+        });
+      });
+      continue;
+    }
     const sum = new Float64Array(n);
     if (pct) {
       for (const v of values) {

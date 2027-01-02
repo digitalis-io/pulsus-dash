@@ -36,6 +36,8 @@ export interface SeriesFrame {
    * name or the label set.
    */
   readonly name?: string;
+  /** Of a series that is worked out of others (`vis/madeUp.ts`): its colour, which no other takes. Absent on every other. */
+  readonly colourIndex?: number;
   /**
    * A series a complete refresh no longer returned (T21-008 (b)): appended by the state timeline's
    * key memory with no samples, and drawn Unknown, "no longer returned". Absent on every other.

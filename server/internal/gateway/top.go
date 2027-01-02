@@ -16,6 +16,8 @@ type topRequest struct {
 	Keep []string `json:"keep"`
 	// Buckets: a histogram is drawn as one picture, so it is given whole.
 	Buckets bool `json:"buckets"`
+	// Rest: what else is given of the series that are left out, "sum" or "range" (T07-044).
+	Rest *string `json:"rest"`
 	// Many is what an earlier answer said of a source that doesn't give all series: it isn't asked
 	// for them again.
 	Many *manyRequest `json:"many"`
@@ -42,6 +44,14 @@ func topOf(r *topRequest) (*promplan.Top, *reqError) {
 		return nil, e
 	}
 	t := &promplan.Top{K: int(*r.K), By: by, Buckets: r.Buckets}
+	if r.Rest != nil {
+		if t.Rest = promplan.Rest(*r.Rest); !promplan.ValidRest(t.Rest) {
+			return nil, fieldError("/top/rest", "field.range", "rest must be sum or range")
+		}
+		if r.Keep != nil {
+			return nil, fieldError("/top/rest", "field.range", "rest doesn't go with keep")
+		}
+	}
 	if r.Keep != nil {
 		t.Keep = make(map[uint64]struct{}, len(r.Keep))
 		for i, k := range r.Keep {
@@ -82,6 +92,9 @@ type topCut struct {
 // highest can't be told from those it gives: it chooses them itself then. src is nil when that is
 // known already.
 func (c topCut) of(src promplan.Stream, p promplan.Planned) (promplan.Stream, promplan.Planned, error) {
+	if c.top.Rest == promplan.RestRange {
+		return c.ranged(src, p)
+	}
 	own := p.AtEach()
 	if c.top.Many != nil && !own {
 		return c.atSource(p, *c.top.Many, nil)
@@ -118,12 +131,68 @@ func (c topCut) of(src promplan.Stream, p promplan.Planned) (promplan.Stream, pr
 		return c.atSource(p, promplan.Many{Series: n}, err)
 	}
 	if kept := promplan.Held(out); c.top.Keep == nil && kept < n {
-		p.Top = &promplan.TopWire{K: kept, By: string(c.top.By), Series: n}
+		p.Top = &promplan.TopWire{K: kept, By: string(c.top.By), Series: n, Rest: restOf(out)}
 		if own {
 			p.Top.Chosen = n
 		}
 	}
 	return out, p, nil
+}
+
+// restOf is what out has of the series that it leaves out.
+func restOf(out promplan.Stream) string {
+	if promplan.HasRest(out) {
+		return string(promplan.RestSum)
+	}
+	return ""
+}
+
+// ranged gives the highest, the average and the lowest of all series at each step in place of any of them. A source that
+// doesn't give all series works them out itself.
+func (c topCut) ranged(src promplan.Stream, p promplan.Planned) (promplan.Stream, promplan.Planned, error) {
+	said := promplan.TopWire{K: c.top.K, By: string(c.top.By), Rest: string(promplan.RestRange)}
+	var cause error
+	if c.top.Many == nil {
+		if src == nil {
+			var err error
+			if src, err = c.read(p); err != nil {
+				return nil, p, err
+			}
+		}
+		out, n, err := promplan.SelectRange(src)
+		if err != nil && !pulsusdb.IsBodyCap(err) {
+			return nil, p, err
+		}
+		if err == nil && !out.Completeness().Truncated {
+			said.Series = n
+			p.Top = &said
+			return out, p, nil
+		}
+		said.Series, cause = n, err
+		c.again()
+	} else {
+		said.Series = c.top.Many.Series
+	}
+	said.Partial = true
+	at, ok := p.RangeAtSource()
+	if !ok {
+		if cause == nil {
+			cause = tooMany("the query has too many series, and is too long to ask for their range")
+		}
+		return nil, p, cause
+	}
+	at.Top = &said
+	s, err := c.read(at)
+	if err != nil {
+		return nil, at, err
+	}
+	out, n, err := promplan.SidesOf(s)
+	said.Series = max(said.Series, n)
+	return out, at, err
+}
+
+func tooMany(msg string) error {
+	return &pulsusdb.Error{Kind: pulsusdb.KindTooBroad, Status: 422, Message: msg}
 }
 
 // atSource has the source choose: the highest over the range before one moment, the same series at
@@ -147,7 +216,7 @@ func (c topCut) atSource(p promplan.Planned, m promplan.Many, cause error) (prom
 	at, ok := p.TopAtEach(c.top.K)
 	if !ok {
 		if cause == nil {
-			cause = &pulsusdb.Error{Kind: pulsusdb.KindTooBroad, Status: 422, Message: "the query has too many series, and is too long to ask for the highest"}
+			cause = tooMany("the query has too many series, and is too long to ask for the highest")
 		}
 		return nil, p, cause
 	}

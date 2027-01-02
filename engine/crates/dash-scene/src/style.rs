@@ -78,6 +78,8 @@ impl<'de> serde::Deserialize<'de> for Fill {
 pub enum StackMode {
     Normal,
     Percent,
+    /// Nothing adds up: each series is filled as far as the group's first.
+    Band,
 }
 
 /// TS `StackStyle`.
@@ -206,6 +208,10 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
             .iter()
             .map(|&i| on_times(&series[i].0, &series[i].1, &times))
             .collect();
+        if g.1.mode == StackMode::Band {
+            band(&idx, &times, &values, &mut out);
+            continue;
+        }
         let pct = g.1.mode == StackMode::Percent;
         let mut sum = vec![0.0f64; n];
         if pct {
@@ -265,6 +271,28 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
         }
     }
     out
+}
+
+/// TS `stackSeries`, `band`: the values as they are, each but the first filled as far as the first (at a
+/// time that one hasn't, as far as itself).
+fn band(idx: &[usize], times: &[f64], values: &[Vec<f64>], out: &mut [StackedSeries]) {
+    for (m, &i) in idx.iter().enumerate() {
+        let v = &values[m];
+        let base = (m > 0).then(|| {
+            (values[0].iter().zip(v))
+                .map(|(first, own)| match (own.is_finite(), first.is_finite()) {
+                    (true, true) => *first,
+                    _ => *own,
+                })
+                .collect()
+        });
+        out[i] = StackedSeries {
+            times: times.to_vec(),
+            top: v.clone(),
+            base,
+            raw: v.clone(),
+        };
+    }
 }
 
 /// A frame's data as drawn under a stacking style: `chunk` holds the shown series' tops on their

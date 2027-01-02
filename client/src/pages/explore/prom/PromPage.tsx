@@ -19,8 +19,8 @@ import {
 import { useSessionTenant } from '../../../alerts/boardAlerts';
 import { useExploreAlerts } from '../../../alerts/exploreAlerts';
 import { ApiContext, useApi } from '../../../app/providers';
-import type { RankBy } from '../../../boards/rank';
-import { choosesShown, mostOf, SHOWN, USUAL_ON_PAGE, type Shown } from '../../../boards/shown';
+import { topBy, type RankBy } from '../../../boards/rank';
+import { choicesOf, mostOf, shownOnPage, type Shown } from '../../../boards/shown';
 import { ShownMenu } from '../../../charts/ShownMenu';
 import { perStep } from '../../../data/perStep';
 import { chartGrid } from '../../../data/step';
@@ -92,6 +92,7 @@ import type { VisParam } from '../../../vis/autovis';
 import { tilesInColour } from '../../../vis/distinctColours';
 import { barchartModel } from '../../../vis/barchart';
 import { canIsolate } from '../../../vis/framePlan';
+import { isMadeUp } from '../../../vis/madeUp';
 import { piePlan } from '../../../vis/pie';
 import { useExploreAlertModel } from '../../board/AlertLayer';
 import { focusRun } from '../browse/QueryActions';
@@ -131,14 +132,6 @@ const NO_FIT: PromFit = {
   isKnown: false,
   empties: null,
 };
-
-/** What can be chosen of a query's series. */
-const CHOICES = SHOWN.filter((x) => x !== 'range');
-/** The kinds that the choice isn't for have as many series as the page shows by itself. */
-const NOT_CHOSEN: readonly VisParam[] = ['heatmap', 'stat', 'barchart', 'pie', 'stateTimeline'];
-/** The most series drawn of each query: of more the highest (T07-043). */
-const mostLines = (vis: VisParam, shown: Shown | undefined): number =>
-  mostOf(NOT_CHOSEN.includes(vis) ? USUAL_ON_PAGE : (shown ?? USUAL_ON_PAGE)) ?? MAX_SERIES;
 
 /** The lists that fold. */
 const LISTS = ['metric', 'label', 'value'] as const;
@@ -276,6 +269,7 @@ function PromView(): JSX.Element {
   );
   const loaded = editorReady && (modules.lang !== null || degraded);
   const runReady = isAny ? editorReady && runnable(inputs) : loaded;
+  const howMany = shownOnPage(params.vis, params.shown);
   const each = useRuns({
     tenant,
     queries,
@@ -290,7 +284,8 @@ function PromView(): JSX.Element {
     filters,
     vis: isSeveral && params.vis === 'heatmap' ? 'auto' : params.vis,
     rankBy: params.rank,
-    most: mostLines(params.vis, params.shown),
+    most: mostOf(howMany) ?? MAX_SERIES,
+    asRange: howMany === 'range',
     lines: isSeveral,
   });
   const run = each[hand] ?? each[0];
@@ -425,7 +420,7 @@ function PromView(): JSX.Element {
     earlier,
     missing,
   } = drawing;
-  const { shown } = total;
+  const { shown } = drawing;
   const { text: live, announce } = usePoliteAnnouncer();
   const { stop: stopPress } = press;
   const onStart = useCallback(() => {
@@ -592,6 +587,7 @@ function PromView(): JSX.Element {
   const queryOf = useCallback(
     (key: string): InspectOrigin['query'] => {
       if (earlier.series.some((s) => earlierKey(s.key) === key)) return null;
+      if (isMadeUp(merged?.lines.get(key)?.raw ?? key)) return null;
       const of = queries[merged?.lines.get(key)?.at ?? main];
       inspected.current = of?.letter ?? null;
       return { lang: 'promql', text: of?.text ?? '' };
@@ -690,15 +686,16 @@ function PromView(): JSX.Element {
   const counted = seriesCount(outcomes);
   const counts = seriesCounts(outcomes);
   // Without a choice made, more than so many are cut, and of fewer all show.
-  const shownMenu = choosesShown(vis) && counts.n > 1 && (
+  const choices = choicesOf(vis);
+  const shownMenu = choices.length > 0 && counts.n > 1 && (
     <ShownMenu
-      value={params.shown ?? (counts.isCut ? USUAL_ON_PAGE : 'all')}
+      value={params.shown !== undefined || counts.isCut ? howMany : 'all'}
       n={counts.n}
       drawn={counts.drawn}
       atLeast={counts.atLeast}
       each={outcomes.length > 1}
-      by={cutOf(drawnQueries[at])?.by ?? 'mean'}
-      choices={CHOICES}
+      by={cutOf(drawnQueries[at])?.by ?? topBy(params.vis, params.rank)}
+      choices={choices}
       onChange={onShown}
     />
   );
@@ -979,6 +976,7 @@ function PromView(): JSX.Element {
               q={queries[main]?.text ?? ''}
               params={params}
               run={total}
+              shown={shown}
               auto={auto}
               vis={vis}
               plan={plan}

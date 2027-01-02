@@ -31,7 +31,7 @@ use crate::lane_forms::{FillLanes, LaneFrame, fill_lanes, line_dash, stroke_lane
 use crate::lane_marks::{MarksIn, lane_marks, mark_parts, stack_total, total_style};
 use crate::selection::{SelectionIn, emphasis};
 use crate::spec::LineSpec;
-use crate::style::{LineStyle, Stacked, fill_floor};
+use crate::style::{LineStyle, StackMode, Stacked, fill_floor};
 use crate::style_groups::{StyleGroup, group_chunk, style_groups};
 
 /// The dim layers of a frame's data and of the data a crossfade leaves.
@@ -643,7 +643,8 @@ pub(crate) fn total_item(
 pub(crate) fn stacks_of(groups: &[Group]) -> Vec<(bool, Vec<usize>)> {
     let mut out: Vec<(bool, &crate::style::StackStyle, Vec<usize>)> = Vec::new();
     for g in groups {
-        let Some(st) = &g.style().stack else {
+        // A band's sides add up to nothing.
+        let Some(st) = (g.style().stack.as_ref()).filter(|st| st.mode != StackMode::Band) else {
             continue;
         };
         match out.iter_mut().find(|(a, k, _)| *a == g.second && *k == st) {

@@ -30,23 +30,25 @@ export interface ShownMenuProps {
   readonly choices?: readonly Shown[];
   /** The panel that it is about, where there are others. */
   readonly title?: string;
+  /** What the query itself chooses, in words: what `all` is then. Empty or absent: it gives all there are. */
+  readonly note?: string;
   readonly onChange: (v: Shown) => void;
 }
 
 const COUNT = new Intl.NumberFormat('en-GB');
 
-type Said = Omit<ShownMenuProps, 'onChange' | 'title' | 'choices'>;
+/** "412", "at least 5,000", or "many" where the source gave no number beyond what it sent. */
+export function shownNumber(p: Pick<ShownMenuProps, 'n' | 'drawn' | 'atLeast'>): string {
+  const all = COUNT.format(p.n);
+  if (p.atLeast !== true) return all;
+  return p.n <= p.drawn ? tp('shown.many') : tp('shown.atLeast', { n: all });
+}
+
+type Said = Omit<ShownMenuProps, 'onChange' | 'title' | 'choices' | 'note'>;
 
 /** "Top 50 of 412" and "by average"; "All 30", "500 of 1,200", "Range of 412" and nothing more. */
 export function shownWords(p: Said): readonly [what: string, by: string] {
-  const all = COUNT.format(p.n);
-  const n =
-    p.atLeast !== true
-      ? all
-      : // The source gave no number beyond what it sent.
-        p.n <= p.drawn
-        ? tp('shown.many')
-        : tp('shown.atLeast', { n: all });
+  const n = shownNumber(p);
   if (p.value === 'range') return [tp('shown.range', { n }), ''];
   const most = mostOf(p.value);
   // Fewer than were asked for are all there are.
@@ -61,8 +63,10 @@ export function shownWords(p: Said): readonly [what: string, by: string] {
 }
 
 export function ShownMenu(p: ShownMenuProps): JSX.Element {
-  const [what, by] = shownWords(p);
-  const words = by === '' ? what : `${what} ${by}`;
+  const { note = '' } = p;
+  const isOwn = note !== '' && p.value === 'all';
+  const [what, by] = isOwn ? ['', note] : shownWords(p);
+  const words = [what, by].filter((x) => x !== '').join(' ');
   const name =
     p.title === undefined
       ? tp('shown.name', { words })
@@ -75,8 +79,15 @@ export function ShownMenu(p: ShownMenuProps): JSX.Element {
         aria-label={name}
         data-shown-menu={p.value}
       >
-        <span className={cx(styles['words'])}>{what}</span>
-        {by !== '' && <span className={cx(styles['by'])}>{by}</span>}
+        {what !== '' && <span className={cx(styles['words'])}>{what}</span>}
+        {by !== '' && (
+          <span
+            className={cx(styles['by'])}
+            {...(isOwn ? { title: note, 'data-rank-note': '' } : {})}
+          >
+            {by}
+          </span>
+        )}
         <Icon name="chevron-down" />
       </Button>
       <Popover placement="bottom end">
@@ -91,7 +102,7 @@ export function ShownMenu(p: ShownMenuProps): JSX.Element {
         >
           {(p.choices ?? SHOWN).map((v) => (
             <MenuItem key={v} id={v}>
-              {tp(`shown.item.${v}`)}
+              {tp(v === 'all' && note !== '' ? 'shown.item.all.query' : `shown.item.${v}`)}
             </MenuItem>
           ))}
         </Menu>

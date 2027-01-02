@@ -33,8 +33,9 @@ import type { SeriesFrame } from '../data/frames';
 import type { QueryLanguage } from '../editor/lang/types';
 import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
+import { rangeNamed, rangeOf } from '../vis/madeUp';
 import { overQueryLimit } from './querySize';
-import { canNarrow, cutHeld, manyInError, manyOf, MOST_HELD, type Many } from './cut';
+import { canNarrow, cutHeld, manyInError, manyOf, MOST_HELD, restApart, type Many } from './cut';
 
 /** The frame plan of a string result, whatever the vis. */
 export const STRING_PLAN: FramePlan = { spec: null, data: null, notice: 'string' };
@@ -48,6 +49,8 @@ export interface RunOutcome {
   /** What the server planned and sent. */
   readonly planned: PlannedQuery;
   readonly result: ExploreResult;
+  /** What the series left out add up to (T07-044); absent: none are, or nobody knows. */
+  readonly other?: SeriesFrame;
   /** Through the range store (#304 Part B §2): the scope epoch it was assembled under. */
   readonly scope?: string;
   /** As `PanelOutcome.partial`: a load that was let go with requests still out (#888). */
@@ -133,6 +136,8 @@ export interface RunInput {
   readonly rankBy?: RankBy;
   /** The most series of an answer: one with more has its highest (T07-043). Absent = all of them. */
   readonly most?: number;
+  /** The range of all series in place of any (T07-044); absent = no. */
+  readonly asRange?: boolean;
   /** It is drawn as lines among those of others, so never as a heatmap; absent: as `vis` says. */
   readonly lines?: boolean;
   /** What was shown before is let go: this run is no longer of the same query. Absent: the last answer stays until the next. */
@@ -179,7 +184,13 @@ export function exploreRunKey(
   rank:
     | RankStat
     | null
-    | readonly [rank: RankStat | null, by: RankStat, buckets: boolean, most: number] = null,
+    | readonly [
+        rank: RankStat | null,
+        by: RankStat,
+        buckets: boolean,
+        most: number,
+        range: boolean,
+      ] = null,
   filters = '[]',
 ): readonly unknown[] {
   const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs, rank];
@@ -263,7 +274,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // A heatmap is one picture of all its buckets: it isn't cut (T07-043).
   const most = kind === 'range' && vis !== 'heatmap' ? (a.most ?? null) : null;
   const by = topBy(vis, a.rankBy);
-  const buckets = vis === 'auto' && a.lines !== true;
+  const isRange = a.asRange === true && most !== null;
+  const buckets = vis === 'auto' && a.lines !== true && !isRange;
   const planned = useMemo(
     () =>
       store.enabled &&
@@ -336,7 +348,15 @@ export function useExploreRun(a: RunInput): ExploreRun {
         ? manyOf(mine.outcome.planned, a.window)
         : undefined;
   const top: TopRequest | undefined =
-    most === null ? undefined : { k: most, by, buckets, ...(many === undefined ? {} : { many }) };
+    most === null
+      ? undefined
+      : {
+          k: most,
+          by,
+          buckets,
+          rest: isRange ? 'range' : 'sum',
+          ...(many === undefined ? {} : { many }),
+        };
   const key = useMemo(
     () =>
       kind === null || stepMs === null
@@ -348,10 +368,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
             rate,
             { fromMs, toMs },
             stepMs,
-            most === null ? rank : [rank, by, buckets, most],
+            most === null ? rank : [rank, by, buckets, most, isRange],
             fJson,
           ),
-    [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, most, by, buckets, fJson],
+    [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, most, by, buckets, isRange, fJson],
   );
   const enabled = kind !== null && runnable(inputs) && refusal === null;
   /** One read: the key, and what a refresh of it or Run changes. */
@@ -392,7 +412,9 @@ export function useExploreRun(a: RunInput): ExploreRun {
       // Of a whole answer nothing was cut, whatever it is ranked by now or drawn as.
       if (mine?.run !== askedRun) return undefined;
       // Nor is anything asked for to show fewer of what there is.
-      return isWhole || canNarrow(mine.outcome, { most, by, buckets }) ? mine.outcome : undefined;
+      return isWhole || canNarrow(mine.outcome, { most, by, buckets, range: isRange })
+        ? mine.outcome
+        : undefined;
     },
     placeholderData: (prev: RunOutcome | undefined, prevQuery) =>
       last !== null &&
@@ -404,12 +426,13 @@ export function useExploreRun(a: RunInput): ExploreRun {
     queryFn: async ({ signal, queryKey }): Promise<RunOutcome> => {
       if (kind === null || stepMs === null) throw new Error('explore: a run without its inputs');
       const t0 = performance.now();
-      const done = (planned: PlannedQuery, result: ExploreResult): RunOutcome => ({
-        text: q,
-        planned,
-        result,
-        durationMs: Math.round(performance.now() - t0),
-      });
+      const done = (planned: PlannedQuery, result: ExploreResult): RunOutcome =>
+        restApart({
+          text: q,
+          planned,
+          result,
+          durationMs: Math.round(performance.now() - t0),
+        });
       // A refused request is asked for again while the page shows this run (#813).
       const shown = (): boolean => isShown(queryClient, queryKey);
       const fromStore = async (v: RangeView): Promise<RunOutcome> => {
@@ -563,8 +586,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const leased = candidate?.scope !== undefined && (!lease || candidate.scope !== scope);
   const answer = leased ? null : candidate;
   const shown = useMemo(
-    () => (answer === null ? null : cutHeld(answer, { most, by, buckets })),
-    [answer, most, by, buckets],
+    () => (answer === null ? null : cutHeld(answer, { most, by, buckets, range: isRange })),
+    [answer, most, by, buckets, isRange],
   );
   const isFetching = query.isFetching;
   useEffect(() => {
@@ -589,8 +612,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
     // Beside a whole answer all lines of then are read: those that are gone now are told of.
     if (shown?.result.kind !== 'series' || shown.planned.top === undefined)
       return { k: MOST_BESIDE, by };
-    const keep = shown.result.series.map((s) => s.key);
     const again = manyOf(shown.planned, null);
+    if (shown.planned.top.rest === 'range')
+      return { k: most, by, rest: 'range', ...(again === undefined ? {} : { many: again }) };
+    const keep = shown.result.series.map((s) => s.key);
     return { k: most, by, keep, ...(again === undefined ? {} : { many: again }) };
   }, [most, by, shown]);
   const readShifted = useCallback<ReadAt>(
@@ -599,7 +624,12 @@ export function useExploreRun(a: RunInput): ExploreRun {
         const all = await layerSeries(store, layerView, w, signal, () => isShown(queryClient, key));
         const keep = beside?.keep;
         return {
-          series: keep === undefined ? all : all.filter((s) => keep.includes(s.key)),
+          series:
+            beside?.rest === 'range' && all.length > 0
+              ? rangeOf(all)
+              : keep === undefined
+                ? all
+                : all.filter((s) => keep.includes(s.key)),
           isPart: false,
         };
       }
@@ -629,10 +659,16 @@ export function useExploreRun(a: RunInput): ExploreRun {
       const result = fromRange(r);
       const cut = r.planned.top;
       return {
-        series: result.kind === 'series' ? result.series : [],
+        series:
+          result.kind !== 'series'
+            ? []
+            : cut?.rest === 'range'
+              ? rangeNamed(result.series)
+              : result.series,
         // The source's choice of another moment than that of the present may lack lines that it had.
         isPart:
           cut?.partial === true &&
+          cut.rest !== 'range' &&
           (cut.asOfMs === undefined || cut.asOfMs !== beside?.many?.asOfMs),
       };
     },

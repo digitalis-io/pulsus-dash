@@ -3863,6 +3863,24 @@ func (e PlannedTopBy) Valid() bool {
 	}
 }
 
+// Defines values for PlannedTopRest.
+const (
+	PlannedTopRestRange PlannedTopRest = "range"
+	PlannedTopRestSum   PlannedTopRest = "sum"
+)
+
+// Valid indicates whether the value is a known member of the PlannedTopRest enum.
+func (e PlannedTopRest) Valid() bool {
+	switch e {
+	case PlannedTopRestRange:
+		return true
+	case PlannedTopRestSum:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PolicyMatcherOp.
 const (
 	PolicyMatcherOpEmpty      PolicyMatcherOp = "!="
@@ -4286,6 +4304,24 @@ func (e PromTopBy) Valid() bool {
 	case PromTopByMean:
 		return true
 	case PromTopByP95:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromTopRest.
+const (
+	PromTopRestRange PromTopRest = "range"
+	PromTopRestSum   PromTopRest = "sum"
+)
+
+// Valid indicates whether the value is a known member of the PromTopRest enum.
+func (e PromTopRest) Valid() bool {
+	switch e {
+	case PromTopRestRange:
+		return true
+	case PromTopRestSum:
 		return true
 	default:
 		return false
@@ -12001,16 +12037,20 @@ type PlannedRankReason string
 
 // PlannedTop How the answer was cut to its highest series (T07-043): the k highest by this statistic, of so many series. With partial there are more than series, since the source didn't give all of them; it chose the highest itself, over a time as long as the range that ends at as_of, or without as_of those of each moment, which come and go: all of them, and so more than k, up to 500. chosen: a top for each moment, the source's or one that the query has itself, took so many in all, and the 500 that were in it the most often are given.
 type PlannedTop struct {
-	AsOf    *int64       `json:"as_of,omitempty"`
-	By      PlannedTopBy `json:"by"`
-	Chosen  *int         `json:"chosen,omitempty"`
-	K       int          `json:"k"`
-	Partial *bool        `json:"partial,omitempty"`
-	Series  int          `json:"series"`
+	AsOf    *int64          `json:"as_of,omitempty"`
+	By      PlannedTopBy    `json:"by"`
+	Chosen  *int            `json:"chosen,omitempty"`
+	K       int             `json:"k"`
+	Partial *bool           `json:"partial,omitempty"`
+	Rest    *PlannedTopRest `json:"rest,omitempty"`
+	Series  int             `json:"series"`
 }
 
 // PlannedTopBy defines model for PlannedTop.By.
 type PlannedTopBy string
+
+// PlannedTopRest defines model for PlannedTop.Rest.
+type PlannedTopRest string
 
 // PolicyDuration <int><unit> terms in this order, kept as written; at most 365 days
 type PolicyDuration = string
@@ -12646,10 +12686,14 @@ type PromTop struct {
 		EachMoment *bool  `json:"each_moment,omitempty"`
 		Series     int64  `json:"series"`
 	} `json:"many,omitempty"`
+	Rest *PromTopRest `json:"rest,omitempty"`
 }
 
 // PromTopBy defines model for PromTop.By.
 type PromTopBy string
+
+// PromTopRest defines model for PromTop.Rest.
+type PromTopRest string
 
 // PromValueSearchRequest defines model for PromValueSearchRequest.
 type PromValueSearchRequest struct {

@@ -4,12 +4,15 @@
  * they are stacked, those left out become one last part, and the total stays right. Each query has a top of its own.
  */
 import type { SeriesFrame } from '../data/frames';
-import type { VisSpec } from '../engine/api';
-import { tp } from './t';
-import { ranked } from '../vis/highest';
-import type { PanelView } from './panelRun';
-import { mostOf, type Shown } from './shown';
+import type { FieldFormats, SeriesStyle, VisSpec } from '../engine/api';
+import { OTHER_COLOUR } from '../engine/canvas2d/seriesColour';
 import type { FieldSources } from '../vis/fields';
+import { ranked } from '../vis/highest';
+import { OTHER_KEY, otherOf, rangeOf, rangeStyles, sideKey, SIDES } from '../vis/madeUp';
+import { styleOf } from '../vis/style';
+import type { PanelView } from './panelRun';
+import { choicesOf, mostOf, type Shown } from './shown';
+import { tp } from './t';
 
 type FrameView = Extract<PanelView, { kind: 'frame' }>;
 
@@ -21,10 +24,8 @@ export interface ShownOf {
   readonly drawn: number;
   /** There are several queries, each with a top of its own. */
   readonly each: boolean;
+  readonly choices: readonly Shown[];
 }
-
-/** The part that the series left out of a stack add up to. */
-export const OTHER_KEY = 'ffffffffffffffff';
 
 /** The series of `v` that can be cut; null: its kind isn't one of these. */
 function seriesOf(v: PanelView): readonly SeriesFrame[] | null {
@@ -65,65 +66,56 @@ function ordersOf(
   return out;
 }
 
-/** The sum of `series` at each time that any of them has; a gap where none has a value. */
-export function sumOf(series: readonly SeriesFrame[], name: string): SeriesFrame {
-  const sums = new Map<number, number>();
-  for (const s of series)
-    for (let i = 0; i < s.timestamps.length; i++) {
-      const [at, v] = [s.timestamps[i] ?? 0, s.values[i] ?? NaN];
-      const was = sums.get(at);
-      if (was === undefined || Number.isNaN(was)) sums.set(at, v);
-      else if (!Number.isNaN(v)) sums.set(at, was + v);
-    }
-  const timestamps = Float64Array.from(sums.keys()).sort();
-  const values = timestamps.map((at) => sums.get(at) ?? NaN);
-  return { key: OTHER_KEY, labels: {}, name, timestamps, values };
+/** By the list that is changed, then by how: a renderer is given the same list again. */
+const made = new WeakMap<readonly SeriesFrame[], Map<string, readonly SeriesFrame[]>>();
+
+/** How the lists of a view are changed. `id`: what it depends on. */
+interface Change {
+  readonly id: string;
+  readonly of: (series: readonly SeriesFrame[]) => readonly SeriesFrame[];
 }
 
-/** By the list that is cut, then by what is kept of it: a renderer is given the same list again. */
-const cuts = new WeakMap<readonly SeriesFrame[], Map<string, readonly SeriesFrame[]>>();
-
-function cutTo(
-  series: readonly SeriesFrame[],
-  keep: ReadonlySet<string>,
-  id: string,
-  withOther: boolean,
-): readonly SeriesFrame[] {
-  let by = cuts.get(series);
+function changed(series: readonly SeriesFrame[], { id, of }: Change): readonly SeriesFrame[] {
+  let by = made.get(series);
   if (by === undefined) {
     by = new Map();
-    cuts.set(series, by);
+    made.set(series, by);
   }
   let out = by.get(id);
   if (out === undefined) {
-    const kept = series.filter((s) => keep.has(s.key));
-    const left = withOther ? series.filter((s) => !keep.has(s.key)) : [];
-    out = left.length === 0 ? kept : [...kept, sumOf(left, tp('shown.other', { n: left.length }))];
+    out = of(series);
     by.set(id, out);
   }
   return out;
 }
 
-const views = new WeakMap<object, Map<string, object>>();
+const holders = new WeakMap<object, Map<string, object>>();
 
-/** `x` with its series cut, the same one for the same. */
-function withSeries<T extends { readonly series: readonly SeriesFrame[] }>(
-  x: T,
-  keep: ReadonlySet<string>,
-  id: string,
-  withOther: boolean,
-): T {
-  let by = views.get(x);
+/** `x` with its series changed, the same one for the same. */
+function withSeries<T extends { readonly series: readonly SeriesFrame[] }>(x: T, c: Change): T {
+  let by = holders.get(x);
   if (by === undefined) {
     by = new Map();
-    views.set(x, by);
+    holders.set(x, by);
   }
-  let out = by.get(id) as T | undefined;
+  let out = by.get(c.id) as T | undefined;
   if (out === undefined) {
-    out = { ...x, series: cutTo(x.series, keep, id, withOther) };
-    by.set(id, out);
+    out = { ...x, series: changed(x.series, c) };
+    by.set(c.id, out);
   }
   return out;
+}
+
+function changedView(v: FrameView, c: Change, spec: VisSpec): FrameView {
+  const { data, result, held } = v;
+  if (data.kind !== 'series' || result.kind !== 'series') return v;
+  return {
+    ...v,
+    spec,
+    data: withSeries(data, c),
+    result: withSeries(result, c),
+    ...(held?.kind === 'series' ? { held: withSeries(held, c) } : {}),
+  };
 }
 
 /** What a panel shows of `v`, and what is said of it; `of` null: there is nothing to choose. */
@@ -134,27 +126,105 @@ export function shownView(
 ): { readonly view: PanelView; readonly of: ShownOf | null } {
   const series = seriesOf(v);
   if (series === null || v.kind !== 'frame') return { view: v, of: null };
-  const refs = ordersOf(series, (key) => sources?.byKey?.get(key)?.ref ?? '');
+  const refOf = (key: string): string => sources?.byKey?.get(key)?.ref ?? '';
+  const refs = ordersOf(series, refOf);
   const n = [...refs.values()].reduce((sum, keys) => sum + keys.length, 0);
-  const of = { n, drawn: n, each: refs.size > 1 };
-  const most = mostOf(shown);
   if (n < 2) return { view: v, of: null };
+  const choices = choicesOf(v.vis).filter((x) => x !== 'range' || !isStacked(v.spec));
+  const of = { n, drawn: n, each: refs.size > 1, choices };
+  if (shown === 'range' && choices.includes(shown)) return { view: rangeView(v, refOf, n), of };
+  const most = mostOf(shown);
   if (most === null || [...refs.values()].every((keys) => keys.length <= most))
     return { view: v, of };
   const kept = [...refs.values()].flatMap((keys) => keys.slice(0, most));
-  return { view: cutView(v, kept), of: { ...of, drawn: kept.length } };
+  return { view: topView(v, kept), of: { ...of, drawn: kept.length } };
 }
 
-function cutView(v: FrameView, kept: readonly string[]): FrameView {
-  const { data, result, held, spec } = v;
-  if (data.kind !== 'series' || result.kind !== 'series') return v;
+/** `v` with the series `kept` alone, and what the others add up to where they stand on each other. */
+function topView(v: FrameView, kept: readonly string[]): FrameView {
   const keep = new Set(kept);
-  const other = isStacked(spec);
-  const id = `${String(other)} ${[...kept].sort().join(' ')}`;
-  return {
-    ...v,
-    data: withSeries(data, keep, id, other),
-    result: withSeries(result, keep, id, other),
-    ...(held?.kind === 'series' ? { held: withSeries(held, keep, id, other) } : {}),
+  const other = isStacked(v.spec);
+  const of: Change['of'] = (series) => {
+    const mine = series.filter((s) => keep.has(s.key));
+    return other && mine.length < series.length
+      ? [...mine, otherOf(series.filter((s) => !keep.has(s.key)))]
+      : mine;
   };
+  const id = `${String(other)} ${[...kept].sort().join(' ')}`;
+  const spec = !other
+    ? v.spec
+    : v.spec.kind === 'bars'
+      ? { ...v.spec, colours: { ...v.spec.colours, [OTHER_KEY]: OTHER_COLOUR } }
+      : v.spec.kind === 'line'
+        ? {
+            ...v.spec,
+            seriesStyle: { ...v.spec.seriesStyle, [OTHER_KEY]: { colour: OTHER_COLOUR } },
+          }
+        : v.spec;
+  return changedView(v, { id, of }, spec);
+}
+
+/** The ranges of a view: a query's lines on one axis are one, since those of two aren't in one unit. */
+interface Band {
+  readonly of: string;
+  readonly keys: readonly string[];
+  readonly axis: SeriesStyle['axis'];
+}
+
+/** `v` with the range of each query's lines in place of them. */
+function rangeView(v: FrameView, refOf: (key: string) => string, n: number): FrameView {
+  const { spec, result } = v;
+  if (spec.kind !== 'line' || result.kind !== 'series') return v;
+  const bands = new Map<string, Band & { keys: string[] }>();
+  for (const { key } of result.series) {
+    const axis = spec.seriesStyle?.[key]?.axis;
+    const ref = refOf(key);
+    const id = `${ref} ${axis ?? ''}`;
+    const band = bands.get(id);
+    if (band === undefined) bands.set(id, { of: ref, keys: [key], axis });
+    else band.keys.push(key);
+  }
+  const all = [...bands.values()];
+  const refs = new Set(all.map((b) => b.of));
+  const nameOf = (b: Band): string => {
+    const side = refs.size < all.length ? tp(`range.axis.${b.axis ?? 'left'}`) : '';
+    return [refs.size > 1 ? b.of : '', side].filter((x) => x !== '').join(', ');
+  };
+  const of: Change['of'] = (series) => {
+    const byKey = new Map(series.map((s) => [s.key, s]));
+    return all.flatMap((b, i) =>
+      rangeOf(
+        b.keys.flatMap((k) => byKey.get(k) ?? []),
+        i,
+        nameOf(b),
+      ),
+    );
+  };
+  const styles: Record<string, SeriesStyle> = {};
+  const formats: Record<string, FieldFormats[string]> = {};
+  all.forEach((b, i) => {
+    const keys = SIDES.map((side) => sideKey(side, i));
+    const given = { colour: i % OTHER_COLOUR, ...(b.axis === undefined ? {} : { axis: b.axis }) };
+    Object.assign(styles, rangeStyles(spec, keys, given));
+    // Lines of one axis are in one unit; what a single one of them has of its own isn't said of all.
+    const format = spec.fieldFormat?.[b.keys[0] ?? ''];
+    if (format !== undefined)
+      for (const k of keys)
+        formats[k] = { unit: format.unit, decimals: format.decimals, noValue: null };
+  });
+  const words = tp('range.of', { n: new Intl.NumberFormat('en-GB').format(n) });
+  const next: VisSpec = {
+    ...spec,
+    colourBy: { d2: 'series', d3: 'series', axis: 'left' },
+    area: false,
+    style: { ...styleOf(spec), fill: null, points: 'never' },
+    seriesStyle: styles,
+    ...(spec.fieldFormat === undefined ? {} : { fieldFormat: formats }),
+    tooltip: {
+      ...(spec.tooltip?.mode === 'hidden' ? { mode: 'hidden' } : { mode: 'all' }),
+      sort: 'none',
+      of: words,
+    },
+  };
+  return changedView(v, { id: `range ${all.map((b) => b.keys.join(' ')).join('|')}`, of }, next);
 }
