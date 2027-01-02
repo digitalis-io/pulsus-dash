@@ -63,6 +63,27 @@ describe('SeriesTable', () => {
     cleanup();
   });
 
+  it('a long first label keeps its end apart, so that it shows in a narrow table too', () => {
+    const pod = 'payments-checkout-service-7d9f8b6c5-x2k90';
+    const rows = [
+      { ...row(0), short: `pod: ${pod}, container: web` },
+      { ...row(1), short: 'pod: a, container: web' },
+      row(2),
+    ];
+    for (const onIsolate of [vi.fn(), null]) {
+      render(<SeriesTable {...props({ rows, onIsolate, beside: true })} />);
+      const cells = [...document.querySelectorAll('tbody td:first-child')];
+      expect(cells.map((c) => c.textContent)).toEqual([
+        ...rows.slice(0, 2).map((r) => ('short' in r ? r.short : '')),
+        row(2).name,
+      ]);
+      const ends = [...document.querySelectorAll('[data-name-end]')];
+      expect(ends.map((e) => e.textContent)).toEqual(['c5-x2k90']);
+      expect(ends[0]?.nextSibling?.textContent).toBe(', container: web');
+      cleanup();
+    }
+  });
+
   it('sorting, isolation and dimming', () => {
     const p = props({
       sort: { column: 'max', direction: 'descending' },
