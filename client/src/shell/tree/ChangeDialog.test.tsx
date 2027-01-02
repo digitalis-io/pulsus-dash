@@ -80,6 +80,8 @@ describe('unit:change-dialog', () => {
     await frames();
     expect(save).toHaveFocus();
     expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(document.querySelector('[data-live-announcer]')?.textContent ?? '').toBe('');
+    expect(document.querySelector('[data-live-announcer] [aria-labelledby]')).toBeNull();
     await user.keyboard('{Enter}');
     expect(save).toHaveFocus();
   });
