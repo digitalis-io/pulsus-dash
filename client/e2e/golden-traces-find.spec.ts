@@ -46,6 +46,9 @@ test('the box for a condition', async ({ page }) => {
   await shown(page, 'dark');
   await page.getByRole('button', { name: 'Add a condition' }).click();
   const box = page.getByRole('dialog', { name: 'Add a condition' });
+  await expect(box).toBeVisible();
+  // A press on a row that still moves with the box is tried again, each time with the list scrolled to another place.
+  await animationsDone(page);
   await box.getByRole('button', { name: 'cloud.region', exact: true }).click();
   await expect(box.getByRole('button', { name: /^eu-west, / })).toBeVisible();
   await ready(page);
