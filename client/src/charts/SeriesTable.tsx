@@ -105,6 +105,27 @@ export function rowHover(p: Pick<SeriesTableProps, 'emphasisKey' | 'onRowHover'>
   };
 }
 
+/** The letters at the end of a long label that always show. */
+const END = 8;
+/** A first label as short as this has room in any table. */
+const SHORT = 24;
+
+/** A row's name on its one line. Where a table is too narrow for it the first label loses its middle, what follows it its end. */
+function RowName({ row }: { readonly row: SeriesRow }): JSX.Element {
+  const { short } = row;
+  const until = short?.indexOf(', ') ?? 0;
+  const first = Array.from(until < 0 ? (short ?? '') : (short ?? '').slice(0, until));
+  if (short === undefined || first.length <= SHORT)
+    return <span className={cx(styles['rowName'])}>{short ?? row.name}</span>;
+  return (
+    <span className={cx(styles['rowParts'])}>
+      <span>{first.slice(0, -END).join('')}</span>
+      <span data-name-end="">{first.slice(-END).join('')}</span>
+      {until >= 0 && <span>{short.slice(until)}</span>}
+    </span>
+  );
+}
+
 /** A value cell: highlighted with its state's colour, glyph and hidden name when it has one. */
 function ValueCell({ text, state }: { text: string; state: ThresholdState | null }) {
   if (state === null) return <td className={cx(styles['num'])}>{text}</td>;
@@ -275,7 +296,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                         data-short={r.short === undefined ? undefined : ''}
                       >
                         {swatch}
-                        <span className={cx(styles['rowName'])}>{r.short ?? r.name}</span>
+                        <RowName row={r} />
                       </span>
                     ) : (
                       <button
@@ -291,7 +312,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                         }}
                       >
                         {swatch}
-                        <span className={cx(styles['rowName'])}>{r.short ?? r.name}</span>
+                        <RowName row={r} />
                       </button>
                     )}
                   </td>

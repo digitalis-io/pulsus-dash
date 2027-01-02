@@ -5,6 +5,7 @@
 import { seriesName } from '../data/frames';
 import type { FrameData, HoverRow } from '../engine/api';
 import { t } from '../i18n/t';
+import { cutMiddle, inOrder, METRIC } from '../vis/labelOrder';
 
 export interface DetailLabel {
   /** The label's own name, which `name` is but for the metric. */
@@ -51,7 +52,6 @@ function facts(data: FrameData | null): Facts {
 }
 
 const SEP = ' · ';
-const METRIC = '__name__';
 
 /** The name round the label set, as `A` and `1d earlier` in `A · {k="v"} · 1d earlier`; null: it isn't made of it. */
 function around(name: string, labels: Labels): readonly [string, string] | null {
@@ -65,20 +65,6 @@ function around(name: string, labels: Labels): readonly [string, string] | null 
     after.startsWith(SEP) ? after.slice(SEP.length) : after,
   ];
 }
-
-/** These first, as people know a container by them. */
-const FIRST = ['pod', 'container', 'namespace', 'instance'];
-/** These say little and are long: a container's path, hash and runtime name. */
-const LAST = new Set(['id', 'image', 'name', 'uid']);
-const isLong = (name: string, value: string): boolean =>
-  LAST.has(name) && (value.length > LONG_MAX || value.startsWith('/'));
-
-const placeOf = (name: string): number => {
-  const i = FIRST.indexOf(name);
-  return i < 0 ? FIRST.length : i;
-};
-const byName = (a: string, b: string): number =>
-  placeOf(a) - placeOf(b) || (a < b ? -1 : a > b ? 1 : 0);
 
 export function seriesDetail(data: FrameData | null, row: HoverRow): SeriesDetail {
   const { labels: all, differ } = facts(data);
@@ -94,26 +80,25 @@ export function seriesDetail(data: FrameData | null, row: HoverRow): SeriesDetai
     parts === null
       ? row.name
       : [parts[0], isMetricHead ? metric : '', parts[1]].filter((x) => x !== '').join(SEP);
-  const listed = names
-    .filter((n) => n !== METRIC)
-    .sort(byName)
-    .map((n) => ({ key: n, name: n, value: labels[n] ?? '', isOwn: isOwn(n) }));
-  const long = listed.filter((l) => isLong(l.name, l.value));
-  const short = listed.filter((l) => !isLong(l.name, l.value));
-  const named =
-    metric === '' || isMetricHead
-      ? []
-      : [{ key: METRIC, name: t('chart.tooltip.metric'), value: metric, isOwn: isOwn(METRIC) }];
-  const every = [...named, ...short];
-  const cutShort = (l: DetailLabel): DetailLabel => ({ ...l, value: cutMiddle(l.value, LONG_MAX) });
+  const listed = inOrder(labels, isMetricHead ? names.filter((n) => n !== METRIC) : names);
+  const ofKind = (long: boolean, own: boolean): DetailLabel[] =>
+    listed
+      .filter((l) => l.isLong === long && isOwn(l.name) === own)
+      .map(({ name, value }) => ({
+        key: name,
+        name: name === METRIC ? t('chart.tooltip.metric') : name,
+        value,
+        isOwn: own,
+      }));
   return {
     head: cutMiddle(head),
+    // What tells it from the others, then what all share; the long ones after both.
     labels: [
-      ...every.filter((l) => l.isOwn),
-      ...every.filter((l) => !l.isOwn),
-      ...long.filter((l) => l.isOwn),
-      ...long.filter((l) => !l.isOwn),
-    ].map((l) => (long.includes(l) ? cutShort(l) : { ...l, value: cutMiddle(l.value) })),
+      ...ofKind(false, true),
+      ...ofKind(false, false),
+      ...ofKind(true, true),
+      ...ofKind(true, false),
+    ],
   };
 }
 
@@ -126,14 +111,3 @@ export function otherTime(data: FrameData | null, row: HoverRow): string {
 
 /** The most labels listed. */
 export const MOST_LABELS = 14;
-
-const VALUE_MAX = 72;
-const LONG_MAX = 40;
-
-/** A long value without its middle: the ends are what tells paths and ids apart. */
-export function cutMiddle(value: string, max = VALUE_MAX): string {
-  const all = Array.from(value);
-  if (all.length <= max) return value;
-  const start = Math.ceil((max - 1) * 0.6);
-  return `${all.slice(0, start).join('')}…${all.slice(start + 1 - max).join('')}`;
-}

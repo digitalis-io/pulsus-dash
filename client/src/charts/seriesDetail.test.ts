@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { seriesName } from '../data/frames';
 import type { FrameData, HoverRow } from '../engine/api';
-import { cutMiddle, otherTime, seriesDetail } from './seriesDetail';
+import { cutMiddle } from '../vis/labelOrder';
+import { otherTime, seriesDetail } from './seriesDetail';
 
 type Labels = Readonly<Record<string, string>>;
 const dataOf = (...all: Labels[]): FrameData => ({

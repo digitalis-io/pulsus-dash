@@ -9,6 +9,7 @@ import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import type { ExploreResult } from '../vis/autovis';
 import { seriesDisplayName } from '../vis/legendFormat';
 import { SCALAR_KEY, scalarSeries } from '../vis/framePlan';
+import { inOrder } from '../vis/labelOrder';
 import { compensatedMean } from '../vis/mean';
 import { settleColours } from '../vis/settleColours';
 
@@ -160,8 +161,8 @@ export function problemRows(
 }
 
 /**
- * The rows with what tells their series apart: the value of the one label that differs, or all that differ. The name stays
- * whole for whoever asks.
+ * The rows with what tells their series apart: the value of the one label that differs, or all that differ, in the order and
+ * with the cuts of the tooltip's card (`inOrder`). The name stays whole for whoever asks.
  */
 export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readonly SeriesRow[] {
   if (r.kind !== 'series' || r.series.length < 2) return rows;
@@ -169,19 +170,16 @@ export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readon
   const names = new Set(r.series.flatMap((s) => Object.keys(s.labels)));
   for (const n of names) values.set(n, new Set(r.series.map((s) => s.labels[n] ?? '')));
   const differ = [...names].filter((n) => (values.get(n)?.size ?? 0) > 1);
-  const [one] = differ;
-  if (one === undefined) return rows;
+  if (differ.length === 0) return rows;
   const by = new Map(r.series.map((s) => [s.key, s.labels]));
   return rows.map((row) => {
     const labels = by.get(row.key);
     if (labels === undefined) return row;
+    const own = inOrder(labels, differ);
     const short =
       differ.length === 1
-        ? (labels[one] ?? '')
-        : differ
-            .filter((n) => labels[n] !== undefined)
-            .map((n) => `${n}: ${labels[n] ?? ''}`)
-            .join(', ');
+        ? (own[0]?.value ?? '')
+        : own.map((l) => `${l.name}: ${l.value}`).join(', ');
     return short === '' ? row : { ...row, short };
   });
 }

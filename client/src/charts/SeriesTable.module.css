@@ -159,6 +159,26 @@
   text-overflow: ellipsis;
 }
 
+/* The end of the first label always shows; what follows it gives way first. */
+.rowParts {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.rowParts > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowParts > [data-name-end] {
+  flex: none;
+}
+
+.rowParts > [data-name-end] + * {
+  flex-shrink: 1000;
+}
+
 .swatch1,
 .swatch2,
 .swatch3,
