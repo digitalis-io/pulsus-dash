@@ -7,6 +7,7 @@
  * Main thread only: the list's position is `LogScrollHost`'s.
  */
 import { useEffect, useState, type RefObject } from 'react';
+import { movesOf } from '../engine/controller/movesOf';
 import { motion } from '../styles/tokens';
 import { reducedMotion } from '../theme/motion';
 import {
@@ -66,13 +67,6 @@ interface Drag {
    * later, and of several moves at once.
    */
   readonly samples: number[];
-}
-
-/** The moves that the browser gives as the one `e`: itself where it has no others. */
-function movesOf(e: PointerEvent): readonly PointerEvent[] {
-  // Absent in some browsers outside a secure context.
-  const all = (e as Partial<PointerEvent>).getCoalescedEvents?.call(e) ?? [];
-  return all.length === 0 ? [e] : all;
 }
 
 const ease = (p: number): number => 1 - (1 - p) ** 3;

@@ -21,6 +21,7 @@ import {
   type Handler,
 } from '../input';
 import { FLING_MIN_SPEED, releaseVelocity, spring, springEnd, type MoveSample } from '../inertia';
+import { movesOf } from '../movesOf';
 import type { ControllerDeps, Point } from '../stage';
 import {
   boundsOf,
@@ -585,7 +586,7 @@ export class GeoController {
       y: p.y,
       moved: false,
       cam0: this.cam,
-      samples: [{ t: this.deps.now(), x: p.x, y: p.y }],
+      samples: [{ t: e.timeStamp, x: p.x, y: p.y }],
     };
     this.canvas.dataset['gesture'] = kind;
     this.clearHover();
@@ -602,8 +603,8 @@ export class GeoController {
     if (e.pointerId !== g.pointerId) return;
     g.x = p.x;
     g.y = p.y;
-    const now = this.deps.now();
-    g.samples.push({ t: now, x: p.x, y: p.y });
+    const now = e.timeStamp;
+    for (const c of movesOf(e)) g.samples.push({ t: c.timeStamp, ...this.local(c) });
     while ((g.samples[0]?.t ?? now) < now - SAMPLE_KEEP_MS) g.samples.shift();
     if (!g.moved) {
       if (Math.hypot(p.x - g.x0, p.y - g.y0) < DRAG_MIN_PX) return;
@@ -635,7 +636,7 @@ export class GeoController {
     const { w, h } = this;
     switch (g.kind) {
       case 'pan': {
-        const now = this.deps.now();
+        const now = e.timeStamp;
         g.samples.push({ t: now, x: p.x, y: p.y });
         this.cam = panPx(g.cam0, -(p.x - g.x0), -(p.y - g.y0), w, h);
         const v = releaseVelocity(g.samples, now);
