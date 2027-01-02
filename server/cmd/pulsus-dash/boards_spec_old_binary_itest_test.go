@@ -53,15 +53,15 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v46, the text version, SRF-017), whose first
-// variable has the newest shape, a text that is a regular expression; oldRefusal is the previous release's first
-// field error for it (a v45 binary knows no pattern, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v47, the shown version, VIZ-153), whose first
+// panel has the newest shape, a choice of how many series it shows; oldRefusal is the previous release's first
+// field error for it (a v46 binary knows no shown, T05 §7.1).
 const (
-	newFixture = "v46-text-variable.json"
-	oldRefusal = "/variables/0/pattern board.json.unknownKey"
+	newFixture = "v47-shown.json"
+	oldRefusal = "/panels/0/vis/shown board.json.unknownKey"
 )
 
-// withNewestKind is spec with the newest version's shape, a text variable, and a panel that uses it below its top-level panels.
+// withNewestKind is spec with the newest version's shape, a panel that shows its ten highest series, below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -77,12 +77,10 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "text-newest", "title": "Errors",
+	s["panels"] = append(panels, map[string]any{"id": "shown-newest", "title": "Errors",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
-		"query": map[string]any{"lang": "promql", "text": `up{job=~"$newest_text"}`},
-		"vis":   map[string]any{"kind": "line"}})
-	variables, _ := s["variables"].([]any)
-	s["variables"] = append(variables, map[string]any{"name": "newest_text", "label": "", "kind": "text", "pattern": true})
+		"query": map[string]any{"lang": "promql", "text": "up"},
+		"vis":   map[string]any{"kind": "line", "shown": "top10"}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +197,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a text variable = %d %s, want 200", code, b)
+				t.Errorf("N save V with a panel of its top = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

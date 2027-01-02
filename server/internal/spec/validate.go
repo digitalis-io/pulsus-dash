@@ -658,6 +658,18 @@ func (v *validator) vis(pointer string, vis Vis) {
 	if f := vis.LegendFormat; f != nil {
 		v.legendFormat(pointer+"/legendFormat", *f, widget)
 	}
+	if s := vis.Shown; s != nil {
+		if widget {
+			v.add(pointer+"/shown", keyUnknownKey)
+		} else {
+			v.str(pointer+"/shown", *s, func(s string) string {
+				if !slices.Contains(shownChoices, s) {
+					return "board.shown.invalid"
+				}
+				return ""
+			})
+		}
+	}
 	if vis.Options != nil && slices.Contains(visKinds, vis.Kind) {
 		v.options(pointer+"/options", vis.Kind, *vis.Options)
 		if vis.Kind == "geomap" {
@@ -845,6 +857,9 @@ func (v *validator) unitOf(pointer string, u PanelUnit, ids []string) {
 		})
 	}
 }
+
+// shownChoices are the values of vis.shown (board spec v47, VIZ-153); all is none, and isn't stored.
+var shownChoices = []string{"top10", "top20", "top50", "top100", "range"}
 
 // legendFormat checks a panel's legend name template (board spec v10, #204), after the unit: a
 // widget has none (an unknown key); the template is 1 to 256 runes. Any text is allowed: braces

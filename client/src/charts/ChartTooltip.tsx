@@ -101,7 +101,7 @@ export interface ChartTooltipProps {
   readonly sort?: TooltipSort;
   /** Each line's own line of another time (`TooltipSpec.pairs`): in `single` its value stands under the line's. */
   readonly pairs?: Readonly<Record<string, string>> | undefined;
-  /** Of how many series the lines are a range (`TooltipSpec.of`): under the time. */
+  /** Of how many series the lines are a range (`TooltipSpec.of`): beside the time. */
   readonly of?: string | undefined;
   /** The chart's data: in `single` the labels of the one series (`seriesDetail`). */
   readonly data?: FrameData | null;
@@ -511,14 +511,10 @@ export function ChartTooltip({
         nearby === null &&
         !('item' in shown && shown.item.kind === 'segment') && (
           <>
-            <div className={cx(styles['time'])} data-time="" ref={measure}>
-              {shown.tMs === null ? '' : timeText(shown.tMs)}
+            <div className={cx(styles['time'], of !== undefined && styles['ofMany'])} ref={measure}>
+              {of !== undefined && <span data-of="">{of}</span>}
+              <span data-time="">{shown.tMs === null ? '' : timeText(shown.tMs)}</span>
             </div>
-            {of !== undefined && (
-              <div className={cx(styles['time'])} data-of="">
-                {of}
-              </div>
-            )}
             {label !== null && label.label !== '' && (
               <div className={cx(styles['range'])} data-label="">
                 {label.label}

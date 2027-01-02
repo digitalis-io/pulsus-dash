@@ -1533,6 +1533,8 @@ function ChartFrameBody({
     frameRef.current?.setSelection(selection);
   }, [selection]);
   const isSingle = tip.mode === 'single';
+  // About one line, or the one range: few enough rows to go with the pointer.
+  const isSmall = isSingle || tip.of !== undefined;
   useEffect(() => {
     frameRef.current?.setOneDot?.(isSingle);
   }, [isSingle]);
@@ -1580,10 +1582,10 @@ function ChartFrameBody({
     hostRef,
     isGeo ? null : card ? hover : note,
     summary?.plot ?? null,
-    [hover, summary, selected, isGeo, in3d, card, note, isSingle],
+    [hover, summary, selected, isGeo, in3d, card, note, isSmall],
     // The card follows the pointer itself, and leaves the time under the plot readable.
     {
-      near: in3d ? 'host' : isSingle && 'window',
+      near: in3d ? 'host' : isSmall && 'window',
       track: !isGeo,
       foot: noCrosshair ? 0 : BOTTOM + lanesH,
     },

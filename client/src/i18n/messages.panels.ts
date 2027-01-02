@@ -271,6 +271,9 @@ export const panelMessages = {
   'board.save.allModeUnsupported': 'This server does not support All as the values in the list yet',
   'editor.fields.closingMatch.table': 'This override has no columns yet. Close again to drop it.',
   // How many of a chart's series are shown (VIZ-153).
+  'shown.field': 'Series shown at first',
+  'shown.field.about': 'Whoever looks can choose otherwise in the panel’s head.',
+  'field.board.shown.invalid': 'Choose Top 10, 20, 50 or 100, All or Range.',
   'shown.title': 'Series shown',
   'shown.name': 'Series shown: {words}',
   'shown.name.of': 'Series shown in {title}: {words}',
@@ -299,5 +302,5 @@ export const panelMessages = {
   'range.axis.left': 'left axis',
   'range.axis.right': 'right axis',
   'range.axis.hidden': 'hidden axis',
-  'range.of': 'of {n} series',
+  'range.of': '{n} series',
 } as const;

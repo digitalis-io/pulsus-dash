@@ -447,7 +447,7 @@ func panelParts(a, b *Panel) []string {
 		{partKind, a.Vis.Kind != b.Vis.Kind},
 		// A query more or less brings its name and its step with it: then they say nothing of their own.
 		{partLook, look || len(namesA) == len(namesB) && !slices.Equal(namesA, namesB) || !alike(a.Vis.Legend, b.Vis.Legend) ||
-			!alike(a.Vis.Unit, b.Vis.Unit) || deref(a.Vis.LegendFormat) != deref(b.Vis.LegendFormat) || !alike(a.Vis.Axes, b.Vis.Axes)},
+			!alike(a.Vis.Unit, b.Vis.Unit) || deref(a.Vis.LegendFormat) != deref(b.Vis.LegendFormat) || deref(a.Vis.Shown) != deref(b.Vis.Shown) || !alike(a.Vis.Axes, b.Vis.Axes)},
 		{partThresholds, !alike(a.Vis.Thresholds, b.Vis.Thresholds)},
 		{partFields, !alike(a.Vis.Fields, b.Vis.Fields)},
 		{partOptions, options},

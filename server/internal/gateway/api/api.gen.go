@@ -5036,6 +5036,36 @@ func (e SavedQuerySpecChartRankBy) Valid() bool {
 	}
 }
 
+// Defines values for SavedQuerySpecChartShown.
+const (
+	SavedQuerySpecChartShownAll    SavedQuerySpecChartShown = "all"
+	SavedQuerySpecChartShownRange  SavedQuerySpecChartShown = "range"
+	SavedQuerySpecChartShownTop10  SavedQuerySpecChartShown = "top10"
+	SavedQuerySpecChartShownTop100 SavedQuerySpecChartShown = "top100"
+	SavedQuerySpecChartShownTop20  SavedQuerySpecChartShown = "top20"
+	SavedQuerySpecChartShownTop50  SavedQuerySpecChartShown = "top50"
+)
+
+// Valid indicates whether the value is a known member of the SavedQuerySpecChartShown enum.
+func (e SavedQuerySpecChartShown) Valid() bool {
+	switch e {
+	case SavedQuerySpecChartShownAll:
+		return true
+	case SavedQuerySpecChartShownRange:
+		return true
+	case SavedQuerySpecChartShownTop10:
+		return true
+	case SavedQuerySpecChartShownTop100:
+		return true
+	case SavedQuerySpecChartShownTop20:
+		return true
+	case SavedQuerySpecChartShownTop50:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SavedQuerySpecChartVis.
 const (
 	SavedQuerySpecChartVisBarchart      SavedQuerySpecChartVis = "barchart"
@@ -6281,6 +6311,33 @@ func (e VisKind) Valid() bool {
 	case VisKindTable:
 		return true
 	case VisKindText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisShown.
+const (
+	VisShownRange  VisShown = "range"
+	VisShownTop10  VisShown = "top10"
+	VisShownTop100 VisShown = "top100"
+	VisShownTop20  VisShown = "top20"
+	VisShownTop50  VisShown = "top50"
+)
+
+// Valid indicates whether the value is a known member of the VisShown enum.
+func (e VisShown) Valid() bool {
+	switch e {
+	case VisShownRange:
+		return true
+	case VisShownTop10:
+		return true
+	case VisShownTop100:
+		return true
+	case VisShownTop20:
+		return true
+	case VisShownTop50:
 		return true
 	default:
 		return false
@@ -13466,6 +13523,9 @@ type SavedQuerySpec struct {
 		// RankBy By what a top chooses its series; absent: mean
 		RankBy *SavedQuerySpecChartRankBy `json:"rankBy,omitempty"`
 
+		// Shown How many of the series show; absent: of more than 50 the highest 50
+		Shown *SavedQuerySpecChartShown `json:"shown,omitempty"`
+
 		// Vis Absent: the page chooses
 		Vis *SavedQuerySpecChartVis `json:"vis,omitempty"`
 	} `json:"chart,omitempty"`
@@ -13501,6 +13561,9 @@ type SavedQuerySpec struct {
 
 // SavedQuerySpecChartRankBy By what a top chooses its series; absent: mean
 type SavedQuerySpecChartRankBy string
+
+// SavedQuerySpecChartShown How many of the series show; absent: of more than 50 the highest 50
+type SavedQuerySpecChartShown string
 
 // SavedQuerySpecChartVis Absent: the page chooses
 type SavedQuerySpecChartVis string
@@ -15205,12 +15268,16 @@ type Vis struct {
 	Legend       *Legend      `json:"legend,omitempty"`
 	LegendFormat *string      `json:"legendFormat,omitempty"`
 	Options      *VisOptions  `json:"options,omitempty"`
+	Shown        *VisShown    `json:"shown,omitempty"`
 	Thresholds   *Thresholds  `json:"thresholds,omitempty"`
 	Unit         *PanelUnit   `json:"unit,omitempty"`
 }
 
 // VisKind defines model for Vis.Kind.
 type VisKind string
+
+// VisShown defines model for Vis.Shown.
+type VisShown string
 
 // VisOptions defines model for VisOptions.
 type VisOptions struct {

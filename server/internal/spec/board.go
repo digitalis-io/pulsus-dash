@@ -56,9 +56,9 @@ import (
 // tile, bar or slice (#888, T28-004); 43, the field-mappings version, adds vis.fields' value mappings
 // (#423, T28-005); 44, the field-thresholds version, adds a field's own thresholds and thresholds in percent
 // (#422, T28-003); 45, the colour-by-value version, adds the colour by value of a bar gauge's bars, and a colour for all
-// of them (#422, T28-004); 46, the text version, adds the variable kind text and its pattern (#888, SRF-017). Each
-// version is a subset of the next.
-const BoardSchemaVersion int64 = 46 // adds the variable kind text and its pattern, the text version (SRF-017)
+// of them (#422, T28-004); 46, the text version, adds the variable kind text and its pattern (#888, SRF-017); 47, the
+// shown version, adds a data panel's vis.shown (VIZ-153). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 47 // adds vis.shown, how many of its series a panel shows, the shown version (VIZ-153)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -177,8 +177,11 @@ type Vis struct {
 	Unit       *PanelUnit  `json:"unit,omitempty"`
 	// LegendFormat is a data panel's series name template, {{label}} replaced by the series'
 	// label value (board spec v10, the legend-name version, #204).
-	LegendFormat *string  `json:"legendFormat,omitempty"`
-	Options      *Options `json:"options,omitempty"`
+	LegendFormat *string `json:"legendFormat,omitempty"`
+	// Shown is how many of its series a data panel shows at first (board spec v47, the shown version, VIZ-153): the highest 10, 20,
+	// 50 or 100, or the range of all; none is all of them. A kind without such a choice shows all whatever it is.
+	Shown   *string  `json:"shown,omitempty"`
+	Options *Options `json:"options,omitempty"`
 	// Axes are the value axes (board spec v24, the axes version, #408, T27 §6): line and bars
 	// take both, a heatmap its left axis's scale only.
 	Axes *Axes `json:"axes,omitempty"`
@@ -228,6 +231,7 @@ type visJSON struct {
 	Legend       *Legend         `json:"legend"`
 	Unit         *PanelUnit      `json:"unit"`
 	LegendFormat *string         `json:"legendFormat"`
+	Shown        *string         `json:"shown"`
 	Options      json.RawMessage `json:"options"`
 	Axes         *Axes           `json:"axes"`
 	Fields       *FieldConfig    `json:"fields"`
@@ -242,7 +246,7 @@ func (v *Vis) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*v = Vis{Kind: r.Kind, Thresholds: r.Thresholds, Legend: r.Legend, Unit: r.Unit, LegendFormat: r.LegendFormat,
-		Axes: r.Axes, Fields: r.Fields}
+		Shown: r.Shown, Axes: r.Axes, Fields: r.Fields}
 	if len(r.Options) == 0 || !slices.Contains(visKinds, r.Kind) {
 		return nil
 	}

@@ -637,7 +637,7 @@ export interface TooltipSpec {
   readonly sort: TooltipSort;
   /** Each line's own line of another time, by key and both ways: `single` has its value too. Absent = none. */
   readonly pairs?: Readonly<Record<string, string>>;
-  /** The lines are ranges of so many series (T07-044), which the card says under the time. Absent = none. */
+  /** The lines are ranges of so many series (T07-044), which the card says beside the time. Absent = none. */
   readonly of?: string;
 }
 

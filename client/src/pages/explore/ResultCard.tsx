@@ -68,6 +68,7 @@ import { barAction, type BarContext } from '../../vis/barAction';
 import type { BarchartModel } from '../../vis/barchart';
 import type { FramePlan } from '../../vis/framePlan';
 import { noDataOf } from '../../vis/noData';
+import { swatchShapes } from '../../vis/style';
 import type { PanelUnits } from '../../vis/units';
 import type { RankBy } from '../../boards/rank';
 import { View3dTool } from '../../panels/View3DButton';
@@ -261,6 +262,17 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const colours = useMemo(
     () => (plan?.spec == null ? undefined : drawnColours(plan.spec, plan.data)),
     [plan],
+  );
+  // The sides of a range have one colour: what they are drawn as tells them apart.
+  const rangeShape = useMemo(
+    () =>
+      plan?.spec?.kind === 'line' && plan.spec.tooltip?.of !== undefined
+        ? swatchShapes(
+            plan.spec,
+            p.rows.map((r) => r.key),
+          )
+        : null,
+    [plan, p.rows],
   );
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
@@ -519,6 +531,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               onIsolate={p.onIsolate}
               swatches={p.vis !== 'heatmap'}
               unit={tableUnit}
+              {...(rangeShape === null ? {} : { swatchShape: rangeShape })}
               formats={formats}
               caption={t('explore.table.caption')}
               captionDisplay="hidden"

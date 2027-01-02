@@ -492,6 +492,13 @@
 }
 
 /* One series (Single): its value first, then its labels in two columns. No wider than the chart. */
+/* Of how many series a range is, and the time at the end, as over one series (`.detailTime`). */
+.ofMany {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
 .detail {
   display: flex;
   flex-direction: column;

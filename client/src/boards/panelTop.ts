@@ -8,7 +8,15 @@ import type { FieldFormats, SeriesStyle, VisSpec } from '../engine/api';
 import { OTHER_COLOUR } from '../engine/canvas2d/seriesColour';
 import type { FieldSources } from '../vis/fields';
 import { ranked } from '../vis/highest';
-import { OTHER_KEY, otherOf, rangeOf, rangeStyles, sideKey, SIDES } from '../vis/madeUp';
+import {
+  drawnOrder,
+  OTHER_KEY,
+  otherOf,
+  rangeOf,
+  rangeStyles,
+  sideKey,
+  SIDES,
+} from '../vis/madeUp';
 import { styleOf } from '../vis/style';
 import type { PanelView } from './panelRun';
 import { choicesOf, mostOf, type Shown } from './shown';
@@ -222,9 +230,20 @@ function rangeView(v: FrameView, refOf: (key: string) => string, n: number): Fra
     ...(spec.fieldFormat === undefined ? {} : { fieldFormat: formats }),
     tooltip: {
       ...(spec.tooltip?.mode === 'hidden' ? { mode: 'hidden' } : { mode: 'all' }),
-      sort: 'none',
+      sort: 'desc',
       of: words,
     },
   };
-  return changedView(v, { id: `range ${all.map((b) => b.keys.join(' ')).join('|')}`, of }, next);
+  const made = changedView(
+    v,
+    { id: `range ${all.map((b) => b.keys.join(' ')).join('|')}`, of },
+    next,
+  );
+  const keys = all.map((_, i) => SIDES.map((side) => sideKey(side, i)));
+  return made.data.kind !== 'series'
+    ? made
+    : {
+        ...made,
+        data: withSeries(made.data, { id: 'drawn', of: (series) => drawnOrder(series, keys) }),
+      };
 }

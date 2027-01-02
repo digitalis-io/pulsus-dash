@@ -5164,6 +5164,8 @@ export interface components {
             legend?: components["schemas"]["Legend"];
             unit?: components["schemas"]["PanelUnit"];
             legendFormat?: string;
+            /** @enum {string} */
+            shown?: "top10" | "top20" | "top50" | "top100" | "range";
             options?: components["schemas"]["VisOptions"];
             axes?: components["schemas"]["Axes"];
             fields?: components["schemas"]["FieldConfig"];
@@ -6240,6 +6242,11 @@ export interface components {
                  * @enum {string}
                  */
                 rankBy?: "mean" | "max" | "p95" | "last" | "step";
+                /**
+                 * @description How many of the series show; absent: of more than 50 the highest 50
+                 * @enum {string}
+                 */
+                shown?: "top10" | "top20" | "top50" | "top100" | "all" | "range";
                 /** @description An earlier time drawn beside the present, such as 1d or 1h30m; from 1 s to 5 years */
                 compare?: string;
                 /**

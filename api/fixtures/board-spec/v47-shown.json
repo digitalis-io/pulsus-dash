@@ -1,0 +1,120 @@
+{
+  "title": "Shown",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "line top10",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line",
+        "legendFormat": "{{pod}}",
+        "shown": "top10"
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "auto top20",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "auto",
+        "legendFormat": "{{pod}}",
+        "shown": "top20"
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "bars top50",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "bars",
+        "legendFormat": "{{pod}}",
+        "shown": "top50"
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "table top100",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "table",
+        "legendFormat": "{{pod}}",
+        "shown": "top100"
+      }
+    },
+    {
+      "id": "p-5",
+      "title": "line range",
+      "grid": {
+        "x": 0,
+        "y": 16,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "line",
+        "legendFormat": "{{pod}}",
+        "shown": "range"
+      }
+    },
+    {
+      "id": "p-6",
+      "title": "stat range",
+      "grid": {
+        "x": 6,
+        "y": 16,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "up"
+      },
+      "vis": {
+        "kind": "stat",
+        "legendFormat": "{{pod}}",
+        "shown": "range"
+      }
+    }
+  ],
+  "sections": []
+}

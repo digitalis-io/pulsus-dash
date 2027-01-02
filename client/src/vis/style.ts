@@ -561,8 +561,8 @@ export function negatesAny(spec: VisSpec, series: readonly SeriesFrame[]): boole
   return series.some((s) => styleFor(spec, s.key, false).negateY === true);
 }
 
-/** How a series' swatch draws its style: a stroke's pattern, points alone, or bars. */
-export type SwatchShape = 'line' | 'dash' | 'dot' | 'disc' | 'square';
+/** How a series' swatch draws its style: a stroke's pattern, points alone, or bars; the edge of a range, and its middle. */
+export type SwatchShape = 'line' | 'edge' | 'middle' | 'dash' | 'dot' | 'disc' | 'square';
 
 /**
  * The swatch shape of each of `spec`'s series `keys` (#565, T28 §4.3); null when no series has a
@@ -574,8 +574,13 @@ export function swatchShapes(
 ): ((key: string) => SwatchShape) | null {
   if (!hasOwnStyles(spec)) return null;
   const sides = new Set(keys.map((k) => seriesSide(spec, k)));
+  const isBand = (key: string): boolean =>
+    styleFor(spec, key, sides.size > 1).stack?.mode === 'band';
+  const hasBand = keys.some(isBand);
   return (key) => {
     const s = styleFor(spec, key, sides.size > 1);
+    // A range: its edges are fine, and the line in the middle is what is looked for.
+    if (hasBand && s.dash == null) return isBand(key) ? 'edge' : 'middle';
     if (s.draw === 'bars') return 'square';
     if (s.draw === 'points') return 'disc';
     // Its fill alone.

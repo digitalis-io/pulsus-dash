@@ -48,10 +48,11 @@ type SavedQueryText struct {
 	Hidden *bool  `json:"hidden,omitempty"`
 }
 
-// SavedQueryChart is how PromQL is drawn: the kind, how a top chooses its series, an earlier time beside the present, a line at a limit.
+// SavedQueryChart is how PromQL is drawn: the kind, how a top chooses its series, how many of them show, an earlier time beside the present, a line at a limit.
 type SavedQueryChart struct {
 	Vis     *string  `json:"vis,omitempty"`
 	RankBy  *string  `json:"rankBy,omitempty"`
+	Shown   *string  `json:"shown,omitempty"`
 	Compare *string  `json:"compare,omitempty"`
 	Limit   *float64 `json:"limit,omitempty"`
 }
@@ -75,12 +76,13 @@ var (
 		{"queries", true, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: []field{{"ref", true, tString}, {"text", true, tString},
 			{"rate", false, tBool}, {"hidden", false, tBool}}}}},
 		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: []field{{"name", true, tString}, {"value", true, tString}}}}},
-		{"chart", false, valueType{kind: kObject, shape: []field{{"vis", false, tString}, {"rankBy", false, tString}, {"compare", false, tString}, {"limit", false, tNumber}}}},
+		{"chart", false, valueType{kind: kObject, shape: []field{{"vis", false, tString}, {"rankBy", false, tString}, {"shown", false, tString}, {"compare", false, tString}, {"limit", false, tNumber}}}},
 		{"lines", false, valueType{kind: kObject, shape: []field{{"order", false, tString}, {"dedupe", false, tString}, {"view", false, tString}, {"baseline", false, tString}}}},
 		{"traces", false, valueType{kind: kObject, shape: []field{{"by", false, tString}}}}}}
 
 	// The values are those of the address: client/src/state/exploreParams.ts and logsParams.ts.
 	savedQueryKinds     = []string{"line", "bars", "heatmap", "stat", "barchart", "pie", "stateTimeline"}
+	savedQueryShown     = append([]string{"all"}, shownChoices...)
 	savedQueryOrders    = []string{"newest", "oldest"}
 	savedQueryDedupes   = []string{"exact", "numbers", "signature"}
 	savedQueryViews     = []string{"patterns"}
@@ -188,7 +190,8 @@ func (q SavedQuery) problem() *FieldError {
 		if c.Compare != nil && !isCompareTime(*c.Compare) {
 			return &FieldError{"/chart/compare", savedQueryCompareInvalid}
 		}
-		choices = append(choices, choice{"/chart/vis", c.Vis, savedQueryKinds}, choice{"/chart/rankBy", c.RankBy, rankStats})
+		choices = append(choices, choice{"/chart/vis", c.Vis, savedQueryKinds}, choice{"/chart/rankBy", c.RankBy, rankStats},
+			choice{"/chart/shown", c.Shown, savedQueryShown})
 	}
 	if l := q.Lines; l != nil {
 		if q.Lang != "logql" {

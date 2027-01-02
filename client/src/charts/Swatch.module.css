@@ -13,6 +13,15 @@
   clip-path: inset(calc(50% - var(--half)) 0 round var(--half));
 }
 
+.shape[data-shape='edge'] {
+  clip-path: inset(calc(50% - var(--border-hairline) / 2) 0);
+  opacity: 0.75;
+}
+
+.shape[data-shape='middle'] {
+  clip-path: inset(calc(50% - var(--half) * 1.75) 0 round var(--half));
+}
+
 .shape[data-shape='dash'] {
   mask-image: linear-gradient(90deg, currentcolor 0 40%, transparent 40% 60%, currentcolor 60%);
 }

@@ -4838,6 +4838,10 @@ components:
         # {{label}} replaced by the series' label value. 1 to 256 code points
         # (board.legendFormat.invalid); a widget has none (board.json.unknownKey). Server rules.
         legendFormat: { type: string }
+        # Board spec v47, the shown version (VIZ-153): how many of its series a panel shows at first, the highest by their average
+        # over the range, or the range that all of them span; absent = all. What is chosen on the board isn't saved. Server rules
+        # (board.shown.invalid; a widget has none, board.json.unknownKey); a kind without such a choice shows all.
+        shown: { type: string, enum: [top10, top20, top50, top100, range] }
         options: { $ref: '#/components/schemas/VisOptions' }
         # Board spec v24, the axes version (#408, T27 §6, T27-006): the value axes of line and bars
         # (left and right) and the heatmap's value axis (left, its scale only). Server rules
@@ -5636,6 +5640,7 @@ components:
           properties:
             vis: { type: string, enum: [line, bars, heatmap, stat, barchart, pie, stateTimeline], description: 'Absent: the page chooses' }
             rankBy: { type: string, enum: [mean, max, p95, last, step], description: 'By what a top chooses its series; absent: mean' }
+            shown: { type: string, enum: [top10, top20, top50, top100, all, range], description: 'How many of the series show; absent: of more than 50 the highest 50' }
             compare: { type: string, pattern: '^([0-9]+(ms|[smhdwy]))+$', maxLength: 64, description: 'An earlier time drawn beside the present, such as 1d or 1h30m; from 1 s to 5 years' }
             limit: { type: number, format: double, description: A line at this value }
         lines:

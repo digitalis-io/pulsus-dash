@@ -15,7 +15,7 @@ import type { ExploreResult, VisKind } from '../../vis/autovis';
 import { framePlan, scalarSeries, type FramePlan } from '../../vis/framePlan';
 import { seriesDisplayName } from '../../vis/legendFormat';
 import { settleColours, type Coloured } from '../../vis/settleColours';
-import { isSide, rangeStyles } from '../../vis/madeUp';
+import { drawnOrder, isSide, rangeStyles } from '../../vis/madeUp';
 import type { PanelUnits } from '../../vis/units';
 import { seriesRows, shortNames } from '../seriesRows';
 import { reading } from './asked';
@@ -301,7 +301,8 @@ export function mergedPlan(
 
 /** `plan` with the sides of each range drawn as a band and a line in it. `ranges`: the keys of each. */
 export function withRanges(plan: FramePlan, ranges: readonly (readonly string[])[]): FramePlan {
-  if (plan.data === null || plan.spec.kind !== 'line' || ranges.length === 0) return plan;
+  if (plan.data === null || plan.data.kind !== 'series') return plan;
+  if (plan.spec.kind !== 'line' || ranges.length === 0) return plan;
   const { spec } = plan;
   const styles = ranges.map((keys) => {
     const { colour, axis } = spec.seriesStyle?.[keys[0] ?? ''] ?? {};
@@ -311,7 +312,8 @@ export function withRanges(plan: FramePlan, ranges: readonly (readonly string[])
     });
   });
   const seriesStyle = Object.assign({}, spec.seriesStyle, ...styles) as Record<string, SeriesStyle>;
-  return { ...plan, spec: { ...spec, seriesStyle } };
+  const data = { ...plan.data, series: drawnOrder(plan.data.series, ranges) };
+  return { ...plan, spec: { ...spec, seriesStyle }, data };
 }
 
 /** A thin dashed stroke with nothing under it. */
@@ -408,7 +410,7 @@ export function withOneInTooltip(plan: FramePlan, range: string | null = null): 
   const { spec, data } = plan;
   if (spec.kind !== 'line' && spec.kind !== 'bars' && spec.kind !== 'heatmap') return plan;
   if (range !== null && spec.kind === 'line')
-    return { ...plan, spec: { ...spec, tooltip: { mode: 'all', sort: 'none', of: range } } };
+    return { ...plan, spec: { ...spec, tooltip: { mode: 'all', sort: 'desc', of: range } } };
   const keys = new Set(data.kind === 'series' ? data.series.map((s) => s.key) : []);
   const pairs = [...keys].flatMap((k) => {
     const other = earlierKey(k);

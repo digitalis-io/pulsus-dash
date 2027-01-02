@@ -34,7 +34,7 @@ func TestSavedQuerySpec(t *testing.T) {
 	for _, x := range []struct{ name, raw, want string }{
 		{"the least", prom(""), ""},
 		{"all of PromQL", `{"lang":"promql","queries":[{"ref":"A","text":"up","rate":false},{"ref":"C","text":"x","hidden":true},{"ref":"F","text":"sum("}],
-			"filters":[{"name":"env","value":"prod"},{"name":"service.name","value":"a"}],"chart":{"vis":"bars","rankBy":"p95","compare":"1d","limit":0}}`, ""},
+			"filters":[{"name":"env","value":"prod"},{"name":"service.name","value":"a"}],"chart":{"vis":"bars","rankBy":"p95","shown":"top20","compare":"1d","limit":0}}`, ""},
 		{"all of LogQL", logs(`,"filters":[],"lines":{"order":"oldest","dedupe":"signature","view":"patterns","baseline":"1d"}`), ""},
 		{"the least of TraceQL", traces(""), ""},
 		{"all of TraceQL", traces(`,"traces":{"by":"resource.service.name"}`), ""},
@@ -93,6 +93,8 @@ func TestSavedQuerySpec(t *testing.T) {
 		{"the usual kind", prom(`,"chart":{"vis":"auto"}`), "/chart/vis " + invalid},
 		{"a kind of boards alone", prom(`,"chart":{"vis":"geomap"}`), "/chart/vis " + invalid},
 		{"a rank", prom(`,"chart":{"rankBy":"median"}`), "/chart/rankBy " + invalid},
+		{"how many show", prom(`,"chart":{"shown":"10"}`), "/chart/shown " + invalid},
+		{"all of them", prom(`,"chart":{"shown":"all"}`), ""},
 		{"a rank for each step", prom(`,"chart":{"rankBy":"step"}`), ""},
 		{"a limit in words", prom(`,"chart":{"limit":"9"}`), "/chart/limit " + invalid},
 		{"an endless limit", prom(`,"chart":{"limit":1e400}`), "/chart/limit " + invalid},

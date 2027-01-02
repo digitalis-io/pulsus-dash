@@ -2771,3 +2771,27 @@ describe('unit:board-spec-text-variable (TS)', () => {
     }
   });
 });
+
+// unit:board-spec-shown (VIZ-153, T11-016): board spec v47, the shown version.
+describe('unit:board-spec-shown (TS)', () => {
+  it("the v47 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v47-shown.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (shown_test.go v47CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '42493d8117fbea70d99fee674b2f911fefcd06886c92a41d2d578d9b2dd6fde3',
+    );
+  });
+
+  it('rows of a wrong choice match the server', () => {
+    const rows = cases.filter((c) => c.name.startsWith('shown-'));
+    expect(rows).toHaveLength(3);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+  });
+});

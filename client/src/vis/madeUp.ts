@@ -107,6 +107,24 @@ export const isSide = (key: string): boolean => key !== OTHER_KEY && isMadeUp(ke
 export const areSides = (series: readonly SeriesFrame[]): boolean =>
   series.length > 0 && series.every((s) => isSide(s.key));
 
+/**
+ * `series` in the order that ranges are drawn in, `keys` those of each: the band goes from the first of its group, the lowest,
+ * which a log axis without room for a 0 takes for its floor; and the averages lie over all edges.
+ */
+export function drawnOrder(
+  series: readonly SeriesFrame[],
+  keys: readonly (readonly string[])[],
+): readonly SeriesFrame[] {
+  const at = new Map(
+    keys.flatMap(([highest = '', average = '', lowest = ''], i) => [
+      [lowest, 2 * i] as const,
+      [highest, 2 * i + 1] as const,
+      [average, 2 * keys.length + i] as const,
+    ]),
+  );
+  return [...series].sort((a, b) => (at.get(a.key) ?? -1) - (at.get(b.key) ?? -1));
+}
+
 /** The opacity of a range's band, per cent: the grid and another band show through it. */
 const BAND = 14;
 const EDGE = 1;
@@ -131,11 +149,11 @@ export function rangeStyles(
   const stack = { mode: 'band', group: keys[0] ?? '' } as const;
   const [highest = '', average = '', lowest = ''] = keys;
   return {
-    [highest]: { ...given, own: { ...line, stack, width: EDGE } },
-    [average]: { ...given, own: { ...line, width: MIDDLE } },
-    [lowest]: {
+    [highest]: {
       ...given,
       own: { ...line, stack, width: EDGE, fill: { opacity: BAND, gradient: 'none' } },
     },
+    [average]: { ...given, own: { ...line, width: MIDDLE } },
+    [lowest]: { ...given, own: { ...line, stack, width: EDGE } },
   };
 }

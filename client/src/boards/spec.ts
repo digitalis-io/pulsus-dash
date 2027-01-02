@@ -71,6 +71,7 @@ import type { Thresholds } from '../vis/thresholds';
 import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
 import { checkFields, MAX_THRESHOLD_STEPS, PERCENT_KINDS } from './fields';
 import { isLegendFormat } from '../vis/legendFormat';
+import { SHOWN } from './shown';
 import { COLUMN_UNIT_IDS, isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
 import {
@@ -302,6 +303,8 @@ const visShape = [
   opt('unit', obj([req('id', tString), opt('suffix', tString)])),
   // Board spec v10 (#204): the legend name template.
   opt('legendFormat', tString),
+  // Board spec v47 (VIZ-153): how many of its series a panel shows.
+  opt('shown', tString),
   opt('options', { kind: 'rawObject' }),
   // Board spec v24 (#408, T27 §6): the value axes, left and right.
   opt('axes', obj([opt('left', obj(axisShape())), opt('right', obj(axisShape()))])),
@@ -1035,6 +1038,13 @@ function checkRules(c: Collector, b: BoardSpec): void {
           isLegendFormat(s) ? null : 'board.legendFormat.invalid',
         );
       }
+    }
+    if (v.shown !== undefined) {
+      if (widget) c.add(`${pointer}/shown`, 'board.json.unknownKey');
+      else
+        str(`${pointer}/shown`, v.shown, (s) =>
+          s !== 'all' && SHOWN.some((x) => x === s) ? null : 'board.shown.invalid',
+        );
     }
     if (v.options !== undefined && VIS_KINDS.includes(v.kind)) {
       options(`${pointer}/options`, v.kind, v.options);

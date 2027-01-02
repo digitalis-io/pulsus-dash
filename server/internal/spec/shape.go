@@ -87,6 +87,8 @@ var (
 		{"unit", false, valueType{kind: kObject, shape: unitShape}},
 		// Board spec v10 (#204): the legend name template.
 		{"legendFormat", false, tString},
+		// Board spec v47 (VIZ-153): how many of its series a panel shows.
+		{"shown", false, tString},
 		{"options", false, valueType{kind: kRawObject}},
 		// Board spec v24 (#408, T27 §6): the value axes, left and right.
 		{"axes", false, valueType{kind: kObject, shape: axesShape}},
