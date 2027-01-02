@@ -4,7 +4,7 @@
  * (`?probe=1`). A probe frame takes synthetic pointer and key events on its canvas (the controller
  * runs on the main thread, ADR-0030); the worker picks on the presentation's f64 originals and draws
  * the overlay; `settle` waits until the worker has presented every record. Gated on `lavapipe`; the
- * `swiftshader` leg is report-only while `engine-legs.json` says so. H1b runs in the `probe`
+ * `swiftshader` leg is gated too, but for its times. H1b runs in the `probe`
  * project (the probe build): it holds the frame at the presentation of one Overlay (`freeze`), so
  * each screenshot is that presentation, never a later one.
  *

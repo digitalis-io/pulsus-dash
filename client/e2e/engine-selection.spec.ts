@@ -1,8 +1,7 @@
 /**
  * `e2e:engine-selection` (plan #68 C2c2 §5, S1–S11, S1b, S1c; T02-025, T25-006, ADR-0025,
  * ADR-0030, ADR-0032): the shared selection on engine frames, through `__dashProbe` in the fault
- * build (`?probe=1`). Gated on `lavapipe`; the `swiftshader` leg is report-only while
- * `engine-legs.json` says so. S11 (the renderer made again, as after a device loss) runs in the
+ * build (`?probe=1`). Gated on `lavapipe`; the `swiftshader` leg is gated too, but for its times. S11 (the renderer made again, as after a device loss) runs in the
  * `probe` project, on the probe build.
  *
  * `S3()`: C2a2's probe frame with three series of 61 samples over 12:00–13:00 (a1 `30·i/60`, a2
@@ -16,14 +15,13 @@ import { synthLines } from '../src/dev/synth.ts';
 import { mulberry32 } from '../src/test/random.ts';
 import { colour, opacity, seriesPalette } from '../src/styles/tokens.ts';
 import {
-  compareImages,
   decodePng,
   leg,
   nativeRender,
   tierOf,
   webgpuReportOnly,
   type Rgba,
-  NATIVE,
+  compareNative,
 } from './engine.ts';
 import { GALLERY_URL, open } from './helpers.ts';
 
@@ -787,7 +785,7 @@ test.describe('e2e:engine-selection', () => {
                 clip: { x: 0, y: 0, width: 1118, height: 240 },
               }),
             );
-            r = compareImages(want, got, tier.goldens ? NATIVE.own : NATIVE.other);
+            r = compareNative(tier, want, got);
             return r.code;
           },
           { message: 'S7 vs native', timeout: 10_000 },

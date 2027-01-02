@@ -4,7 +4,7 @@
  * fault build (`?probe=1`). A probe frame takes synthetic wheel and pointer events on its canvas
  * (the controller runs on the main thread, ADR-0030); every step waits until the worker has
  * presented the camera (`settle`) and reads the frame's summary (`last`). Gated on `lavapipe`;
- * the `swiftshader` leg is report-only while `engine-legs.json` says so.
+ * the `swiftshader` leg is gated too, but for its times.
  *
  * `S(o)`: a line of 61 samples over 12:00–13:00 (value `lo + (hi − lo)·i/60`), 800×240 at DPR 1.
  * Every settle inside a gesture takes < 250 ms (asserted), so no wheel-idle commit comes early.

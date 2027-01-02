@@ -1,7 +1,7 @@
 /**
  * `golden:engine-line` (plan #68 C1 §5; T05-005, VIZ-001): the browser engine against the native
  * renderer (`dash-golden render`) of the same page, theme, CSS size and DPR. Gated in `lavapipe`
- * (WebGL2, `&engine=wasm&mode=t2`, native T2); report-only in `swiftshader` (WebGPU, native T1).
+ * (WebGL2, `&engine=wasm&mode=t2`, native T2); and on WebGPU (`swiftshader`, `gpu`; native T1), where only rounding may differ (`compareNative`).
  * Before any comparison the captured canvas must be on the project's tier, status and adapter;
  * both images are `round(css × dpr)`; `compare --max 0.001 --tile-max 0.05` must pass. A window
  * shifted by 1 % and the `gap` fault must fail it. Plan #68 C2b: `line-50` dark hovered at the
@@ -15,13 +15,12 @@ import { expect, test, type Browser, type TestInfo } from '@playwright/test';
 import { enc, frame, GALLERY, open, plotOf } from './helpers.ts';
 import {
   canvasShot,
-  compareImages,
   framesReady,
   leg,
   liveCanvas,
   nativeRender,
   tierOf,
-  NATIVE,
+  compareNative,
   expectAdapter,
 } from './engine.ts';
 import { decodePng } from './png.ts';
@@ -138,7 +137,7 @@ async function versusNative(
     const device = css.map((c) => Math.round(c * o.scale));
     expect(size(got), `${tag}: browser image size`).toEqual(device);
     expect(size(want), `${tag}: native image size`).toEqual(device);
-    return compareImages(want, got, tier.goldens ? NATIVE.own : NATIVE.other);
+    return compareNative(tier, want, got);
   } finally {
     await ctx.close();
   }

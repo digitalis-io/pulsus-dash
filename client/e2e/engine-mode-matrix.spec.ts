@@ -27,12 +27,6 @@ import {
 } from './engine.ts';
 import { decodePng, type Rgba } from './png.ts';
 
-declare global {
-  interface Window {
-    __draws: string[];
-  }
-}
-
 const all = (kind: string): Record<string, string> =>
   Object.fromEntries(GALLERY_IDS.map((id) => [id, kind]));
 const lines = (kind: string): Record<string, string> =>
@@ -325,34 +319,12 @@ test.describe('e2e:mode-matrix', () => {
   test('webgpu: status 1, every line frame drawn', async ({ page }, info) => {
     test.skip(TIERS[info.project.name]?.engine !== 'wasm-webgpu', 'the WebGPU projects only');
     await leg(info, async () => {
-      await page.addInitScript(() => {
-        window.__draws = [];
-        new PerformanceObserver((l) => {
-          for (const e of l.getEntries()) {
-            const d = (e as PerformanceMeasure).detail as { frame?: string } | null;
-            if (e.name === 'chart-draw' && typeof d?.frame === 'string')
-              window.__draws.push(d.frame);
-          }
-        }).observe({ type: 'measure' });
-      });
       await legOf(page, ENGINE_URL);
       const html = page.locator('html');
       await expect(html).toHaveAttribute('data-dash-status', '1');
       await expectAdapter(page, tierOf(info));
       expect(await engines(page)).toEqual(lines('wasm-webgpu'));
-      const ids = await Promise.all(
-        LINE_IDS.map((id) =>
-          page
-            .locator(`[data-gallery-id="${id}"] [data-chart-frame]`)
-            .getAttribute('data-frame-id'),
-        ),
-      );
-      await expect
-        .poll(async () => {
-          const d = await page.evaluate(() => window.__draws);
-          return ids.every((id) => id !== null && d.includes(id));
-        })
-        .toBe(true);
+      for (const id of LINE_IDS) expect(await plotInk(page, id), id).toBeGreaterThan(100);
     });
   });
 

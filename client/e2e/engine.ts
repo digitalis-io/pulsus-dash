@@ -4,7 +4,7 @@
  * screenshots decoded to RGBA, and `dash-golden compare`.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { frame, GALLERY_IDS, GALLERY_URL, galleryReady } from './helpers.ts';
@@ -23,8 +23,7 @@ export interface Tier {
   readonly status: '1' | '2';
   readonly adapter: RegExp;
   /**
-   * The native renderer's own rasteriser (lavapipe): the browser's picture is held to `NATIVE.own`, on
-   * another one to `NATIVE.other`.
+   * The native renderer's own rasteriser (lavapipe): pictures are compared as strictly as goldens.
    */
   readonly goldens: boolean;
   /** Draws at a screen's pace, so that times are held to their limits; SwiftShader only prints them. */
@@ -103,11 +102,28 @@ export async function leg(info: TestInfo, body: () => Promise<void>): Promise<vo
     info.annotations.push({ type: REPORT_ONLY, description: line });
   }
 }
-/** The limits of a comparison with the native renderer (mean ꟻLIP, and of the worst 8 × 8 tile). */
-export const NATIVE = {
-  own: { max: 0.001, tileMax: 0.05 },
-  other: { max: 0.01, tileMax: 0.05 },
-} as const;
+/**
+ * A browser picture against the native renderer's of the same page. On lavapipe, which both draw on, by
+ * mean ꟻLIP ≤ 0.001 and no 8 × 8 tile above 0.05. Another rasteriser rounds its blends otherwise, over
+ * whole areas where pixels lie on each other, which a mean adds up (0.022 at most on the GPU measured,
+ * where no channel is off by more than 5 of 255): there each pixel counts, and none may be off by more
+ * than `ROUNDING` in any channel.
+ */
+export const ROUNDING = 8;
+export function compareNative(
+  tier: Tier,
+  want: string,
+  got: string,
+): { code: number; out: string } {
+  if (tier.goldens) return compareImages(want, got, { max: 0.001, tileMax: 0.05 });
+  const [a, b] = [want, got].map((p) => decodePng(readFileSync(p)));
+  if (a === undefined || b === undefined || a.w !== b.w || a.h !== b.h)
+    return { code: 1, out: 'another size' };
+  let most = 0;
+  for (let i = 0; i < a.px.length; i++)
+    if (i % 4 !== 3) most = Math.max(most, Math.abs((a.px[i] ?? 0) - (b.px[i] ?? 0)));
+  return { code: most <= ROUNDING ? 0 : 1, out: `largest channel difference ${String(most)}` };
+}
 
 /** The page draws on the tier's adapter. */
 export const expectAdapter = (page: Page, tier: Tier): Promise<void> =>
