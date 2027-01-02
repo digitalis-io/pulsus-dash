@@ -79,7 +79,7 @@ func (l *Logs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.Status != 0 && a.Status != http.StatusOK {
 		w.Header().Set("Location", "/elsewhere")
 		w.WriteHeader(a.Status)
-		_, _ = io.WriteString(w, "no, said "+r.Host)
+		_, _ = io.WriteString(w, "no, said "+r.Host) // #nosec G705 -- a test source, read by no browser
 		return
 	}
 	l.mu.Lock()

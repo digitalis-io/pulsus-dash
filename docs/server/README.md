@@ -223,6 +223,12 @@ its default.
 | `selftelemetry.credentials_ref` | `""` | secret reference to `user:password` (`must be user:password`); read only with profiles enabled | — |
 | `selftelemetry.profiles.enabled` | `false` | `true` sends the server's own profiles (`needs selftelemetry.url`) | — |
 | `selftelemetry.profiles.interval` | `1m` | 15 s to 10 m (`must be between 15s and 10m`) | — |
+| `audit_copy.enabled` | `false` | `true` sends a [copy of the audit log](../operations/audit-copy.md) to a PulsusDB (`needs audit_copy.url`) | — |
+| `audit_copy.url` | `""` | its address: `http`/`https`, a host, no credentials, query or fragment | `audit_copy.enabled` |
+| `audit_copy.tenant` | none | `^[A-Za-z0-9_.-]{1,150}$`, or `""` for none; whoever may query it reads the log | `audit_copy.enabled` |
+| `audit_copy.database` | `""` | `^[A-Za-z0-9_.-]{1,150}$` or `""` | — |
+| `audit_copy.credentials_ref` | `""` | secret reference to `user:password` (`must be user:password`); read only with the copy on | — |
+| `audit_copy.max_age` | `168h` | 1 h to 8760 h (`must be between 1h and 8760h`): older entries aren't sent | — |
 | `allow_inline_secrets` | `false` | `true` or `false` | — |
 
 Errors read `config: <key>: <message>`, for example `config: postgres.pool_max: must be between 1

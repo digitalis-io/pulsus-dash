@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.60-rc · 2027-01-01 |
+| **Version** | 1.61-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -693,7 +693,7 @@ pub struct DashConfig {
     pub cache: CacheConfig { l1_bytes: u64 /*512 MiB*/, tile_points: u32 /*1024*/ },
     pub limits: LimitsConfig,                     // §4.10 defaults; per-tenant overrides in Postgres
     pub telemetry: TelemetryConfig { self_org_id: String, sample: f32, otlp_endpoint: Option<Url> },
-    pub audit_export: Option<AuditExportConfig>,  // OTLP target: PulsusDB tenant or SIEM collector
+    pub audit_copy: AuditCopyConfig,              // as built: enabled, url, tenant, database, credentials_ref, max_age; off by default (ENT-019)
     pub ai: AiConfig,                             // T15 (draft)
     pub auth: AuthConfig,                         // §4.11; T10 (draft)
 }
@@ -1080,7 +1080,7 @@ clusters are supported for one minor version ([T19](T19-deployment.md)).
 | M-UI6 | OIDC auth with built-in roles and sessions (D12); per-tenant quotas UI, data-access audit, audit export, SAML/SCIM (T10 (draft)), multi-cluster fairness tuning |
 
 Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_arrow_accept`
-(switched on per cluster when R1 ships), `audit_export`.
+(switched on per cluster when R1 ships), `audit_copy`.
 
 ## 12. Alternatives considered
 
@@ -1171,3 +1171,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.58-rc | 2027-01-01 | §5.1: attributes of traces and their values in the lists of any size (T07-041) |
 | 1.59-rc | 2027-01-01 | #992: T06-023 what the audit log has of refusals |
 | 1.60-rc | 2027-01-01 | #60: §4.11 the third wrong password holds an account and address back ([ADR-0089](../adr/0089-local-users-beside-oidc.md) item 4) |
+| 1.61-rc | 2027-01-02 | §4.9 `audit_copy` in place of `audit_export` |

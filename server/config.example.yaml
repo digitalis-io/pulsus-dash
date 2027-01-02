@@ -125,4 +125,15 @@ selftelemetry:
     enabled: false              # true sends its CPU, memory, goroutine, lock and block profiles; needs url
     interval: 1m                # 15s to 10m
 
+# A copy of the audit log as log lines at a PulsusDB (docs/operations/audit-copy.md): nothing unless enabled.
+# An older release refuses these keys.
+audit_copy:
+  enabled: false                # needs url and tenant
+  url: ""                       # http or https, no credentials, no query or fragment
+  # tenant: main                # that of the other logs; "" sends none. Everybody who may query this tenant reads
+                                # who did what, from where, with the names of Personal boards
+  database: ""                  # optional
+  credentials_ref: ""           # optional: env:NAME or file:/absolute/path of user:password
+  max_age: 168h                 # older entries aren't sent, 1h to 8760h: less than the PulsusDB keeps logs
+
 allow_inline_secrets: false     # true accepts literal secrets in *_ref keys (development only)

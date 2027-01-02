@@ -57,7 +57,9 @@ func TestAuditCopyOnlyWhenConfigured(t *testing.T) {
 			}
 			s := startServe(t, cfg, append(env, "COPY=writer:hunter2"))
 			s.waitReady(t)
-			waitUntil(t, 10*time.Second, "the copy's start", func() bool { return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM audit_export_cursors") == 1 })
+			waitUntil(t, 10*time.Second, "the copy's start", func() bool {
+				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM audit_export_cursors") == 1
+			})
 			change(s, "Kitchen")
 			waitUntil(t, 10*time.Second, "the line", func() bool { return len(src.Lines()) > 0 })
 			line, head := src.Lines()[0], src.Heads()[0]
@@ -126,7 +128,9 @@ func (e *auditEnv) copied(src *pulsusfake.Logs) {
 		if owned++; got["owner"] == nil {
 			owned--
 		}
-		maps.DeleteFunc(got, func(k string, _ any) bool { return want[k] == nil && !slices.Contains([]string{"who_id", "has_diff", "version"}, k) })
+		maps.DeleteFunc(got, func(k string, _ any) bool {
+			return want[k] == nil && !slices.Contains([]string{"who_id", "has_diff", "version"}, k)
+		})
 		if !maps.EqualFunc(got, want, func(a, b any) bool { return a == b }) {
 			t.Errorf("a line has\n%v, and the entry\n%v", got, want)
 		}

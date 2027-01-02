@@ -47,6 +47,9 @@ func cmdConfigCheck(e runEnv, args []string) int {
 		if _, err := cfg.SelfCredentials(src); err != nil {
 			return fail(e, exitUsage, err.Error())
 		}
+		if _, err := cfg.AuditCopyCredentials(src); err != nil {
+			return fail(e, exitUsage, err.Error())
+		}
 	}
 	for _, r := range []struct {
 		key string

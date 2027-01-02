@@ -134,6 +134,9 @@ func (c *Config) validate() error {
 	if err := c.validateSelfTelemetry(); err != nil {
 		return err
 	}
+	if err := c.validateAuditCopy(); err != nil {
+		return err
+	}
 	if !slices.Contains(logLevels, c.Log.Level) {
 		return &Error{Key: "log.level", Msg: errLogLevel}
 	}
@@ -326,11 +329,18 @@ func (c *Config) validateSelfTelemetry() error {
 // SelfCredentials resolves selftelemetry.credentials_ref when something of the server's own is sent: user:password, or
 // "" without a reference. No error holds the value.
 func (c *Config) SelfCredentials(src Sources) (string, error) {
-	const key = "selftelemetry.credentials_ref"
-	if !c.SelfTelemetry.Profiles.Enabled || c.SelfTelemetry.CredentialsRef == "" {
+	if !c.SelfTelemetry.Profiles.Enabled {
 		return "", nil
 	}
-	v, err := c.ResolveRef(key, c.SelfTelemetry.CredentialsRef, src)
+	return c.userPassword("selftelemetry.credentials_ref", c.SelfTelemetry.CredentialsRef, src)
+}
+
+// userPassword resolves a reference to user:password, "" without one. No error holds the value.
+func (c *Config) userPassword(key string, ref SecretRef, src Sources) (string, error) {
+	if ref == "" {
+		return "", nil
+	}
+	v, err := c.ResolveRef(key, ref, src)
 	if err != nil {
 		return "", err
 	}
@@ -338,6 +348,48 @@ func (c *Config) SelfCredentials(src Sources) (string, error) {
 		return "", &Error{Key: key, Msg: "must be user:password"}
 	}
 	return v, nil
+}
+
+// validateAuditCopy checks audit_copy (ENT-019).
+func (c *Config) validateAuditCopy() error {
+	a := c.AuditCopy
+	if a.URL != "" {
+		if msg := checkDatasourceURL(a.URL, "audit_copy.credentials_ref"); msg != "" {
+			return &Error{Key: "audit_copy.url", Msg: msg}
+		}
+	}
+	tenant := ""
+	if a.Tenant != nil {
+		tenant = *a.Tenant
+	}
+	for _, v := range []struct{ key, value string }{{"tenant", tenant}, {"database", a.Database}} {
+		if v.value != "" && !ident150.MatchString(v.value) {
+			return &Error{Key: "audit_copy." + v.key, Msg: "must match " + ident150.String()}
+		}
+	}
+	if a.CredentialsRef != "" {
+		if err := a.CredentialsRef.check(c.AllowInlineSecrets); err != nil {
+			return &Error{Key: "audit_copy.credentials_ref", Msg: err.Error()}
+		}
+	}
+	if d := time.Duration(a.MaxAge); d < time.Hour || d > 8760*time.Hour {
+		return &Error{Key: "audit_copy.max_age", Msg: "must be between 1h and 8760h"}
+	}
+	if a.Enabled && a.URL == "" {
+		return &Error{Key: "audit_copy.enabled", Msg: "needs audit_copy.url"}
+	}
+	if a.Enabled && a.Tenant == nil { // whoever may query it reads the log, so somebody has to say which one it is
+		return &Error{Key: "audit_copy.tenant", Msg: "is required when audit_copy.enabled is true; \"\" sends no tenant"}
+	}
+	return nil
+}
+
+// AuditCopyCredentials resolves audit_copy.credentials_ref if the copy is on: user:password, or "" without a reference. No error holds the value.
+func (c *Config) AuditCopyCredentials(src Sources) (string, error) {
+	if !c.AuditCopy.Enabled {
+		return "", nil
+	}
+	return c.userPassword("audit_copy.credentials_ref", c.AuditCopy.CredentialsRef, src)
 }
 
 // checkDatasourceURL returns the §3.3 message for an invalid PulsusDB URL, or "". Messages never
@@ -527,6 +579,3 @@ func limitHost(h string) bool {
 	}
 	return true
 }
-
-// AuditCopyCredentials resolves audit_copy.credentials_ref if the copy is on.
-func (c *Config) AuditCopyCredentials(Sources) (string, error) { return "", nil }

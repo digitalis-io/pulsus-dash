@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.323-rc · 2027-01-02 |
+| **Version** | 1.324-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1428,6 +1428,11 @@ the merge train), nightly (release blocker).
 | `itest:audit-check-before`, `unit:audit-spellings` | #992: Entries of the release before hold however their numbers were sent, random ones too, are unclear if that can't be found out, and never `changed` by it; one of this release never passes for one of those | PR | yes |
 | `itest:audit-check-late`, `itest:audit-check-expect` | #992: Old entries long after the first new one are named; a hash that was kept is found in its part, and nobody's isn't | PR | yes |
 | `itest:audit-check-command` | #992: What `audit check` says of an empty, a sound and a broken log, of entries of which nobody can tell, and of a hash that was kept, and its exit codes | PR | yes |
+| `itest:audit-export-only-when-configured`, `unit:audit-copy-config` | ENT-019: Without the option no request and no cursor; with it a change is at the source within 10 s, in its tenant; a source that never answers doesn't hold the server's end up; the settings, and the tenant that has to be named | PR | yes |
+| `itest:audit-copy-mark`, `itest:audit-copy-migration`, `itest:audit-copy-old-binary` | ENT-019: One server at a time moves the mark, none that has lost the claim; a failure holds all back and is over when the mark moves or nothing is left; migration 60 beside the release before, whose entries are copied | PR | yes |
+| `itest:audit-copy-order`, `itest:audit-copy-catches-up`, `itest:audit-copy-partly` | ENT-019: 2,000 entries of ten writers by three servers, each once and in order; a source that is away, busy, silent, or refuses: all arrives afterwards; lines that it doesn't take are counted and the others never sent again; a 413 is halved | PR | yes |
+| `itest:audit-copy-max-age`, `itest:audit-copy-clock`, `itest:audit-copy-behind`, `itest:audit-copy-slows-nobody` | ENT-019: 200,000 entries that are too old are skipped in one step, counted and said; entries of a clock that is ahead; how far it is behind in each way of failing; no open transaction, no lock and no slow change while the source is silent | PR | yes |
+| `unit:audit-copy-line`, `unit:otlp-logs` | ENT-019: Each field of a line and no other, no e-mail address; a request byte for byte with one attribute of the resource, and each answer, without the address | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:audit-export` | #992: 50,000 entries and large diffs: each once, in order, with its diff, under 20 MB more memory; the export's own entry; the database goes | PR | yes |
 | `itest:audit-export-access` | #992: A token revoked, a role taken away, a session ended or a user deactivated while an export runs: it is cut at the next page; another's goes on | PR | yes |
@@ -2549,3 +2554,4 @@ Meta-testing:
 | 1.321-rc | 2027-01-02 | #992: §7.1 `unit:audit-routes`, `itest:audit-every-change` |
 | 1.322-rc | 2027-01-02 | #992: §7.1 `itest:policy-audit`; `unit:audit-exactly` what an entry tells beside its document |
 | 1.323-rc | 2027-01-02 | §7.1 `itest:audit-old-personal`, `itest:audit-sign-in-guard`, `itest:audit-only-reads`, `itest:audit-viewer`; `itest:audit-personal`, `itest:personal-audit`, `itest:saved-queries-audit` and `golden:audit` turned round (ADR-0106) |
+| 1.324-rc | 2027-01-02 | §7.1 `itest:audit-export-only-when-configured`, `itest:audit-copy-mark`, `-migration`, `-order`, `-catches-up`, `-max-age`, `-clock`, `-behind`, `-partly`, `-slows-nobody`, `-old-binary`, `unit:audit-copy-line`, `unit:audit-copy-config`, `unit:otlp-logs`; `itest:audit-every-change` holds the copy against the log |

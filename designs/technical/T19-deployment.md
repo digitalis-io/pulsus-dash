@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2027-01-01 |
+| **Version** | 1.24-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -59,7 +59,7 @@ with its own tools, without becoming its own single point of failure. The reposi
 | [ENT-030](../product/11-enterprise.md#ent-030--air-gapped-installs) | §4.11 air-gapped profile and bundle | `itest:airgap-no-egress` (full smoke suite, zero denied connections) |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.3 Postgres required, no extension; §4.7 sizing for derived state | `itest:no-extensions`; `bench:pg-derived-state` |
 | [ENT-021](../product/11-enterprise.md#ent-021--large-artefacts-in-optional-object-storage) | §4.3 object storage optional; Postgres fallback | `itest:object-store-fallback` |
-| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.9 `[audit_export]` sink; T19-011 | `itest:audit-export-only-when-configured` |
+| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.9 `[audit_copy]`; T19-011 | `itest:audit-export-only-when-configured` |
 | [ENT-011](../product/11-enterprise.md#ent-011--oidc-sso-with-idp-enforced-mfa) | §4.3 IdP dependency; full-page redirect flow behind ingress | `e2e:oidc-login-coop` |
 | [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.10 T19-011 only self-telemetry and audit export reach PulsusDB | `itest:no-pulsusdb-writes` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.6 heartbeat to an external receiver for every org and for the deployment | `chaos:heartbeat-stops` |
@@ -448,7 +448,7 @@ secret MUST NOT be stored or logged.
 [egress]   mode = "allowlist"  proxy = ""   allow_private = ["10.20.0.0/16"]
 [ai]       enabled = true      # provider configured per org in Admin
 [selftelemetry] url = "https://pulsusdb.example:3100"  tenant = "pulsus-dash-self"  credentials_ref = "file:…"  sample_traces = 0.05   # profiles.{enabled = false, interval = "1m"}: T19-020; the others with the exporter
-[audit_export]  enabled = false   # kind = "otlp" | "syslog"; endpoint = "…"; tenant = "…"
+[audit_copy]    enabled = false   # url = "…"  tenant = "…" (has to be named)  database = ""  credentials_ref = "file:…"  max_age = "168h"; syslog is open
 [airgapped] enabled = false
 ```
 
@@ -456,7 +456,7 @@ secret MUST NOT be stored or logged.
 
 #### T19-011 — Dash writes to PulsusDB only self-telemetry and the audit export
 **MUST** — The only PulsusDB write paths in the binary MUST be (a) self-telemetry (the OTLP exporter
-and the server's own profiles, T19-020) and (b) the audit export sink when `[audit_export]` is enabled with an OTLP PulsusDB target. No
+and the server's own profiles, T19-020) and (b) the copy of the audit log when `[audit_copy]` is enabled (ENT-019). No
 derived state (alert history, `ALERTS`, anomaly scores, baselines, change events, pyramids) MAY be
 written to PulsusDB ([ADR-0012](../adr/0012-derived-state-in-postgres.md)). A CI test runs the
 storyboard and the alerting suite against a recording PulsusDB proxy and asserts this
@@ -484,6 +484,8 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
   leaves with a pending age over 7 days ([T11](T11-postgres-schema.md) T11-008, T11-010).
   `dash_retention_audit_held_months` and the record `audit_drop_waits`: months of the audit log that
   are due, and wait as the database's clock may have jumped (#992).
+  `dash_audit_copy_behind_seconds`, `dash_audit_copy_entries_total{result}` and `dash_audit_copy_requests_total{result}`: the copy of the audit log (ENT-019). Operators alert on the first above 900 and on
+  `skipped`, since a copy that stands still looks like a quiet night.
 
 #### T19-018 — Metrics only on the admin port
 **MUST** — The Prometheus `/metrics` endpoint MUST be exposed only on a separate admin port
@@ -796,3 +798,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.21-rc | 2026-12-31 | §4.7 traces being read: with their room to work |
 | 1.22-rc | 2026-12-31 | T19-020 the server's own profiles, off by default; T19-011 and T19-012 name them; §4.9 `[selftelemetry]` has `url` |
 | 1.23-rc | 2027-01-01 | #992: §4.10 `dash_retention_audit_held_months`, `audit_drop_waits` |
+| 1.24-rc | 2027-01-02 | ENT-019: §4.9 `[audit_copy]` in place of `[audit_export]`; T19-011 names it; §4.10 its metrics |

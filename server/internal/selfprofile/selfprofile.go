@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/pushto"
 )
 
 // Service is the name under which the server's profiles are found.
@@ -143,7 +145,7 @@ func (p *Profiler) round(ctx context.Context, cpu *cpuWatch, passed time.Duratio
 			return // nothing waited, or nothing ran
 		}
 		if err == nil && ctx.Err() != nil {
-			err = sendError(ctx.Err()) // out of time: the rest of the round is dropped
+			err = pushto.Why(ctx.Err()) // out of time: the rest of the round is dropped
 		}
 		var body []byte
 		if err == nil {

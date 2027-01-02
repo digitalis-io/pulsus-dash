@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2027-01-02 |
+| **Version** | 1.14-rc · 2027-01-02 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -278,6 +278,9 @@ Dash writes to PulsusDB, and only when configured.
 *Acceptance:* Given an OTLP export sink configured, when an audit event is written, then it arrives at
 the sink; with no sink configured, Dash writes no audit data to PulsusDB.
 
+*As built (2027-01-02):* the OTLP half, to a PulsusDB ([guide](../../docs/operations/audit-copy.md)). The operator MUST name the tenant, since whoever may query it reads who did what, with network addresses and the names of what is in Personal areas; exact changes stay in PostgreSQL.
+No change and no entry MUST ever wait for the sink or fail by it, and what is never sent MUST be counted and said. Syslog is open.
+
 ## 6. What lives in PostgreSQL
 
 Per [ADR-0006](../adr/0006-pulsusdb-and-postgres.md) and
@@ -475,6 +478,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.11-rc | 2027-01-01 | #992: ENT-018 how long the log is kept |
 | 1.12-rc | 2027-01-01 | #992: ENT-018 the check of the log |
 | 1.13-rc | 2027-01-02 | ENT-018 administrators see every action in full, of Personal areas too (ADR-0106) |
+| 1.14-rc | 2027-01-02 | ENT-019 met for a PulsusDB over OTLP; syslog is open |
 
 ## Resolved during formalisation
 

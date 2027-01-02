@@ -1,0 +1,136 @@
+# A copy of the audit log at a PulsusDB
+
+`pulsus-dash serve` can send each entry of the [audit log](../api/audit-log.md) as a log line to a PulsusDB, as a rule the one with your other logs. So you can search who did what beside everything else, let an alert rule look at it, and
+keep a second trace of it outside the database. It is **off** unless you turn it on. PostgreSQL stays the original, and no change ever waits for the copy or fails by it.
+
+**Whoever may query that tenant reads the copy,** viewers too: who did what, when and from which network address, with the names of boards, folders and saved queries in Personal areas. The audit page itself is for administrators alone. Nothing
+narrows a tenant's logs by stream yet, so choose the tenant by who may read it.
+
+## Turning it on
+
+Every server must run this release first, and the database needs [migration 60](../server/database.md#schema-migration-60).
+
+```yaml
+audit_copy:
+  enabled: true
+  url: https://pulsusdb.example:3100
+  tenant: main
+  credentials_ref: file:/var/run/secrets/pulsusdb/audit
+  max_age: 168h
+```
+
+| Key | Default | Rule |
+|---|---|---|
+| `audit_copy.enabled` | `false` | needs `url` and `tenant` |
+| `audit_copy.url` | `""` | the base URL of the PulsusDB: `http` or `https`, no credentials, query or fragment |
+| `audit_copy.tenant` | none | has to be there when it is on, since everybody who may query this tenant reads who did what, from where, with the names of Personal boards. `""` sends no tenant. Letters, digits, `_`, `.` and `-`, at most 150 |
+| `audit_copy.database` | `""` | another database of that PulsusDB; the same letters |
+| `audit_copy.credentials_ref` | `""` | a [secret reference](../server/README.md#secret-references-t19-010) to `user:password`, of a user who may write. `serve` and `config check` exit 2 if it can't be read |
+| `audit_copy.max_age` | `168h` | 1 h to 8760 h: entries older than this aren't sent ([below](#what-is-never-sent)) |
+
+Each has its variable, such as `PULSUS_DASH_AUDIT_COPY_ENABLED=true`; none can be set in the app. Give every server the same, as each of them sends. A restart applies them. A release before this one refuses the keys, so take them out before you go back to it.
+
+It begins with the next entry: what was written before isn't sent. Turned off and on again it goes on where it was, as far back as `max_age`.
+
+**A copy of the database for tests** must not run with `audit_copy` on, or its entries get among the real ones.
+
+## A line
+
+The stream is `{service_name="pulsus-dash-audit"}`, with no other label. Everything else is JSON in the line, for `| json`:
+
+```json
+{"id":"1798362000123456","at":"2026-12-27T09:00:00.123456Z","org":"…","action":"board.delete","change":"delete",
+ "who":"Ada","who_kind":"user","who_id":"…","token":"ci","token_id":"…","address":"192.0.2.7",
+ "kind":"board","name":"Checkout","resource":"checkout","subject":"…","owner":"Ada","version":12,
+ "has_diff":true,"request_id":"…","hash":"a5d17f02…"}
+```
+
+| Field | What it is |
+|---|---|
+| `id`, `at` | The entry's id and time, as in the [API](../api/audit-log.md). **A line that comes twice is known by its `id`**, and not by the line's time |
+| `org` | The id of the organisation |
+| `action`, `change` | What was done, and what kind of change that is |
+| `who`, `who_kind`, `who_id` | The person, service account, `System` or `Local user`; `who_kind` is `nobody` for a refused attempt |
+| `token`, `token_id` | The access token that it was done with |
+| `address` | The network address, if [it is known](audit-log.md#network-addresses) |
+| `kind`, `name`, `resource`, `subject`, `version` | What it was done to: its kind, its name at the moment of sending, its uid, its id, and the version of a board |
+| `owner` | In whose Personal area it is |
+| `values` | What the sentence on the audit page needs beside that, such as the new role |
+| `count` | Of refused attempts: how many, which is also in `values` |
+| `facts` | Of a board: which panels and settings changed, at most 50. Over 4 KB they are left out, and `facts_left_out` is true |
+| `has_diff` | The exact change is on the audit page; the line doesn't have it |
+| `request_id` | The request, as in the server's log |
+| `hash` | The entry's hash, for [the check](#has-the-log-been-changed) |
+
+A field that is empty isn't there. Passwords, the texts of tokens and secrets, e-mail addresses, and what your redaction policy covers in the names of rules and incidents aren't in it. By the hash somebody can confirm a guess of what is masked in an entry. That is
+accepted: masking is for what is shown.
+
+By a bare `| json` every line is a series of its own in a metric query, since `id` and `hash` are never the same. Name the fields: `| json action="action", name="name", who="who"`.
+
+## How it is sent
+
+One server at a time sends, whichever gets to it first: `POST /v1/logs` (OTLP, protobuf), at most 500 entries or 512 KB, and one request a second. An entry arrives within seconds. At some 1 KB for each entry that is little; while somebody tries passwords it is at most some 50 MB a day for each server.
+
+**Each entry comes at least once.** It comes twice if the source took it and the answer was lost, if a server died at that moment, or if it stood still for more than a minute. The source keeps both lines, so a rule that adds up may count them twice.
+
+Entries have the time at which they were written. One that is more than a minute ahead of the database's clock gets the time of sending, and its own stays in `at`: a rule would look past it otherwise.
+
+## When it doesn't arrive
+
+**A copy that stands still looks like a quiet night:** no lines, and no alert. So set an alarm on these, which each server has on its [admin listener](../server/alerting-status.md#the-admin-listener):
+
+| Metric | What it is | Alarm |
+|---|---|---|
+| `dash_audit_copy_behind_seconds` | how long the oldest entry that wasn't sent has waited, or how long nothing could be sent; 0 if none waits. It grows on while the server can't read how far it is | above 900 |
+| `dash_audit_copy_entries_total{result}` | entries `sent` and `skipped`, by the server that did it | any increase of `skipped` |
+| `dash_audit_copy_requests_total{result}` | requests `taken`, `partly`, `refused`, `unavailable` and `misconfigured`, and attempts that came to no request, `failed` | |
+| `dash_alerting_clock_offset_seconds` | the database's clock less this server's | beyond 60 either way |
+
+`serve` logs, never with the address:
+
+| Message | What it means |
+|---|---|
+| `audit_copy_waits` | It isn't sent, and why (`error`, below). At most once an hour |
+| `audit_copy_sent` | It goes on again |
+| `audit_copy_skipped` | So many entries (`count`) from one time to another are never sent, and `why`: `max_age` or `refused` |
+| `audit_copy_clock` | Entries are of a time to come: a server's clock is ahead |
+
+| `error` | What happens | Look at |
+|---|---|---|
+| `the source can't be reached`, `… doesn't answer in time`, `… answers 429`, `… 503` | again after 5 s, then twice as long each time up to 5 min, or as long as the source asks for, up to 15 min | the source, the network |
+| `the source answers 401`, `403` | again every 5 min | the credentials: the user must be allowed to write |
+| `the source answers 404`, `405`, `415`, `307`, or `… but not as one that takes log lines` | again every 5 min | the address: a PulsusDB that takes writes, without a path of a route. A redirect isn't followed |
+| `the source answers 400`, `422`, `413`, or `the source took none of the lines` | again as in the first row; nothing is skipped. Too large a request (413) is halved first, down to one line | the source's own log, its limits for a line |
+| `the redaction policy can't be used` | again as in the first row | save the redaction policy anew |
+
+The wait is kept in the database and holds for all servers, also after a restart.
+
+## What is never sent
+
+- **Too old.** A PulsusDB takes a line that is older than it keeps logs, answers that all is well, and drops it. Nobody sees that here, so **set `max_age` below the time for which the source keeps logs.** Older entries are skipped in one step and counted, up to 100,000 at a time (`or_more`). The default of 7 days
+  is also how long the source may be away without a loss. The audit log itself has them all.
+- **Not taken.** When the source takes a request but not some of its lines, those are skipped and counted. They can't be sent again, as the others would double.
+
+**Clocks.** An entry is never of an earlier time than the one before it. So one server whose clock is ahead moves the entries of all to that time until it has come. One whose clock is more than 5 minutes behind writes entries, on a quiet log, that are already past what a rule looks at. Keep the clocks in step (NTP).
+
+**How long the lines stay** is up to the source. If you have to delete names after some time, set it there.
+
+## Has the log been changed?
+
+Each line has the hash of its entry, and each hash covers all entries before it. Take the `hash` of one recent line and ask:
+
+```sh
+pulsus-dash audit check --config /etc/pulsus-dash.yaml --expect a5d17f02…
+```
+
+It [finds](audit-log.md#is-the-log-as-it-was-written) an entry that was changed, removed or put in after that line was sent, even if all hashes were written anew. It doesn't find a change in the seconds before the sending, one by somebody who can write to both places, or one of entries that are too old by now. Whoever may write
+to the tenant can add false lines: two different lines with one `id` are a sign of that.
+
+## Stopping
+
+Set `audit_copy.enabled` to `false` and restart. What was sent stays at the source. A server that stops gives a request under way 3 seconds to end, so that it isn't sent twice.
+
+## Designs
+
+[ENT-019](../../designs/product/11-enterprise.md#ent-019--siem-export), [T11-017](../../designs/technical/T11-postgres-schema.md), [T19-011](../../designs/technical/T19-deployment.md), [T18 §4.9](../../designs/technical/T18-security.md),
+[ADR-0106](../../designs/adr/0106-the-audit-log-tells-everything-to-administrators.md).

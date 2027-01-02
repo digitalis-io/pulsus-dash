@@ -112,7 +112,7 @@ func (e *copyEnv) until(what string, ok func() bool) {
 	e.t.Helper()
 	for end := time.Now().Add(60 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
-			e.t.Fatalf("still not: %s", what)
+			e.t.Fatalf("still not: %s; the cursor is %s", what, e.cursor("to_jsonb(audit_export_cursors)"))
 		}
 	}
 }
@@ -124,17 +124,17 @@ func (e *copyEnv) many(n int, from time.Time, step time.Duration) {
 		SELECT $1, 13, $3::timestamptz + i * $4::bigint * interval '1 microsecond', gen_random_uuid(), 'local', 'test', sha256(i::text::bytea) FROM generate_series(0, $2::int - 1) i`, uuid.UUID(e.org), n, from, step.Microseconds())
 }
 
-type copied struct {
+type gotLine struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
 }
 
 // got is the lines that the source has, and how often each.
-func (e *copyEnv) got() (out []copied, times map[string]int) {
+func (e *copyEnv) got() (out []gotLine, times map[string]int) {
 	e.t.Helper()
 	times = map[string]int{}
 	for _, l := range e.src.Lines() {
-		var c copied
+		var c gotLine
 		if err := json.Unmarshal([]byte(l.Body), &c); err != nil || len(l.Resource) != 1 || l.Resource["service.name"] != "pulsus-dash-audit" {
 			e.t.Fatalf("%v: %+v", err, l)
 		}
@@ -173,8 +173,8 @@ func TestAuditCopyOrderAndMark(t *testing.T) {
 		wg.Wait()
 		e.until("all lines", e.has(2000))
 		lines, times := e.got()
-		if len(lines) != 2000 || len(times) != 2000 || !slices.IsSortedFunc(lines, func(a, b copied) int { return a.At.Compare(b.At) }) {
-			t.Errorf("%d lines of %d entries, in order: %v", len(lines), len(times), slices.IsSortedFunc(lines, func(a, b copied) int { return a.At.Compare(b.At) }))
+		if len(lines) != 2000 || len(times) != 2000 || !slices.IsSortedFunc(lines, func(a, b gotLine) int { return a.At.Compare(b.At) }) {
+			t.Errorf("%d lines of %d entries, in order: %v", len(lines), len(times), slices.IsSortedFunc(lines, func(a, b gotLine) int { return a.At.Compare(b.At) }))
 		}
 		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_export_cursors c JOIN audit_chain_heads h ON h.last_at = c.last_at AND h.last_id = c.last_id"); n != 1 {
 			t.Error("the mark isn't at the head")
@@ -334,6 +334,7 @@ func TestAuditCopyBehind(t *testing.T) {
 		}
 		e.says(&pulsusfake.LogsAnswer{Status: 503})
 		failing := func(c *copying) {
+			t.Helper()
 			e.until("a failure", func() bool { return e.cursor("failures") > "0" && c.behindNow() > 0 })
 		}
 		grows := func(what string, c *copying) {
@@ -387,7 +388,12 @@ func TestAuditCopyBehind(t *testing.T) {
 		for _, err := range []error{redact.ErrPolicy, errors.New("made up")} {
 			e.pol = brokenPolicy{err}
 			c = e.copier(7 * 24 * time.Hour)
-			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, resource_kind, resource_id, hash) SELECT $1, 13, max(at) + interval '1 microsecond', gen_random_uuid(), 'local', 'silence.end', 'silence', 's', sha256('x') FROM audit_events`, uuid.UUID(e.org))
+			if err := e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+				_, err := tx.AppendAudit(ctx, core.AuditEvent{ID: uuid.New(), At: time.Now(), Actor: core.LocalActor(), Action: "silence.end", ResourceKind: "silence", ResourceID: "s"})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
 			asked := len(e.src.Heads())
 			grows("an entry that can't be read", c)
 			if c.did(c.requests, "failed") == 0 || len(e.src.Heads()) != asked || e.cursor("skipped") != "0" {
@@ -401,6 +407,7 @@ func TestAuditCopyBehind(t *testing.T) {
 		}
 
 		// What failed is skipped as too old: the next entry begins anew.
+		e.until("the clock that was ahead is reached", func() bool { return e.cursor("last_at < now()") == "true" })
 		e.says(&pulsusfake.LogsAnswer{Status: 503})
 		c = e.copier(7 * 24 * time.Hour)
 		e.write(0, time.Now())

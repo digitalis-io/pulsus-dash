@@ -156,6 +156,14 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if cfg.SelfTelemetry.Profiles.Enabled && cfg.SelfTelemetry.CredentialsRef.IsInline() {
 		logger.Warn("inline secret used", "key", "selftelemetry.credentials_ref")
 	}
+	// Those of the audit log's copy (ENT-019), likewise.
+	copyCredentials, err := cfg.AuditCopyCredentials(src)
+	if err != nil {
+		return fail(e, exitUsage, err.Error())
+	}
+	if cfg.AuditCopy.Enabled && cfg.AuditCopy.CredentialsRef.IsInline() {
+		logger.Warn("inline secret used", "key", "audit_copy.credentials_ref")
+	}
 	// Everything below that runs in this context, or in one made from it, is the server's own work and for no person: the
 	// loops see every board (#60 part E). A request has a context of its own, and is for whoever signed in.
 	ctx = store.WithSystem(ctx)
@@ -365,6 +373,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
+	audit := auditlog.New(db, loader)
 	// The alert history service is also the incident API (#695).
 	hist := history.New(db, loader, sec).WithLogger(logger)
 	srv := &http.Server{
@@ -376,7 +385,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Boards: boardSvc, BoardQueries: boardSvc.SharedPromQueries, BoardLogQueries: boardSvc.SharedLogQueries, Folders: boardSvc, BoardImports: boardSvc, BoardHistory: boardSvc, SavedQueries: savedqueries.New(db, az), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
 			AlertHistory: hist, AlertIncidents: hist, Silences: silenceapi.New(silenceapi.Options{DB: db, History: hist, Authz: az, Logger: logger}), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
-			AlertingStatus: status.Status, Retention: ret, AuditLog: auditlog.New(db, loader), Stopping: ctx,
+			AlertingStatus: status.Status, Retention: ret, AuditLog: audit, Stopping: ctx,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
 			Incidents:   incidents.NewSource(db),
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
@@ -403,6 +412,12 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, exitRuntime, err.Error())
 	}
 	defer stopProfiles()
+	stopCopy, err := startAuditCopy(ctx, cfg, copyCredentials, audit, install.BootstrapOrg, reg, logger)
+	if err != nil {
+		_ = ln.Close()
+		return fail(e, exitRuntime, err.Error())
+	}
+	defer stopCopy()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", addr)
