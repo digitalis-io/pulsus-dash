@@ -70,7 +70,16 @@ export function withSeriesColours(
     const beyond = !inside.has(key);
     return { key, labels, beyond, ...(colourIndex === undefined ? {} : { colourIndex }) };
   });
-  const settled = settleColours(xs);
+  return withColours(spec, xs, settleColours(xs));
+}
+
+/** `spec` with the `settled` colours of `xs`; `spec` itself where none moves. */
+export function withColours(
+  spec: VisSpec,
+  xs: readonly Coloured[],
+  settled: ReadonlyMap<string, number>,
+): VisSpec {
+  if (spec.kind !== 'line' && spec.kind !== 'bars') return spec;
   const moved = xs.flatMap((x) => {
     const i = settled.get(x.key);
     return i === undefined || i === seriesColourIndex(x) ? [] : [[x.key, i] as const];

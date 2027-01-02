@@ -94,6 +94,8 @@ export interface ResultCardProps {
   readonly tools?: ReactNode;
   /** Over the chart: that it is read for long, or was stopped. */
   readonly over?: ReactNode;
+  /** The menu of how many series show; false: the chart has none. */
+  readonly shownMenu?: ReactNode;
   /** How the answer was cut to its highest series, and the button that puts all of them together. */
   readonly top?: PlannedTop | undefined;
   readonly gather?: ReactNode;
@@ -384,8 +386,10 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               value={p.params.rank}
               planned={shown?.text === p.q ? shown.planned.rank : undefined}
               top={p.top}
+              isSaid={Boolean(p.shownMenu)}
               onChange={onRank}
             />
+            {p.shownMenu}
             <KindMenu
               value={merged !== null && p.params.vis === 'heatmap' ? 'auto' : p.params.vis}
               auto={p.auto}

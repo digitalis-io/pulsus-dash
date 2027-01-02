@@ -80,12 +80,27 @@ export function nameOf(text: string): string {
 export const seriesOf = (r: ExploreResult): readonly SeriesFrame[] =>
   r.kind === 'series' ? r.series : r.kind === 'scalar' ? [scalarSeries(r.scalar)] : [];
 
+/** `all`, each that had a colour before with it. */
+export const keptOn = (
+  all: readonly Coloured[],
+  kept: ReadonlyMap<string, number>,
+): readonly Coloured[] =>
+  kept.size === 0
+    ? all
+    : all.map(({ key, labels }) => {
+        const colourIndex = kept.get(key);
+        return { key, labels, ...(colourIndex === undefined ? {} : { colourIndex }) };
+      });
+
 /** The colours of all, those of each query before the next one's, also of those that aren't drawn just now. */
-function coloursOf(all: readonly (readonly Coloured[])[]): Map<string, number> {
+function coloursOf(
+  all: readonly (readonly Coloured[])[],
+  kept: ReadonlyMap<string, number>,
+): Map<string, number> {
   const out = new Map<string, number>();
   const before: Coloured[] = [];
   for (const mine of all) {
-    const settled = settleColours([...before, ...mine]);
+    const settled = settleColours([...before, ...keptOn(mine, kept)]);
     for (const { key, labels } of mine) {
       const colourIndex = settled.get(key) ?? 0;
       if (!out.has(key)) before.push({ key, labels, colourIndex });
@@ -95,10 +110,16 @@ function coloursOf(all: readonly (readonly Coloured[])[]): Map<string, number> {
   return out;
 }
 
-/** The answers as one; null when none of them has lines. A text for an answer has none. `hidden`: these keep their colours. */
+const NO_COLOURS: ReadonlyMap<string, number> = new Map();
+
+/**
+ * The answers as one; null when none of them has lines. A text for an answer has none. `hidden`: these keep their colours.
+ * `kept`: the colours that lines had before.
+ */
 export function mergeAnswers(
   answers: readonly Answer[],
   hidden: readonly Pick<Answer, 'letter' | 'result'>[] = [],
+  kept: ReadonlyMap<string, number> = NO_COLOURS,
 ): Merged | null {
   const drawn = answers.filter((a) => a.result.kind !== 'string');
   const [first] = drawn;
@@ -150,7 +171,10 @@ export function mergeAnswers(
     },
     lines,
     short,
-    colours: coloursOf(taken.map((x) => x.lines)),
+    colours: coloursOf(
+      taken.map((x) => x.lines),
+      kept,
+    ),
     unitOf: (key) => units.get(key) ?? { kind: 'none' },
     measures: drawn.map((a) => ({ at: a.at, unit: a.units.value, metric: nameOf(a.text) })),
   };

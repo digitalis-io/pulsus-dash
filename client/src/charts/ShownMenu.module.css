@@ -1,0 +1,30 @@
+/* How many of a chart's series are shown: a small menu among the others over a chart. It gives way before they do. */
+.menu {
+  flex: 0 1 auto;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.words,
+.by {
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+}
+
+/* By what they are ranked gives way first; what shows stays whole. */
+.by {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu > span:last-child {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+}

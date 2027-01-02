@@ -34,7 +34,7 @@ import type { QueryLanguage } from '../editor/lang/types';
 import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
-import { cutHeld, manyInError, manyOf, MOST_HELD, type Many } from './cut';
+import { canNarrow, cutHeld, manyInError, manyOf, MOST_HELD, type Many } from './cut';
 
 /** The frame plan of a string result, whatever the vis. */
 export const STRING_PLAN: FramePlan = { spec: null, data: null, notice: 'string' };
@@ -176,7 +176,10 @@ export function exploreRunKey(
   rate: boolean,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
-  rank: RankStat | null | readonly [rank: RankStat | null, by: RankStat, buckets: boolean] = null,
+  rank:
+    | RankStat
+    | null
+    | readonly [rank: RankStat | null, by: RankStat, buckets: boolean, most: number] = null,
   filters = '[]',
 ): readonly unknown[] {
   const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs, rank];
@@ -345,7 +348,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
             rate,
             { fromMs, toMs },
             stepMs,
-            most === null ? rank : [rank, by, buckets],
+            most === null ? rank : [rank, by, buckets, most],
             fJson,
           ),
     [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, most, by, buckets, fJson],
@@ -387,7 +390,9 @@ export function useExploreRun(a: RunInput): ExploreRun {
       const held = view === null ? null : store.peek(view);
       if (view !== null && held?.stale.length === 0) return fromAssembly(held, view, 0);
       // Of a whole answer nothing was cut, whatever it is ranked by now or drawn as.
-      return isWhole && mine?.run === askedRun ? mine.outcome : undefined;
+      if (mine?.run !== askedRun) return undefined;
+      // Nor is anything asked for to show fewer of what there is.
+      return isWhole || canNarrow(mine.outcome, { most, by, buckets }) ? mine.outcome : undefined;
     },
     placeholderData: (prev: RunOutcome | undefined, prevQuery) =>
       last !== null &&

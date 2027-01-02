@@ -68,6 +68,10 @@ import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns, type PanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
+import { shownView, type ShownOf } from '../../boards/panelTop';
+import { SHOWN, type Shown } from '../../boards/shown';
+import { usePanelShown } from './usePanelShown';
+import { ShownMenu } from '../../charts/ShownMenu';
 import { PanelAgeNote } from './PanelAgeNote';
 import {
   PanelInstantNote,
@@ -1561,6 +1565,11 @@ export const PanelFrame = memo(
   }),
 );
 
+/** What a board's panel can show of its series. */
+const BOARD_SHOWN = SHOWN.filter((x) => x !== 'range');
+/** With few series, all of which show, there is little to choose: the menu comes with the tools. */
+const isQuiet = (of: ShownOf, shown: Shown): boolean => shown === 'all' && of.n <= 10;
+
 /** A data panel: its run, header tools and chart body (today's panel, before widgets). */
 const DataPanelFrame = forwardRef<
   HTMLElement,
@@ -1631,9 +1640,18 @@ const DataPanelFrame = forwardRef<
     if (streamPanel) preloadLogStream();
   }, [streamPanel]);
   const title = usePanelTitle(panel);
-  const view = useMemo(
+  const whole = useMemo(
     () => colouredBy(panelView(run, panel.vis, title), panel.title),
     [run, panel.vis, title, panel.title],
+  );
+  const [shown, onShown] = usePanelShown();
+  const sources = run.outcome?.sources;
+  const { view, of: shownOf } = useMemo(
+    () => shownView(whole, shown, sources),
+    [whole, shown, sources],
+  );
+  const shownMenu = shownOf !== null && (
+    <ShownMenu {...shownOf} value={shown} choices={BOARD_SHOWN} title={title} onChange={onShown} />
   );
   const geo = useMemo(() => panelGeo(panel, run), [panel, run]);
   // A refresh over a shown outcome stays quiet: the chart follows it (no shimmer).
@@ -1889,153 +1907,164 @@ const DataPanelFrame = forwardRef<
           onOpenChange={onAlertsOpenChange}
           focusRule={focusRule}
         />
-        <div className={cx(styles['tools'])}>
-          <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />
-          {explore === null ? (
-            <IconButton
-              icon="square-arrow-out-up-right"
-              aria-label={t('panel.explore', { title })}
-              isDisabled
+        {/* The menu stands at the end, where the tools never cover it. */}
+        <div
+          className={cx(styles['headEnd'])}
+          data-head-end={shownOf === null ? 'none' : isQuiet(shownOf, shown) ? 'quiet' : 'menu'}
+        >
+          <div className={cx(styles['tools'])}>
+            <View3dTool
+              entry={view3d}
+              aria-label={t('panel.view3d', { title })}
+              origin={() => el}
             />
-          ) : (
-            <Link
-              to={explore}
-              className={cx(styles['tool'])}
-              aria-label={t('panel.explore', { title })}
-            >
-              <Icon name="square-arrow-out-up-right" />
-            </Link>
-          )}
-          <IconButton
-            icon="maximize-2"
-            aria-label={t('panel.fullScreen', { title })}
-            onPress={() => {
-              setFull(true);
-            }}
-          />
-          <RouterProvider
-            navigate={(to) => {
-              void navigate(to);
-            }}
-            useHref={useHref}
-          >
-            <MenuTrigger>
+            {explore === null ? (
               <IconButton
-                icon="ellipsis"
-                aria-label={t('panel.menu', { title })}
-                data-panel-menu=""
+                icon="square-arrow-out-up-right"
+                aria-label={t('panel.explore', { title })}
+                isDisabled
               />
-              <Popover placement="bottom end">
-                <Menu aria-label={t('panel.menu', { title })}>
-                  {mayEdit && (
-                    <>
+            ) : (
+              <Link
+                to={explore}
+                className={cx(styles['tool'])}
+                aria-label={t('panel.explore', { title })}
+              >
+                <Icon name="square-arrow-out-up-right" />
+              </Link>
+            )}
+            <IconButton
+              icon="maximize-2"
+              aria-label={t('panel.fullScreen', { title })}
+              onPress={() => {
+                setFull(true);
+              }}
+            />
+            <RouterProvider
+              navigate={(to) => {
+                void navigate(to);
+              }}
+              useHref={useHref}
+            >
+              <MenuTrigger>
+                <IconButton
+                  icon="ellipsis"
+                  aria-label={t('panel.menu', { title })}
+                  data-panel-menu=""
+                />
+                <Popover placement="bottom end">
+                  <Menu aria-label={t('panel.menu', { title })}>
+                    {mayEdit && (
+                      <>
+                        <MenuItem
+                          id="edit"
+                          onAction={() => {
+                            onEdit(panel.id);
+                          }}
+                        >
+                          {t('panel.editPanel')}
+                        </MenuItem>
+                        <MenuItem
+                          id="duplicate"
+                          isDisabled={readOnly}
+                          onAction={() => {
+                            onDuplicate(panel.id);
+                          }}
+                        >
+                          {t('panel.duplicate')}
+                        </MenuItem>
+                        <MenuItem
+                          id="remove"
+                          isDisabled={readOnly}
+                          onAction={() => {
+                            onRemove(panel.id);
+                          }}
+                        >
+                          {t('panel.remove')}
+                        </MenuItem>
+                      </>
+                    )}
+                    <MenuItem
+                      id="explore"
+                      {...(explore === null ? { isDisabled: true } : { href: explore })}
+                    >
+                      {t('panel.openExplore')}
+                    </MenuItem>
+                    <MenuItem
+                      id="copy"
+                      onAction={() => {
+                        // On the gesture (T08-021); a refused clipboard leaves nothing to undo.
+                        navigator.clipboard
+                          .writeText(primaryQuery(panel).text)
+                          .catch(() => undefined);
+                      }}
+                    >
+                      {t('panel.copyQuery')}
+                    </MenuItem>
+                    {alertRules.length > 0 && (
                       <MenuItem
-                        id="edit"
+                        id="alerts"
                         onAction={() => {
-                          onEdit(panel.id);
+                          onOpenRule(null);
                         }}
                       >
-                        {t('panel.editPanel')}
+                        {ta('alerts.overlay.menu', { n: alertRules.length })}
                       </MenuItem>
+                    )}
+                    <PanelAlertMenuItems panel={panel} />
+                    {tableLang !== null && (
                       <MenuItem
-                        id="duplicate"
-                        isDisabled={readOnly}
+                        id="table"
                         onAction={() => {
-                          onDuplicate(panel.id);
+                          setTable((on) => !on);
                         }}
                       >
-                        {t('panel.duplicate')}
+                        {t(table ? 'panel.menu.chart' : 'panel.menu.table')}
                       </MenuItem>
+                    )}
+                    {ghostLang === 'promql' && (
                       <MenuItem
-                        id="remove"
-                        isDisabled={readOnly}
+                        id="ghost"
                         onAction={() => {
-                          onRemove(panel.id);
+                          setGhost((on) => !on);
                         }}
                       >
-                        {t('panel.remove')}
+                        {t(ghost ? 'panel.menu.ghostOff' : 'panel.menu.ghostOn')}
                       </MenuItem>
-                    </>
-                  )}
-                  <MenuItem
-                    id="explore"
-                    {...(explore === null ? { isDisabled: true } : { href: explore })}
-                  >
-                    {t('panel.openExplore')}
-                  </MenuItem>
-                  <MenuItem
-                    id="copy"
-                    onAction={() => {
-                      // On the gesture (T08-021); a refused clipboard leaves nothing to undo.
-                      navigator.clipboard
-                        .writeText(primaryQuery(panel).text)
-                        .catch(() => undefined);
-                    }}
-                  >
-                    {t('panel.copyQuery')}
-                  </MenuItem>
-                  {alertRules.length > 0 && (
-                    <MenuItem
-                      id="alerts"
-                      onAction={() => {
-                        onOpenRule(null);
-                      }}
-                    >
-                      {ta('alerts.overlay.menu', { n: alertRules.length })}
-                    </MenuItem>
-                  )}
-                  <PanelAlertMenuItems panel={panel} />
-                  {tableLang !== null && (
-                    <MenuItem
-                      id="table"
-                      onAction={() => {
-                        setTable((on) => !on);
-                      }}
-                    >
-                      {t(table ? 'panel.menu.chart' : 'panel.menu.table')}
-                    </MenuItem>
-                  )}
-                  {ghostLang === 'promql' && (
-                    <MenuItem
-                      id="ghost"
-                      onAction={() => {
-                        setGhost((on) => !on);
-                      }}
-                    >
-                      {t(ghost ? 'panel.menu.ghostOff' : 'panel.menu.ghostOn')}
-                    </MenuItem>
-                  )}
-                  {categoryLang !== null && (
-                    <MenuItem
-                      id="anomaly"
-                      onAction={() => {
-                        setAnomaly((on) => !on);
-                      }}
-                    >
-                      {t(anomaly ? 'panel.menu.anomalyOff' : 'panel.menu.anomalyOn')}
-                    </MenuItem>
-                  )}
-                  {/* No time axis (T21-015): what a histogram receives and draws nothing for. */}
-                  {isHistogram && (
-                    <MenuItem id="na-crosshair" isDisabled>
-                      {t('hist.na.crosshair')}
-                    </MenuItem>
-                  )}
-                  {isHistogram && ghost && (
-                    <MenuItem id="na-ghost" isDisabled>
-                      {t('hist.na.ghost')}
-                    </MenuItem>
-                  )}
-                  {isHistogram && anomaly && (
-                    <MenuItem id="na-anomaly" isDisabled>
-                      {t('hist.na.anomaly')}
-                    </MenuItem>
-                  )}
-                </Menu>
-              </Popover>
-            </MenuTrigger>
-          </RouterProvider>
-          <PanelLayoutTool title={title} readOnly={readOnly} onKeyDown={onLayoutKey} />
+                    )}
+                    {categoryLang !== null && (
+                      <MenuItem
+                        id="anomaly"
+                        onAction={() => {
+                          setAnomaly((on) => !on);
+                        }}
+                      >
+                        {t(anomaly ? 'panel.menu.anomalyOff' : 'panel.menu.anomalyOn')}
+                      </MenuItem>
+                    )}
+                    {/* No time axis (T21-015): what a histogram receives and draws nothing for. */}
+                    {isHistogram && (
+                      <MenuItem id="na-crosshair" isDisabled>
+                        {t('hist.na.crosshair')}
+                      </MenuItem>
+                    )}
+                    {isHistogram && ghost && (
+                      <MenuItem id="na-ghost" isDisabled>
+                        {t('hist.na.ghost')}
+                      </MenuItem>
+                    )}
+                    {isHistogram && anomaly && (
+                      <MenuItem id="na-anomaly" isDisabled>
+                        {t('hist.na.anomaly')}
+                      </MenuItem>
+                    )}
+                  </Menu>
+                </Popover>
+              </MenuTrigger>
+            </RouterProvider>
+            <PanelLayoutTool title={title} readOnly={readOnly} onKeyDown={onLayoutKey} />
+          </div>
+          {shownMenu}
         </div>
         <StatNote store={statNote} title={title} />
         <PanelAbout description={panel.description} title={title} />
@@ -2096,6 +2125,7 @@ const DataPanelFrame = forwardRef<
         }
         note={
           <>
+            {shownMenu}
             <PanelAbout description={panel.description} title={title} />
             <PanelWideNote all={wide} />
             {ageNote(panel, view, run)}
@@ -2114,7 +2144,7 @@ const DataPanelFrame = forwardRef<
           <div className={cx(styles['fullBody'])}>
             <PanelBody
               title={title}
-              view={view}
+              view={whole}
               sizeMemo={alertSize}
               onNarrow={onNarrow}
               category={fullCategory}

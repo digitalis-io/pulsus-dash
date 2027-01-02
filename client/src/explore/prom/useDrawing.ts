@@ -18,8 +18,9 @@ import {
   type VisKind,
   type VisParam,
 } from '../../vis/autovis';
-import { distinctPlan } from '../../vis/distinctColours';
-import type { FramePlan } from '../../vis/framePlan';
+import { withColours } from '../../vis/distinctColours';
+import { framePlan, type FramePlan } from '../../vis/framePlan';
+import { settleColours } from '../../vis/settleColours';
 import type { PanelUnits } from '../../vis/units';
 import { STRING_PLAN, type ExploreRun } from '../useExploreRun';
 import { reading } from './asked';
@@ -27,6 +28,7 @@ import { drawnNow, queriesNow, type DrawnNow } from './nowDrawn';
 import {
   coverageOf,
   highestLast,
+  keptOn,
   mergedPlan,
   seriesOf,
   withEarlier,
@@ -34,6 +36,7 @@ import {
   withOneInTooltip,
   type Merged,
 } from './several';
+import { useKeptColours } from './useKeptColours';
 import { useEarlier, useMerged, useWhole, type EarlierLines, type Runs } from './useSeveral';
 import { tilesPlan } from './tiles';
 import { drawnUnits } from './valueUnit';
@@ -70,6 +73,8 @@ export interface Drawing {
   /** Of each line, when they aren't all in one unit. */
   readonly formats: FieldFormats | null;
   readonly plan: FramePlan | null;
+  /** Of the lines of one query, by key; null: there are several, or none. */
+  readonly colours: ReadonlyMap<string, number> | null;
   /** The highest last value on the axis on the left, where a limit begins. */
   readonly highest: number | null;
   readonly earlier: EarlierLines;
@@ -86,9 +91,24 @@ export function useDrawing(p: DrawingInput): Drawing {
     () => queriesNow(queries, each, runs, saidUnit),
     [queries, each, runs, saidUnit],
   );
-  const merged = useMerged(queries, mine);
+  // A line has its colour for as long as the queries stay, whatever comes and goes beside it.
+  const question = useMemo(
+    () => JSON.stringify(queries.map((q) => [q.letter, q.text, q.raw])),
+    [queries],
+  );
+  const [kept, keep] = useKeptColours(question);
+  const merged = useMerged(queries, mine, kept);
   const whole = useWhole(queries, each, merged, main);
   const { shown } = whole;
+  const colours = useMemo(
+    () =>
+      merged !== null || shown?.result.kind !== 'series'
+        ? null
+        : settleColours(keptOn(shown.result.series, kept)),
+    [merged, shown, kept],
+  );
+  const settled = merged?.colours ?? colours;
+  if (settled !== null && mine.every((q) => q.shown === null || q.isOwn)) keep(settled);
   const auto = useMemo((): AutoVis | null => {
     if (shown === null) return null;
     // Lines of several queries, or their numbers when each is one.
@@ -136,14 +156,19 @@ export function useDrawing(p: DrawingInput): Drawing {
       shown.result.kind === 'series' && shown.result.series.some((s) => s.key === isolatedKey);
     const tiles = (unit: Unit, formats: FieldFormats | null) =>
       vis === 'stat' && !isOne ? tilesPlan(shown.result, { title: o.title, unit, formats }) : null;
-    if (merged === null)
+    if (merged === null) {
+      const plan =
+        tiles(ownUnits.value, null) ?? framePlan(vis, shown.result, { ...o, units: ownUnits });
       return {
         plan:
-          tiles(ownUnits.value, null) ?? distinctPlan(vis, shown.result, { ...o, units: ownUnits }),
+          plan.data === null || colours === null || shown.result.kind !== 'series'
+            ? plan
+            : { ...plan, spec: withColours(plan.spec, shown.result.series, colours) },
         formats: null,
         units: ownUnits,
         scales: null,
       };
+    }
     const { plan, formats, scales } = mergedPlan(vis, merged, o);
     const value = scales.isOne ? scales.left : NO_UNIT;
     return {
@@ -152,7 +177,7 @@ export function useDrawing(p: DrawingInput): Drawing {
       units: { value, count: NO_UNIT },
       scales,
     };
-  }, [shown, vis, isolatedKey, ownUnits, merged]);
+  }, [shown, vis, isolatedKey, ownUnits, merged, colours]);
   const units = drawing?.units ?? ownUnits;
   const scales = drawing?.scales ?? null;
   const now = useMemo(
@@ -206,5 +231,18 @@ export function useDrawing(p: DrawingInput): Drawing {
       merged.result.series.filter((s) => left.has(merged.lines.get(s.key)?.at ?? -1)),
     );
   }, [merged, shown, now]);
-  return { merged, whole, auto, vis, units, now, formats, plan, highest, earlier, missing };
+  return {
+    merged,
+    whole,
+    auto,
+    vis,
+    units,
+    now,
+    formats,
+    plan,
+    colours,
+    highest,
+    earlier,
+    missing,
+  };
 }

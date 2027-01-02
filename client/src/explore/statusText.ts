@@ -51,16 +51,28 @@ const ms = (v: number): string => formatValue(v, { kind: 'time', base: 'ms' });
 
 const COUNT = new Intl.NumberFormat('en-GB');
 
+/** The series of all these answers: how many there are, and how many were sent. */
+export function seriesCounts(all: readonly RunOutcome[]): {
+  readonly n: number;
+  readonly drawn: number;
+  /** A source doesn't give all: there are `n` at least. */
+  readonly atLeast: boolean;
+  readonly isCut: boolean;
+} {
+  let [drawn, n, atLeast, isCut] = [0, 0, false, false];
+  for (const { result: r, planned } of all) {
+    const mine = r.kind === 'series' ? r.series.length : r.kind === 'scalar' ? 1 : 0;
+    drawn += mine;
+    n += planned.top?.series ?? mine;
+    isCut ||= planned.top !== undefined;
+    atLeast ||= planned.top?.partial === true;
+  }
+  return { n, drawn, atLeast, isCut };
+}
+
 /** How many series show: `60 of 412` of an answer that was cut, `60 of at least 5,000` where the source doesn't give all. */
 export function seriesCount(all: readonly RunOutcome[]): string {
-  let [shown, of, isPartial, isCut] = [0, 0, false, false];
-  for (const { result: r, planned } of all) {
-    const n = r.kind === 'series' ? r.series.length : r.kind === 'scalar' ? 1 : 0;
-    shown += n;
-    of += planned.top?.series ?? n;
-    isCut ||= planned.top !== undefined;
-    isPartial ||= planned.top?.partial === true;
-  }
+  const { n: of, drawn: shown, atLeast: isPartial, isCut } = seriesCounts(all);
   const n = COUNT.format(shown);
   return isCut
     ? t('explore.status.of', {

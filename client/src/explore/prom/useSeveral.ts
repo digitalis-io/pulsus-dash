@@ -68,8 +68,12 @@ export function useRuns({ queries, runs, inputs, ...common }: SeveralInput): Run
   return useMemo(() => byLetter(queries, [a, b, c, d, e, f]), [queries, a, b, c, d, e, f]);
 }
 
-/** The lines of all of them, once at least one has answered; null for a query alone. `now`: what each has. */
-export function useMerged(queries: readonly PromQuery[], now: readonly QueryNow[]): Merged | null {
+/** The lines of all of them, once at least one has answered; null for a query alone. `now`: what each has; `kept`: their colours until now. */
+export function useMerged(
+  queries: readonly PromQuery[],
+  now: readonly QueryNow[],
+  kept: ReadonlyMap<string, number>,
+): Merged | null {
   // What a query showed before it was hidden, for its colours.
   const [seen, setSeen] = useState<ReadonlyMap<string, RunOutcome>>(new Map());
   const held = new Map(
@@ -91,8 +95,9 @@ export function useMerged(queries: readonly PromQuery[], now: readonly QueryNow[
         const before = q.hidden ? seen.get(q.letter) : undefined;
         return before === undefined ? [] : [{ letter: q.letter, result: before.result }];
       }),
+      kept,
     );
-  }, [queries, now, seen]);
+  }, [queries, now, seen, kept]);
 }
 
 /** The query that the chart is about where it needs one: that in hand, or the only one that has a text. */

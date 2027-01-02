@@ -7,7 +7,8 @@ import type { RankStat } from '../data/decode';
 import type { SeriesFrame } from '../data/frames';
 import { plannedAs } from '../test/exploreTestKit';
 import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
-import { cutHeld, manyInError, manyOf, statOf } from './cut';
+import { cutHeld, manyInError, manyOf } from './cut';
+import { statOf } from '../vis/highest';
 import type { RunOutcome } from './useExploreRun';
 
 const frame = (labels: Record<string, string>, values: number[]): SeriesFrame => ({

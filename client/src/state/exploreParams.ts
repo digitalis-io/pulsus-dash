@@ -1,11 +1,12 @@
 /**
  * The Explore keys of the URL search (IA-022, plan #63 §3.5): `q` (the query), `vis` (an override
  * of the auto vis), `rate` (`off` turns the rate rewrite off) and `rank` (a stable top-k's
- * statistic, #543; mean, the default, is omitted). With `contextSearch.ts` this is
+ * statistic, #543; mean, the default, is omitted) and `shown` (how many series show, VIZ-153). With `contextSearch.ts` this is
  * the only reader and writer of these keys (ADR-0017). Reading defaults and canonicalises; writing
  * omits default values and keeps every pair sorted by key, as `readContextSearch` sorts the rest.
  */
 import { RANK_BY, type RankBy } from '../boards/rank';
+import { SHOWN, type Shown } from '../boards/shown';
 import type { VisParam } from '../vis/autovis';
 import {
   contextSearchString,
@@ -21,6 +22,8 @@ export interface ExploreParams {
   readonly vis: VisParam;
   readonly rate: 'auto' | 'off';
   readonly rank: RankBy;
+  /** How many of the series show; absent: nobody has chosen. */
+  readonly shown?: Shown;
 }
 
 export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({
@@ -30,7 +33,7 @@ export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({
   rank: 'mean',
 });
 
-export const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate'];
+export const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate', 'shown'];
 /** The kinds of chart that the address takes. */
 export const VIS_VALUES = [
   'line',
@@ -44,18 +47,20 @@ export const VIS_VALUES = [
 
 /**
  * `q`: the first value, and `more` the others; `vis`: the first valid value, else `auto`; `rate`: `off` if the first value
- * is; `rank`: the first value when it is one, else `mean`.
+ * is; `rank`: the first value when it is one, else `mean`; `shown`: the first value when it is one.
  */
 export function readExploreParams(rest: readonly SearchParamPair[]): ExploreParams {
   const values = (key: string) => rest.filter(([k]) => k === key).map(([, v]) => v);
   const vis = values('vis').flatMap((v) => VIS_VALUES.find((k) => k === v) ?? [])[0] ?? 'auto';
   const [q = '', ...more] = values('q');
+  const shown = SHOWN.find((s) => s === values('shown')[0]);
   return {
     q,
     ...(more.length > 0 ? { more } : {}),
     vis,
     rate: values('rate')[0] === 'off' ? 'off' : 'auto',
     rank: RANK_BY.find((r) => r === values('rank')[0]) ?? 'mean',
+    ...(shown === undefined ? {} : { shown }),
   };
 }
 
@@ -71,6 +76,7 @@ export function writeExploreParams(
   if (p.vis !== 'auto') out.push(['vis', p.vis]);
   if (p.rate === 'off') out.push(['rate', 'off']);
   if (p.rank !== 'mean') out.push(['rank', p.rank]);
+  if (p.shown !== undefined) out.push(['shown', p.shown]);
   // Array.prototype.sort is stable; `<` compares UTF-16 code units, as `readContextSearch`.
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }

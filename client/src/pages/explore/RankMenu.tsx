@@ -27,6 +27,8 @@ export interface RankMenuProps {
   readonly planned: PlannedRank | undefined;
   /** How the answer was cut to its highest series; undefined: it is whole. */
   readonly top?: PlannedTop | undefined;
+  /** The menu of how many series show says how the answer was cut. */
+  readonly isSaid?: boolean;
   readonly onChange: (by: RankBy) => void;
 }
 
@@ -92,7 +94,7 @@ export function RankMenu(given: RankMenuProps): JSX.Element | null {
   }
   const words = wordsOf(p);
   if (!isOwn)
-    return (
+    return given.isSaid === true ? null : (
       <span className={cx(styles['outcome'])} data-rank-note="">
         {words}
       </span>

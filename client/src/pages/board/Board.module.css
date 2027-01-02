@@ -341,8 +341,50 @@
   overflow-clip-margin: var(--space-1);
 }
 
-.panelHeader:has(> .about) > .tools {
+.panelHeader:has(> .about) .tools,
+.panelHeader:has(> .about) .headEnd[data-head-end='quiet'] {
   inset-inline-end: calc(var(--space-1) + var(--size-target-min));
+}
+
+/* The tools, and after them the menu of how many series show. Without the menu the tools lie over the header's end. */
+.headEnd[data-head-end='none'] {
+  display: contents;
+}
+
+.headEnd {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+}
+
+/* Where the menu always shows, the tools end before it: they cover the title's end, never the menu. */
+.headEnd[data-head-end='menu'] {
+  position: relative;
+}
+
+.panelHeader .headEnd[data-head-end='menu'] > .tools {
+  inset-inline-end: 100%;
+}
+
+/* With few series it comes and goes with the tools. */
+.headEnd[data-head-end='quiet'] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-1);
+  background: var(--surface-1);
+  opacity: 0;
+  transition: opacity var(--motion-quick) var(--motion-easing-out);
+}
+
+.headEnd[data-head-end='quiet'] > .tools {
+  position: static;
+}
+
+.panel:hover .headEnd[data-head-end='quiet'],
+.panel:focus-within .headEnd[data-head-end='quiet'] {
+  opacity: 1;
 }
 
 /* The sign of a small stat's notes stands there too, before the description's button. */
@@ -354,7 +396,7 @@
   padding-inline-end: calc(var(--space-2) + var(--size-target-min) * 2);
 }
 
-.panelHeader:has(> .statNote ~ .about) > .tools {
+.panelHeader:has(> .statNote ~ .about) .tools {
   inset-inline-end: calc(var(--space-1) + var(--size-target-min) * 2);
 }
 

@@ -20,11 +20,14 @@ import { useSessionTenant } from '../../../alerts/boardAlerts';
 import { useExploreAlerts } from '../../../alerts/exploreAlerts';
 import { ApiContext, useApi } from '../../../app/providers';
 import type { RankBy } from '../../../boards/rank';
+import { choosesShown, mostOf, SHOWN, USUAL_ON_PAGE, type Shown } from '../../../boards/shown';
+import { ShownMenu } from '../../../charts/ShownMenu';
 import { perStep } from '../../../data/perStep';
 import { chartGrid } from '../../../data/step';
 import type { PromQLEditorHandle } from '../../../editor/PromQLEditor';
 import type { Diagnostic } from '../../../editor/lang/types';
 import { marksTime } from '../../../engine/canvas2d/layout';
+import { MAX_SERIES } from '../../../engine/canvas2d/limits';
 import { earlierKey, highestLast, seriesOf } from '../../../explore/prom/several';
 import {
   asksOf,
@@ -62,7 +65,7 @@ import {
   type SortColumn,
   type SortState,
 } from '../../../explore/seriesRows';
-import { outcomeText, seriesCount } from '../../../explore/statusText';
+import { outcomeText, seriesCount, seriesCounts } from '../../../explore/statusText';
 import { useEditorModules } from '../../../explore/useEditorModules';
 import { useElementWidth } from '../../../explore/useElementWidth';
 import { runnable, type Refusal, type RunInputs } from '../../../explore/useExploreRun';
@@ -129,8 +132,13 @@ const NO_FIT: PromFit = {
   empties: null,
 };
 
+/** What can be chosen of a query's series. */
+const CHOICES = SHOWN.filter((x) => x !== 'range');
+/** The kinds that the choice isn't for have as many series as the page shows by itself. */
+const NOT_CHOSEN: readonly VisParam[] = ['heatmap', 'stat', 'barchart', 'pie', 'stateTimeline'];
 /** The most series drawn of each query: of more the highest (T07-043). */
-const MOST_LINES = 60;
+const mostLines = (vis: VisParam, shown: Shown | undefined): number =>
+  mostOf(NOT_CHOSEN.includes(vis) ? USUAL_ON_PAGE : (shown ?? USUAL_ON_PAGE)) ?? MAX_SERIES;
 
 /** The lists that fold. */
 const LISTS = ['metric', 'label', 'value'] as const;
@@ -282,7 +290,7 @@ function PromView(): JSX.Element {
     filters,
     vis: isSeveral && params.vis === 'heatmap' ? 'auto' : params.vis,
     rankBy: params.rank,
-    most: MOST_LINES,
+    most: mostLines(params.vis, params.shown),
     lines: isSeveral,
   });
   const run = each[hand] ?? each[0];
@@ -374,6 +382,12 @@ function PromView(): JSX.Element {
     },
     [set],
   );
+  const onShown = useCallback(
+    (shown: Shown) => {
+      set({ shown }, { replace: true });
+    },
+    [set],
+  );
   const onSort = useCallback((column: SortColumn) => {
     setSort((s) => nextSort(s, column));
   }, []);
@@ -406,6 +420,7 @@ function PromView(): JSX.Element {
     units,
     formats,
     plan,
+    colours,
     highest,
     earlier,
     missing,
@@ -510,9 +525,16 @@ function PromView(): JSX.Element {
       });
       return problemRows(named, sort, undefined);
     }
-    const mine = shortNames(seriesRows(shown.result, null, parts), shown.result);
+    const inColour =
+      parts.length > 0 || colours === null || shown.result.kind !== 'series'
+        ? parts
+        : shown.result.series.map(({ key, labels }) => {
+            const colourIndex = colours.get(key);
+            return { key, labels, ...(colourIndex === undefined ? {} : { colourIndex }) };
+          });
+    const mine = shortNames(seriesRows(shown.result, null, inColour), shown.result);
     return problemRows(mine, sort, problem);
-  }, [shown, sort, problem, pie, model, merged, vis, plan]);
+  }, [shown, sort, problem, pie, model, merged, vis, plan, colours]);
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
     () =>
@@ -664,7 +686,22 @@ function PromView(): JSX.Element {
       onStop={total.stop}
     />
   ) : null;
-  const counted = seriesCount(drawnQueries.flatMap((x) => x.shown ?? []));
+  const outcomes = drawnQueries.flatMap((x) => x.shown ?? []);
+  const counted = seriesCount(outcomes);
+  const counts = seriesCounts(outcomes);
+  // Without a choice made, more than so many are cut, and of fewer all show.
+  const shownMenu = choosesShown(vis) && counts.n > 1 && (
+    <ShownMenu
+      value={params.shown ?? (counts.isCut ? USUAL_ON_PAGE : 'all')}
+      n={counts.n}
+      drawn={counts.drawn}
+      atLeast={counts.atLeast}
+      each={outcomes.length > 1}
+      by={cutOf(drawnQueries[at])?.by ?? 'mean'}
+      choices={CHOICES}
+      onChange={onShown}
+    />
+  );
 
   const pairsOf = useCallback((w: string) => writePromAsks(rest, asksOf(w)), [rest]);
   const savedQueries = useSavedQueries({
@@ -963,6 +1000,7 @@ function PromView(): JSX.Element {
               chartRef={chartRef}
               tools={save.board}
               over={over}
+              shownMenu={shownMenu}
               top={cutOf(drawnQueries[at])}
               gather={at < 0 ? null : gatherButton(at, cutText)}
               counted={counted}
