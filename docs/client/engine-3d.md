@@ -65,11 +65,11 @@ whole-notch vertical wheel dollies; a pinch (a wheel with Ctrl, as browsers send
 `dismiss` for `Esc` and the overlay) as it is asked, then `pulsus 3d: close hidden in <ms> ms` once
 the modal is gone and `pulsus 3d: close teardown in <ms> ms` once the frame is disposed, both from
 the press. A slow close on a user's machine can be reported by pasting these lines. The
-`e2e:workspace-3d close` spec gates the modal going by the second frame after the press and gone
-within 250 ms of that frame, and gone within 300 ms of the press (under 50 ms under
-reduced motion) on the 2,000-lane fleet with its glow at device scale 1.5, and covers closes
-mid-morph, after and during an orbit drag, over a hovered lane, ten in a row, and with mouse, touch
-and pen at device scales 1.25 and 1.5. The view controller never restarts a running morph's clock
+`e2e:workspace-3d close` spec holds the 2,000-lane fleet, with its glow at device scale 1.5, to the
+whole time alone: gone within 300 ms of the press, under 50 ms under reduced motion. The other closes
+are held to their steps: the modal is going by the second frame after the press, within 300 ms of it,
+and gone within 250 ms of that frame. They are mid-morph, after and during an orbit drag and a pan,
+over a hovered lane, ten in a row, and with mouse, touch and pen at device scales 1.25 and 1.5. The view controller never restarts a running morph's clock
 when it is asked for the same view again (the earlier close waited on the morph back, which a
 host's re-renders kept restarting).
 
