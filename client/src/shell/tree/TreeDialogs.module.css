@@ -38,6 +38,8 @@
 
 .actions {
   display: flex;
+  /* At the bottom, also of a dialog that is held as high as it was. */
+  margin-top: auto;
   justify-content: flex-end;
   gap: var(--space-2);
 }

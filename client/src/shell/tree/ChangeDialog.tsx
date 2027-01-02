@@ -62,6 +62,7 @@ export function ChangeDialog({
   icon,
   primary,
   disabled = false,
+  isLoading = false,
   question: asks = null,
   isAsked = false,
   send,
@@ -75,6 +76,8 @@ export function ChangeDialog({
   /** With a question it has words of its own, as it then is another button. */
   primary: string;
   disabled?: boolean;
+  /** What it shows is read anew after a refusal: until that is there it stays as high as it was. */
+  isLoading?: boolean;
   /** What the press agrees to, when that isn't what the dialog opened with; null: nothing. Its texts come before the press. */
   question?: string | readonly string[] | null;
   /** The server has asked it before the dialog was there: it has the focus from the start. */
@@ -121,12 +124,21 @@ export function ChangeDialog({
       toRefusal(line.current);
     });
   }, [refusals]);
+  const form = useRef<HTMLFormElement>(null);
+  /** How high it was at the last press: a dialog that gets lower goes away from under a double click. */
+  const [height, setHeight] = useState<number>();
+  /** When the last press was refused, or what there is to see since then came. */
+  const changed = useRef(-Infinity);
+  useLayoutEffect(() => {
+    if (refusals > 0) changed.current = performance.now();
+  }, [refusals, isLoading]);
   /** Another element once it may be pressed: no press that began before goes on there. While it is sent it is the same, and keeps the focus. */
   const button = `${primary} ${String(mayAnswer)}`;
   const go = (): void => {
     if (sent.current || disabled || !mayAnswer) return;
     sent.current = true;
     setPressed(button);
+    setHeight(form.current?.offsetHeight);
     setAnswer(true);
     setByButton(!(document.activeElement instanceof HTMLInputElement));
     // Who has closed the dialog meanwhile isn't told here.
@@ -154,11 +166,17 @@ export function ChangeDialog({
       icon={icon}
       isOpen
       scrolls={body !== undefined}
+      // The second press of a double click isn't for the ground either, if the dialog has become lower.
+      closesOnPressOutside={() => performance.now() - changed.current >= ANSWER_MS}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
     >
       <form
+        ref={form}
+        {...(height !== undefined && (pressed !== null || isLoading)
+          ? { style: { minHeight: height } }
+          : {})}
         role="presentation"
         className={cx(styles['form'])}
         onKeyDownCapture={onKeyDown}
