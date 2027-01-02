@@ -350,10 +350,12 @@ describe('unit:panel-shown, of charts whose lines are drawn in several ways', ()
     );
   });
 
-  it.each([{}, { lineWidth: 3 }])(
-    'lines of the right axis stay plain when a top leaves none on the left (own style: %o)',
+  it.each([null, { lineWidth: 3 }])(
+    'lines of the right axis stay plain when a top leaves none on the left (styles on the left: %o)',
     (style) => {
-      const vis = line([{ match: regex('tx.*'), set: { axisPlacement: 'right', style } }]);
+      const right = { match: regex('tx.*'), set: { axisPlacement: 'right' } } as const;
+      const left = style === null ? [] : [{ match: regex('rx.*'), set: { style } }];
+      const vis = line([right, ...left]);
       const { whole, view } = show(vis, 'top10');
       const styles = (v: typeof view) =>
         v.data.kind === 'series'
