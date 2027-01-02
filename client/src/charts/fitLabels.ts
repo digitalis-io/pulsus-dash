@@ -16,6 +16,8 @@ export function fitLabels(tip: HTMLElement, room = rooms.get(tip) ?? Infinity): 
   if (box === null || more === null) return;
   const rows = [...box.querySelectorAll<HTMLElement>('[data-label-row]')];
   for (const r of rows) r.hidden = false;
+  const first = rows[0]?.lastElementChild as HTMLElement | null | undefined;
+  first?.style.removeProperty('--lines');
   const total = Number(box.dataset['labels']);
   const count = (shown: number): void => {
     more.textContent = shown < total ? t('chart.tooltip.labelsMore', { count: total - shown }) : '';
@@ -32,6 +34,17 @@ export function fitLabels(tip: HTMLElement, room = rooms.get(tip) ?? Infinity): 
   rows.forEach((r, i) => {
     r.hidden = i >= shown;
   });
+  if (shown === 0 && first != null) {
+    // A card without any label says nothing of its line: the first one in as many rows as there are.
+    const lines = Math.floor(
+      (room - tip.offsetHeight) / parseFloat(getComputedStyle(first).lineHeight),
+    );
+    if (lines >= 1) {
+      first.style.setProperty('--lines', String(lines));
+      rows[0]?.removeAttribute('hidden');
+      shown = 1;
+    }
+  }
   count(shown);
 }
 

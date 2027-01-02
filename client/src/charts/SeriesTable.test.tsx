@@ -67,7 +67,7 @@ describe('SeriesTable', () => {
     const pod = 'payments-checkout-service-7d9f8b6c5-x2k90';
     const rows = [
       { ...row(0), short: `pod: ${pod}, container: web, id: /a…b, node: n1`, brief: 'x2k90, web' },
-      { ...row(1), short: 'pod: a, container: web' },
+      { ...row(1), short: 'pod: a, db: b' },
       row(2),
     ];
     for (const onIsolate of [vi.fn(), null]) {

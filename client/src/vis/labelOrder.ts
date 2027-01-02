@@ -28,8 +28,11 @@ const isLong = (name: string, value: string): boolean =>
 const BESIDE = 4;
 const ENDS_LEAST = 2;
 
-/** `values`, which one cut would make the same, with what differs in them; null where that is too long for `max`. */
-function keepApart(values: readonly string[], max: number): string[] | null {
+/**
+ * `values`, which one cut would make the same, with what differs in them: all of it, or where that is too long for `max` the
+ * first place that does, for those that are the same there the next one.
+ */
+function keepApart(values: readonly string[], max: number): string[] {
   const all = values.map((v) => Array.from(v));
   const [one = []] = all;
   const least = Math.min(...all.map((v) => v.length));
@@ -40,7 +43,21 @@ function keepApart(values: readonly string[], max: number): string[] | null {
   const most = Math.max(...all.map((v) => v.length)) - from - after;
   // Both ends and two marks beside it.
   const room = max - most - 2;
-  if (room < ENDS_LEAST) return null;
+  if (room < ENDS_LEAST) {
+    const head = Math.floor((max - 2) / 4);
+    const wide = max - 2 - 2 * head;
+    const at = Math.max(0, from - Math.min(BESIDE, Math.floor(wide / 4)));
+    const places = all.map((v) => v.slice(at, at + wide).join(''));
+    const cut = (v: readonly string[], place: string): string =>
+      `${v.slice(0, Math.min(head, at)).join('')}…${place}…${v.slice(-head).join('')}`;
+    // Fewer than all: at `from` they aren't all the same.
+    return all.map((v, i) => {
+      const alike = values.filter((_, k) => places[k] === places[i]);
+      const own =
+        alike.length < 2 ? undefined : keepApart(alike, max)[alike.indexOf(values[i] ?? '')];
+      return own ?? cut(v, places[i] ?? '');
+    });
+  }
   const beside = Math.min(BESIDE, Math.floor((room - ENDS_LEAST) / 2));
   const left = Math.max(0, from - beside);
   const right = Math.max(0, after - beside);
@@ -63,7 +80,7 @@ function cutApart(values: readonly string[], maxOf: (v: string) => number): Map<
   for (const group of same.values()) {
     if (group.length < 2) continue;
     const kept = keepApart(group, Math.min(...group.map(maxOf)));
-    group.forEach((v, i) => out.set(v, kept?.[i] ?? v));
+    group.forEach((v, i) => out.set(v, kept[i] ?? v));
   }
   // Whatever still reads the same is whole.
   return new Set(out.values()).size === out.size ? out : new Map(values.map((v) => [v, v]));

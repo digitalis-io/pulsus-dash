@@ -189,19 +189,18 @@ export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readon
       differ.length === 1 ? l.value : `${nameOf(l.name)}: ${l.value}`;
     const short = inOrder(labels, differ, shown).map(named).join(', ');
     if (short === '') return row;
-    const own = few.map((name) => ({ name, value: brief(name, labels[name] ?? '') || '–' }));
-    const [one] = own;
+    // Without their names, which would push the ends of the values out.
+    const own = few.map((name) => brief(name, labels[name] ?? '') || '–');
     return {
       ...row,
       short,
-      brief:
-        own.length === 1 && one !== undefined ? named(one) : own.map((l) => l.value).join(', '),
+      brief: own.join(', '),
     };
   });
 }
 
 /** The letters of a value in `brief`: of the only label, or of each of several. */
-const BRIEF_ONE = 20;
+const BRIEF_ONE = 18;
 const BRIEF_EACH = 12;
 
 /** The first of `differ`, in the order in which they are named, that tell `all` apart together. */

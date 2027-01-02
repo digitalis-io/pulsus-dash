@@ -110,11 +110,13 @@ describe('unit:label-order', () => {
     expect([0, 1, 2].map(card)).toEqual(cut);
   });
 
-  it('what differs at length is whole, and no two different values ever read the same', () => {
+  it('what differs at length shows in part, and no two different values ever read the same', () => {
     const a = `${'x'.repeat(50)}${'a'.repeat(70)}${'y'.repeat(50)}`;
     const b = a.replaceAll('a', 'b');
     const shown = shownValues([{ path: a }, { path: b }]);
-    expect([shown('path', a), shown('path', b)]).toEqual([a, b]);
+    const cut = [shown('path', a), shown('path', b)];
+    expect(cut[0]).not.toBe(cut[1]);
+    for (const v of cut) expect(v.length).toBeLessThanOrEqual(72);
     let seed = 7;
     const next = (n: number): number => (seed = (seed * 48_271) % 2_147_483_647) % n;
     for (let round = 0; round < 300; round++) {
@@ -140,8 +142,8 @@ describe('unit:label-order', () => {
     const long = { pod: `${POD}0`, id: `${ID}a` };
     // The pod is enough.
     expect(briefs(long, { pod: `${POD}1`, id: `${ID}b` })).toEqual([
-      'payments-c…5-x2k90',
-      'payments-c…5-x2k91',
+      'payments-ch…-x2k90',
+      'payments-ch…-x2k91',
     ]);
     // Two containers of one pod, among others.
     const two = briefs(
@@ -157,8 +159,8 @@ describe('unit:label-order', () => {
     const pods = ['0', '1'].map((k) => ({ kubernetes_pod_name: `${POD}${k}`, uid: k }));
     const r = resultOf(...pods);
     expect(shortNames(seriesRows(r), r).map((x) => x.brief)).toEqual([
-      'payments-c…5-x2k90',
-      'payments-c…5-x2k91',
+      'payments-ch…-x2k90',
+      'payments-ch…-x2k91',
     ]);
   });
 
