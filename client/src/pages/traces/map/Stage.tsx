@@ -25,7 +25,8 @@ import { reducedMotion, subscribeMotion } from '../../../theme/motion';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
 import { around, isBad, isHinted, isMaybe, type MapBox, type MapLine } from './boxes';
-import { curve, nearest, pointAt, width } from './curves';
+import { chipsOf, type Chip, type ChipOf } from './chips';
+import { curve, nearest, width } from './curves';
 import { placed, type Column, type Placed, type Rect } from './layout';
 import { DASH_LENGTH, paintLines, type DrawnLine, type LineState } from './paintLines';
 import { specOf, standingOf } from './scene';
@@ -117,6 +118,24 @@ export function drawnLines(lines: readonly MapLine[], at: Placed): DrawnLine[] {
       { from: l.from, to: l.to, curve: curve(a, b), px: width(l.rate, most), isBad: isBad(l) },
     ];
   });
+}
+
+const lineKey = (l: { readonly from: string; readonly to: string }): string => `${l.from}\n${l.to}`;
+/** The failing ones that have their share beside them: those with the most calls. */
+export function badLines(
+  lines: readonly MapLine[],
+  drawn: readonly DrawnLine[],
+): (ChipOf & { readonly of: DrawnLine })[] {
+  const failed = new Map(lines.map((l) => [lineKey(l), l.failed]));
+  return drawn
+    .filter((l) => l.isBad)
+    .sort((a, b) => b.px - a.px)
+    .slice(0, CHIPS)
+    .map((of) => {
+      const key = lineKey(of);
+      const text = tm('chip.bad', { n: percent(failed.get(key) ?? 0) });
+      return { key, text, curve: of.curve, of };
+    });
 }
 
 const AROUND = 12;
@@ -256,16 +275,12 @@ export function Stage(p: StageProps): JSX.Element {
     setOver({ key: null, into: null });
     setTip(null);
   };
-  const bad = useMemo(
-    () =>
-      drawn
-        .filter((l) => l.isBad)
-        .sort((a, b) => b.px - a.px)
-        .slice(0, CHIPS),
-    [drawn],
+  const bad = useMemo(() => badLines(lines, drawn), [lines, drawn]);
+  // Where they stand goes by where they stood.
+  const [chips, setChips] = useState<{ readonly of: typeof bad; readonly all: readonly Chip[] }>(
+    () => ({ of: bad, all: chipsOf(bad, at) }),
   );
-  const failedOf = (l: DrawnLine): number =>
-    lines.find((x) => x.from === l.from && x.to === l.to)?.failed ?? 0;
+  if (chips.of !== bad) setChips({ of: bad, all: chipsOf(bad, at, chips.all) });
 
   const standing = useMemo(
     () => standingOf(columns, lines, at, size.w, theme),
@@ -340,11 +355,11 @@ export function Stage(p: StageProps): JSX.Element {
             />
           )),
         )}
-        {bad.map((l) => {
-          const [x, y] = pointAt(l.curve, 0.5);
+        {bad.map((l, i) => {
+          const { x = 0, y = 0 } = chips.all[i] ?? {};
           return (
             <span
-              key={`${l.from}\n${l.to}`}
+              key={l.key}
               ref={(el) => {
                 cssVar('--x', String(Math.round(x)))(el);
                 cssVar('--y', String(Math.round(y)))(el);
@@ -352,11 +367,12 @@ export function Stage(p: StageProps): JSX.Element {
               className={cx(
                 styles['chip'],
                 StateEncoding.failing.className,
-                stateOf(l) === 'dim' && styles['dim'],
+                stateOf(l.of) === 'dim' && styles['dim'],
               )}
+              data-chip={l.key}
               aria-hidden="true"
             >
-              {tm('chip.bad', { n: percent(failedOf(l)) })}
+              {l.text}
             </span>
           );
         })}

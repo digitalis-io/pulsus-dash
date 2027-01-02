@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.324-rc · 2027-01-02 |
+| **Version** | 1.325-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -821,6 +821,7 @@ the merge train), nightly (release blocker).
 | `prop:map-truth` | T23-047, SRF-087: thousands of made-up small answers with what is down, slow, called seldom, failing for its callers only, or maybe called: the sentence, the boxes, the list, the table, joined boxes, what joins them after reads that failed, and the columns after some refreshes, against one plain account of what is true |
 | `unit:map-ways` | SRF-087: the queries that a box or a line leads to, from any query: just those of its requests that go through it, judged by what each finds |
 | `unit:map-page` | SRF-085, SRF-087: the page of the map in words: a box, a line, where they lead, keys, another attribute, the table, what is missing, late or failed |
+| `unit:map-chips` | T23-047: the share of a failing call is on its own line, on no name of a box and in the picture, over thousands of made-up maps; where its line stays it stays; hundreds of calls are no work |
 | `unit:map-scene` | ADR-0100, T23-047: the map standing: lying it is the 2D picture to the px, a floor for each column, no two boxes in one place, where calls leave and come in |
 | `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL and the TraceQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
@@ -1455,7 +1456,7 @@ the merge train), nightly (release blocker).
 | `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
 | `e2e:trace-page` | SRF-042, SRF-086, T23-042 to T23-044, T09-023: on the stub, lanes and rows: the wheel, a drag and its run-out, a press, a double-click, buttons, bar and keys; the view, split and step of the address; the traces with faults; axe in both themes; a phone | PR | yes |
 | `e2e:trace-page-http` | SRF-042, SRF-086, T04-020: the page of one trace through the server, over the made-up source: each named trace says word for word what it says on the stub, one over the limits says so, an unknown id isn't found | PR | yes |
-| `e2e:service-map` | SRF-087, T23-047: on the stub, from the menu: a box and a line by pointer, all of it by keys alone, no box moves when one is chosen, 264 boxes joined, what runs and when it doesn't, axe in both themes, a phone | PR | yes |
+| `e2e:service-map` | SRF-087, T23-047: on the stub, from the menu: a box and a line by pointer, all of it by keys alone, no box moves when one is chosen, the shares of failing calls on no name at three widths, 264 boxes joined, what runs and when it doesn't, axe in both themes, a phone | PR | yes |
 | `e2e:service-map-http` | SRF-085, SRF-087, T07-039: the map through the server over the made-up source: counted, as a sample, and with another attribute for what records nothing | PR | yes |
 | `golden:service-map` | T23-047: the map whole and with a box chosen in both themes, with joined boxes, and on a phone | PR | yes |
 | `e2e:landscape` | ADR-0100, T23-047: the map of calls standing, on the engine: it stands up, is pressed and turned, lies down with what was chosen, and stands at once the next time | PR (engine suite) | yes |
@@ -2550,3 +2551,4 @@ Meta-testing:
 | 1.322-rc | 2027-01-02 | #992: §7.1 `itest:policy-audit`; `unit:audit-exactly` what an entry tells beside its document |
 | 1.323-rc | 2027-01-02 | §7.1 `itest:audit-old-personal`, `itest:audit-sign-in-guard`, `itest:audit-only-reads`, `itest:audit-viewer`; `itest:audit-personal`, `itest:personal-audit`, `itest:saved-queries-audit` and `golden:audit` turned round (ADR-0106) |
 | 1.324-rc | 2027-01-02 | §7.1 `unit:audit-page`, `itest:audit-export-thing` without what is withheld of Personal areas (ADR-0106); `unit:audit-words` in whose Personal area; `itest:policy-audit` the order |
+| 1.325-rc | 2027-01-02 | §7.1 `unit:map-chips`; `e2e:service-map` the shares at three widths |
