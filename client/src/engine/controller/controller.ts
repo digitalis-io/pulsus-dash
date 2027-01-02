@@ -106,6 +106,8 @@ export class FrameController {
   private moved = false;
   /** The pointer enters in this very task: a move in it is how it came. */
   private enters = false;
+  /** Where the pointer came to while no frame was on screen: the next frame is hovered there (`staged`). */
+  private early: Point | null = null;
   private keyAt: number | null = null;
   private listening = false;
   private disposed = false;
@@ -536,6 +538,7 @@ export class FrameController {
       this.setListening(false);
       // Its leaving is not heard from here on.
       this.pointerAt = null;
+      this.early = null;
       this.moved = false;
       this.setZone(null);
       this.host.hover();
@@ -790,9 +793,24 @@ export class FrameController {
     this.deps.setTimer(() => {
       this.enters = false;
     }, 0);
-    if (e.pointerType === 'touch' || this.isBar() || this.pointerAt !== null) return;
-    if (this.gesture !== null || this.keyAt !== null || this.stage() === null) return;
-    const p = this.local(e);
+    if (e.pointerType !== 'touch') this.restAt(this.local(e));
+  }
+
+  /** There is a frame on screen: a pointer that came before it, and has not left, hovers it. */
+  staged(): void {
+    const p = this.early;
+    if (p === null || this.stage() === null) return;
+    this.early = null;
+    this.restAt(p);
+  }
+
+  private restAt(p: Point): void {
+    if (this.isBar() || this.pointerAt !== null) return;
+    if (this.gesture !== null || this.keyAt !== null) return;
+    if (this.stage() === null) {
+      this.early = p;
+      return;
+    }
     const zone = this.zoneAt(p);
     this.setZone(zone);
     if (zone !== 'plot') return;
@@ -816,7 +834,9 @@ export class FrameController {
     const rest = this.pointerAt;
     const isStill =
       e.movementX === 0 && e.movementY === 0 && !this.enters && rest?.x === p.x && rest.y === p.y;
-    if (this.stage() !== null && !isStill) this.moved = true;
+    const isStaged = this.stage() !== null;
+    if (isStaged && !isStill) this.moved = true;
+    this.early = isStaged || e.pointerType === 'touch' ? null : p;
     const zone = this.zoneAt(p);
     if (zone !== this.zone) this.setZone(zone);
     this.keyAt = null;
@@ -869,6 +889,7 @@ export class FrameController {
     }
     this.moved = false;
     this.pointerAt = null;
+    this.early = null;
     this.setZone(null);
     if (this.gesture === null && this.held !== null) {
       // The pointer left the chart: the band re-measures and full labels return.

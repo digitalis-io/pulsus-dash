@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.54-rc · 2027-01-02 |
+| **Version** | 1.55-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1315,7 +1315,7 @@ nobody asked for. All series MUST NOT be sent to the browser for this. An answer
 
 Where the source doesn't give all series, the highest MUST NOT be taken from those it gives. It is asked to choose them itself, over the range before one moment, `(X) and topk(k, avg_over_time(((X) <= +Inf)[range:step] @ moment))`, with time of its own; the answer says that there are at least so many, and which moment it was.
 A client MUST ask for the same moment again until its range has moved on by a good part, so that no line comes or goes meanwhile, and a source that is known not to give all series MUST NOT be asked for them at each refresh. That is for as long as the same range moves on; asked by hand, or for another time, it is asked anew. Where it refuses that choice, those of each moment are given and called so: all of them, or those that were chosen the most often, and then of how many. They MUST NOT be cut by an average over the range, and neither a top of the text that is chosen at each moment.
-A moment without a number doesn't count in the average, and a bottom of the text is cut at its own end. An answer that was given whole MUST go on in parts like any other (§4.2), however long its range, and so MUST a range that the source refuses as too much at once; no part of more than 1,000 series goes to the browser.
+A moment without a number doesn't count in the average, and a bottom of the text is cut at its own end. An answer that was given whole MUST go on in parts like any other (§4.2), however long its range (its own parts are read in the background, before those beside it), and so MUST a range that the source refuses as too much at once; no part of more than 1,000 series goes to the browser.
 
 A histogram sent as its rate, and a heatmap, also one that is drawn by itself, MUST NOT be cut: some of its buckets are no picture of it. Its bounds are those of any range read (§4.2, the limits of the answer).
 
@@ -1651,3 +1651,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.52-rc | 2027-01-02 | New T07-043: of too many series the highest, and of how many they are; Satisfies row SRF-030 |
 | 1.53-rc | 2027-01-02 | T07-043: a top for each moment, moments without a number, ranges that grow or are refused, buckets |
 | 1.54-rc | 2027-01-02 | T07-043: the lines of another time beside a whole answer |
+| 1.55-rc | 2027-01-02 | T07-043: behind a whole answer of one request its own parts are read in the background, then those beside it |

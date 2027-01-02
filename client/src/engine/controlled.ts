@@ -277,6 +277,7 @@ export class ControlledFrame implements ChartFrame {
       }),
       inner.onStage((s) => {
         if (s === null) this.controller.abortGesture();
+        else this.controller.staged();
       }),
       inner.on('a11y', (ev) => {
         // A summary of a value tween frame (written up to a few frames ago) is an auto axis.
