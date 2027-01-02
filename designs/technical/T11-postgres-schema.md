@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.89-rc · 2027-01-01 |
+| **Version** | 1.90-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -503,7 +503,7 @@ CREATE INDEX saved_queries_area ON saved_queries (org_id, owner_id);
 boards do; the restrictive policy `viewer` MUST do it again. To anyone else, administrators too, a personal query MUST answer like a uid that
 never was; only a create on its uid says that the uid is taken, and no more. A write that brings a query into an area MUST hold the tree lock, and
 for the local principal MUST read the switch under it, so that no query is left in an area that nobody can open. `created_by` MUST NOT change. An `etag` of a deleted
-query MUST NOT fit the next one of its uid.
+query MUST NOT fit the next one of its uid. The audit log is outside this rule (T11-017).
 
 (`array_to_string` on a nullable `tags` is wrapped with `coalesce` in the real migration.)
 
@@ -590,7 +590,7 @@ In a board that somebody may open, they MUST see of its history exactly this, an
 
 These conditions MUST be in the `WHERE`, before limits and counts, with the row policies behind them. When a folder goes from a person's Personal area to Shared, the deleted boards in it that not everybody would see there MUST first go to the top of that area, in the same
 transaction, without an event and without `shared_version`. Only the area of a leaver, which goes as a whole, takes them along, and nobody but who deleted them finds them. Such a board MUST NOT come back into Shared, and a version that was written in private
-and never was live in Shared MUST NOT be restored on a board there, unless the caller says that everybody may see it.
+and never was live in Shared MUST NOT be restored on a board there, unless the caller says that everybody may see it. The audit log is outside this rule (T11-017).
 
 ### 4.4 Entities, views, layout (store for [T12](T12-entity-catalogue.md), T14 (draft))
 
@@ -1676,12 +1676,12 @@ visible event, which may be below the retention floor (T11-010).
 - *The beginning.* When a month is dropped, `audit_chain_cuts (org_id, at, hash)` MUST keep the last entry of each log in it, in the same transaction, so that the chain can be checked from the oldest entry left. Its `at` MUST be in a month that was over for 13 months. The application MUST NOT write it.
 - *The check.* Whoever may read the log can have the chain checked, in parts bounded in entries and time. It MUST name the first entry that was changed, or that doesn't follow on from the one before it, and say when the end isn't the head, when the oldest entry follows on from nothing that was there, or when more is gone than can have gone by its age. Entries written and
   months dropped while it runs MUST NOT be a fault. An event of the old form whose hash doesn't fit, and has a number, MUST be told as one of which nobody can tell, never as sound or as changed, and the check goes on behind it; one of the new form is always the one or the other. Events of the old form more than 7 days after the first of the new one MUST be named.
-  It can't find an owner of the database who works out the whole chain again, who takes the newest events away and sets the head back, or who takes the oldest away with a false cut. So it MUST say which event has a hash that somebody kept (`expect`), but MUST NOT give an event's hash by its id, as that would confirm guesses about what is withheld.
+  It can't find an owner of the database who works out the whole chain again, who takes the newest events away and sets the head back, or who takes the oldest away with a false cut. So it MUST say which event has a hash that somebody kept (`expect`), but MUST NOT give an event's hash by its id, as that would confirm guesses about what is masked.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
-  actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
-  Shared isn't enough: a board's deletion MUST have been everybody's to see (T11-031), and a folder's has a diff. A filter by the uid of a board, folder, contact point or saved query means the thing in Shared that has it now, and is the same for every reader. Labels of alerts
-  in a diff, and the names of rules and incidents, MUST be masked by the redaction policy (T18-024) as their own API masks them; if it can't be used they are withheld.
+  actions, each looked up by itself. An answer has all of it, of what is in a Personal area too, and is the same for every reader ([ADR-0106](../adr/0106-the-audit-log-tells-everything-to-administrators.md)). The statements that
+  look up names, facts and the thing with a uid run as the server, in a transaction that MUST have been bound for the caller, and no other statement may. If nobody can tell which thing an old event was about, the answer has no name. A filter by the uid of a board, folder, contact point or saved query means the thing that has it now, in whichever area. Labels of alerts
+  in a diff, and the names of rules and incidents, MUST be masked by the redaction policy (T18-024) as their own API masks them; if it can't be used they, and what silences have, are withheld, and nothing else ever is.
 - *Export (ENT-018).* `audit.export` MUST be committed before anything is read, and the export has what is older than it, page by page, by the same rule as any answer. Access MUST be asked for again at each page. A filter by a uid means one thing for the whole export. One that can't be finished MUST be cut, and every form of the file MUST say itself that it is whole, since not every way to the caller shows a cut. A server that stops cuts it at once.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
@@ -2772,3 +2772,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.87-rc | 2027-01-01 | #992: T11-017 the check |
 | 1.88-rc | 2027-01-01 | #992: T11-017 the check: events of the old form, what was cut off, a hash that was kept |
 | 1.89-rc | 2027-01-01 | #992: T11-017 refused attempts are written every minute |
+| 1.90-rc | 2027-01-02 | T11-017 what is done in Personal areas is written and read in full; T11-028, T11-031 the log is outside them (ADR-0106) |

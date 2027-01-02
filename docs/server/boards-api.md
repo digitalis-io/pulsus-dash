@@ -1856,7 +1856,7 @@ is none for a folder moved within its area, for the deletion of a leaver's area 
 board can be restored; a deleted one is 404 until it is brought back.
 
 1. The version's row is read as the caller may see it, and its spec through `versionSpecs.Read`, in no transaction that holds a lock.
-2. Then it is a save, with its checks, link states and audit event (`board.restore`, without a patch in Personal). Under the board's row lock the server asks again whether this is the same board and the caller still sees the version, and then
+2. Then it is a save, with its checks, link states and audit event (`board.restore`). Under the board's row lock the server asks again whether this is the same board and the caller still sees the version, and then
    compares: a board that is as the version already is answered with `changed` false, whatever `If-Match` says. So a request can be sent twice and makes one version.
 
 | Refusal | |
@@ -1935,14 +1935,13 @@ change, so the two commit or roll back together (T11-006, T06-004):
 | `board.update` | a `PUT` that changed the spec | the RFC 6902 JSON Patch from the previous spec to the new one |
 | `board.delete` | `DELETE` | none (`NULL`) |
 | `board.uid.free`, `folder.uid.free` | a create under the uid of a deleted one, before its `create`; the uid is the event's `resource_id` | `test`, then `replace`, of `/uid` with the deleted one's new uid; for a folder also `add` of `/rules`, the uids of the alert rules that moved |
-| `board.move` | a move to another folder | `test`, then `replace`, of `/folder`; to the other area, of `/area` (`shared`, `personal`) instead |
+| `board.move` | a move to another folder | `test`, then `replace`, of `/folder`; to the other area, of `/area` (`shared`, `personal`) before it |
 | `folder.create` | `POST /folders` | `[{"op":"add","path":"","value":{"title","parent"}}]` |
 | `folder.rename`, `folder.move` | `PATCH /folders/{uid}`: one event each when both change, the rename first | `test`, then `replace`, of `/title` or `/parent` |
 | `folder.delete` | `DELETE /folders/{uid}` | a `test` of `{title, parent, boards, folders}` (the uids moved up), then `remove` |
 
-In a Personal area none of these has a diff: the event says who did what to which uid, and when. A
-`folder.move` between the areas has `/area` as above and adds `/boards` and `/rules`, the uids of the live boards moved and of
-the rules refiled; a rename in the same request has no diff. Diffs written while a board was shared stay.
+In a Personal area they say the same ([ADR-0106](../../designs/adr/0106-the-audit-log-tells-everything-to-administrators.md)); `personal` is the uid of its top. A
+`folder.move` between the areas has `/area` and `/parent`, and adds `/boards` and `/rules`, the uids of the live boards moved and of the rules refiled. Events from before this have no diff of what was personal.
 
 `resource_kind` is `board` or `folder`, `resource_id` the uid, `actor_kind` `local`, `actor_id` the local
 principal's id, and `request_id` the request's `X-Request-Id`. The patch compares the two canonical

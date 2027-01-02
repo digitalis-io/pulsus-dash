@@ -33,7 +33,7 @@ api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
   "resource": {"kind": "service_account", "id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "terraform", "exists": true},
   "hasDiff": true,
   "withheld": false,
-  "diff": {"role": "admin"}
+  "diff": {"name": "terraform", "role": "admin"}
 }
 ```
 
@@ -45,10 +45,13 @@ api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
 | `action`, `change` | What was done, and what kind of change that is ([below](#actions)) |
 | `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`, which isn't said of an `annotation`, `secret`, `data_key` and `alert_instance`. No `name`: it has none, or nobody can tell which thing it was. The names of rules and incidents are masked as in their lists, so a rule's name can read `[redacted-…]` while its `diff` has the title in full, as the rule's own page does |
 | `resource.subject` | Of a board, folder, contact point or saved query its own id. A `uid` can go to another thing after a deletion; this can't |
+| `resource.owner` | Of a board, folder or saved query whose Personal area it is in now, with `id` and `name`. Only they can open it. Absent for what is in Shared |
 | `version`, `facts` | Of a board the version that was made, and what it changed, as in [its history](boards.md). Nothing in `facts` is masked, as in the board itself: an e-mail address in a panel's title is there in full |
 | `values` | A few parts of the diff that say the most: the role of a user from and to, until when a silence lasts, how often something was [refused](#refused-attempts) |
 | `hasDiff`, `diff` | Exactly what changed, as a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) or an object. Only the single entry and the export have it, the list doesn't. E-mail addresses read `[redacted-email]`. The labels in the scope of a silence are masked as [the silence](silences.md#masked) shows them, and an alert that it names reads `[redacted-hash]` |
-| `withheld` | `true`: it is about a board, folder or saved query that isn't in Shared now, or nobody can tell. Then there is no name, `facts`, `values` and `diff`, **for its owner too**. So it is with a silence while the redaction policy can't be used; save that policy again to mend it |
+| `withheld` | `true`: it is about a silence, and the redaction policy that masks it can't be used. Then there is no `facts`, `values` and `diff`; save that policy again to mend it |
+
+**Personal areas are in it too**, in full: who did what to which board, folder or saved query, what it is called and what was changed. Entries from before the log told that have no `diff` (`hasDiff` is `false`), but the name now and, of a board, the `facts`. To open such a thing is still its owner's alone.
 
 ## Ask for less
 
@@ -58,7 +61,7 @@ All parameters hold together.
 |---|---|
 | `actor`, `token` | The id of a user or service account, or of an access token |
 | `change`, `kind` | One of [those below](#actions). Repeat it for more than one: `change=delete&change=restore` |
-| `resource` | One thing, as `kind:id`, such as `alert_rule:r-1`. Of a board, folder, contact point or saved query the one in Shared that has the uid now, not an earlier one |
+| `resource` | One thing, as `kind:id`, such as `alert_rule:r-1`. Of a board, folder, contact point or saved query the one that has the uid now, in whichever area, not an earlier one |
 | `subject` | The same by `resource.subject` |
 | `from`, `to` | In milliseconds: from this time on, and before that time |
 | `limit` | 1 to 200; 50 without it |
@@ -102,13 +105,13 @@ tail -n 1 audit-log.jsonl
 ```
 
 - **`format=jsonl`** has an entry on each line, as the single entry above with its `diff`, and a last line that says how many there are.
-- **`format=csv`** is a table for a spreadsheet: `id`, `time`, `actor_kind`, `actor_id`, `actor`, `token_id`, `token`, `address`, `action`, `change`, `resource_kind`, `resource_id`, `subject`, `resource` (its name),
+- **`format=csv`** is a table for a spreadsheet: `id`, `time`, `actor_kind`, `actor_id`, `actor`, `token_id`, `token`, `address`, `action`, `change`, `resource_kind`, `resource_id`, `subject`, `resource` (its name), `owner` (its name),
   `version`, `request_id`, `diff`. Its last line is `end` and the number of entries: `end,1234,,,`. A cell that begins with `=`, `+`, `-`, `@`, a tab or a return gets a `'` in front, so that nothing that somebody typed runs as a formula.
   So does one of the first four behind a `;`, a tab or a line break inside a cell, as many spreadsheets split there. To read exactly what was typed, take `jsonl`. Import the table with a comma as the separator.
 - All parameters of [Ask for less](#ask-for-less) hold, but not `limit`. What is withheld or masked in an entry is so in the file.
 - **The export is an entry too**, `audit.export`, with its format and filter. It isn't in its own file, nor is anything that came later.
 
-- **With `resource`** it stays with the thing that had the uid when the export began. If that leaves Shared meanwhile, its later entries are there as the list has them then: withheld.
+- **With `resource`** it stays with the thing that had the uid when the export began.
 
 **Look whether the file is whole: its last line says so**, whatever is between you and the server. If an export can't be finished that line is missing:
 

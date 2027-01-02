@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.321-rc · 2027-01-02 |
+| **Version** | 1.322-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1284,7 +1284,7 @@ the merge train), nightly (release blocker).
 | `itest:saved-queries-switch` | `TestSignInSavedQueries`, `TestSignInSavedQueriesRace`: turning sign-in on shares the local principal's queries under their uids and with who made them; off and on again; 100 rounds beside creates and a move to Personal leave none that nobody can open; a leaver's stay hidden | PR | yes |
 | `itest:saved-queries-traces` | `TestSavedQueriesTraces` (SRF-083): one of traces is made, listed by its language, renamed, changed and deleted, and the audit log has the same of it as of the others | PR | yes |
 | `itest:saved-queries-migration` | `TestMigration58`: no row and no file changes, the check is validated only afterwards, the release before writes beside it, and another language is refused | PR | yes |
-| `itest:saved-queries-audit` | `TestSavedQueriesAudit` (T11-017): one event a write, a diff only of what is shared, and who made it through every change of hands | PR | yes |
+| `itest:saved-queries-audit` | `TestSavedQueriesAudit` (T11-017): one event a write with its diff, in either area, and who made it through every change of hands | PR | yes |
 | `itest:saved-queries-api` | `TestSavedQueriesAPI` (SRF-083, T06-030, T11-028), over HTTP with sessions and access tokens: on every route, with any body and `If-Match`, somebody's personal query answers other people, administrators and service accounts as a uid that never was; what each role may do; sign-in turned off and on | PR | yes |
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
 | `itest:area-move` | #879: A folder of three levels to Personal and back: owners and paths follow, deleted folders too; versions, ETags, stars and recents stay, and another user's lists lose and regain them; `TestAreaMoveTooLarge`: over the limit nothing moves | PR | yes |
@@ -1310,7 +1310,7 @@ the merge train), nightly (release blocker).
 | `itest:area-confirm` | #879: A move to Personal is refused with the counts, and `hidden` for rules the mover can't read; nothing is written; with `confirm` it moves; the other direction never asks | PR | yes |
 | `itest:area-history` | #879: `shared_version` is the head at the move to Shared, for a board and for a folder's boards, also beside a save | PR | yes |
 | `itest:personal-alerts` | #879: Links to personal boards are `boardMissing`, and hold again after the board's return; the rules of a moved folder go to the root with versions unchanged; import, options and export know no personal folder | PR | yes |
-| `itest:personal-audit` | #879: Events in Personal have no diff, moves between areas the areas and uids alone; the chain verifies | PR | yes |
+| `itest:personal-audit` | #879, ADR-0106: Events in Personal have the diffs of Shared, moves between the areas the areas, the places and the uids that went along; the chain verifies | PR | yes |
 | `unit:notify-no-board` | #879: `TestNotifyNoBoard`, `TestBodyNoBoard`: no field and no default text of a notification is about a board or panel | PR | yes |
 | `itest:personal-migration` | #879: Schema 46 to 47: every row and `relfilenode` unchanged, every folder shared; the statements of schema 45 and 46 run, and the trigger sets the owner of what they write | PR | yes |
 | `itest:personal-old-binary` | #879: `make itest-old-binary`: on schema 47 the previous release saves and moves boards and folders into Personal, which get the owner; it can't change the area's root | local | yes |
@@ -1400,7 +1400,8 @@ the merge train), nightly (release blocker).
 | `itest:audit-entry` | #992: One entry by its time with its diff; none of another organisation or below the floor; a read that waits ends after 5 s | PR | yes |
 | `itest:audit-page-cost`, `bench:pg-audit-filter` | #992: 200,000 entries: a page by each kind of filter, a rare action and far back too, takes at most 50 ms with 13 and with 84 months, and reads at most 1,500 blocks of 13 | PR | yes |
 | `itest:audit-administrators` | #992: The two routes of the audit log for each role, with a session and with a token | PR | yes |
-| `itest:audit-personal` | #992: Boards, folders and saved queries in Personal now, of a past in either area, and what was deleted in the area of somebody who left: no title or text of any time; the same bytes for the owner, for who deleted it and for a program | PR | yes |
+| `itest:audit-personal`, `itest:audit-old-personal` | ADR-0106: Every name and text of what is done in Personal areas is in the list, the entry and the export, the same for each administrator and a program, with whose area it is; of entries from before, what can be told, and no more | PR | yes |
+| `itest:audit-sign-in-guard`, `itest:audit-only-reads`, `itest:audit-viewer` | ADR-0106: A server that believes that sign-in is off tells nothing of the log; who reads the log still gets 404 for a Personal board, its versions, folder and query, and finds them in no list; the viewer is the caller again after each read, also after an error | PR | yes |
 | `itest:audit-reused-uid`, `itest:audit-answers` | #992: No entry has the name of the thing that has its uid now, with subjects and without; facts as in the board's history, values, names of tokens, old addresses masked, no password or token | PR | yes |
 | `itest:audit-address` | #992: The address of an entry directly, through one and two proxies, with a made-up header, with rubbish, IPv6 and ports; none without the setting or for a command; in every entry of a session and of a token | PR | yes |
 | `unit:audit-heaviest` | #992: 200 rounds of 3,000 addresses: 32 are kept, those with more than their share among them, and none is said to have more than it has | PR | yes |
@@ -1415,7 +1416,7 @@ the merge train), nightly (release blocker).
 | `unit:audit-check-page`, `unit:audit-check-text` | #992, ENT-017: The check of the log on its page: all parts once, one that began anew, stopped and gone on, a lost answer, another check in between; unbroken, entries to look at and each fault in the command's words; never "Unbroken" before the end, no last hash after a fault; a noted hash | PR | yes |
 | `e2e:audit` | #992, ENT-018: on the stub: by the keyboard from Admin to the exact change and to one thing; the saved file; a shorter time told, hidden and brought back; the log checked, stopped and compared with a noted hash; axe in both themes; nothing wider than the window, and no button under 24 px, at 390, 768, 1024, 1280 and 1440 px | PR | yes |
 | `e2e:audit-http` | #992, ENT-018: with the server and PostgreSQL, sign-in on: a board that a person makes and deletes and a program changes is found by each filter, and is in the export; a shorter time is told, done, seen in another window and brought back; the log is checked, and a noted hash found after more was written | PR | yes |
-| `golden:audit` | #992: The list with an entry open, what is withheld, nothing found, a shorter time asked about and done, and the outcomes of a check, in both themes, wide and on a phone | PR | yes |
+| `golden:audit` | #992: The list with an entry open, one of a Personal area, nothing found, a shorter time asked about and done, and the outcomes of a check, in both themes, wide and on a phone | PR | yes |
 | `itest:audit-retention` | #992: The audit log's class longer and shorter over 40 months and two organisations: what the 409 says, hidden at once, taken back whole and in steps, too late; a month goes only when nobody keeps it; the cut continues the chain; `itest:audit-administrators`: no token changes it | PR | yes |
 | `itest:audit-retention-rights`, `itest:audit-retention-old` | #992: Without one of its policies the drop fails and drops nothing; the floor that the release before passes changes nothing; a class taken back at the last moment beside a drop | PR | yes |
 | `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore` | #992: What was seen before a shorter class is there for 7 days: the case of 25 months in between, and a model with random classes and times; the application's role can't shorten them; a confirmation of another class or of long ago is refused; after a jump of the clock months wait a steady day; a dump of the data alone keeps a policy (needs `pg_dump`) | PR | yes |
@@ -2545,3 +2546,4 @@ Meta-testing:
 | 1.319-rc | 2027-01-02 | §7.1 `e2e:silence-block` |
 | 1.320-rc | 2027-01-01 | §7.1 adds `unit:lists-width`, `unit:width-edge`, `unit:widths`; `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts` and `e2e:query-frame` follow the chips and the width of the lists |
 | 1.321-rc | 2027-01-02 | #992: §7.1 `unit:audit-routes`, `itest:audit-every-change` |
+| 1.322-rc | 2027-01-02 | §7.1 `itest:audit-old-personal`, `itest:audit-sign-in-guard`, `itest:audit-only-reads`, `itest:audit-viewer`; `itest:audit-personal`, `itest:personal-audit`, `itest:saved-queries-audit` and `golden:audit` turned round (ADR-0106) |
