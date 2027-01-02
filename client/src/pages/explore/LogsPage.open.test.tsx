@@ -266,7 +266,9 @@ describe('unit:logs-open', () => {
       if (el === null) throw new Error('no rule editor yet');
       return el;
     });
-    expect(within(editor).getByText(/^Without edge, about 40 % of the log data/)).toBeVisible();
+    expect(
+      await within(editor).findByText(/^Without edge, about 40 % of the log data/),
+    ).toBeVisible();
   });
 
   /** The same query, another time. */
