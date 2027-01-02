@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.92-rc · 2027-01-02 |
+| **Version** | 1.93-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1687,7 +1687,7 @@ visible event, which may be below the retention floor (T11-010).
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
 - *The copy (ENT-019).* Any server sends, one at a time by a claim in `audit_export_cursors` that runs out by the database's clock; whoever has lost it MUST NOT move the mark. Entries go in the order of `at`, each at least once, and a reader knows a line that came twice by `id`. It MUST NOT take a lock of the log or keep a transaction open while it sends. The mark passes an entry only when the
-  sink has answered for it, or when it is older than `max_age`, which the sink would drop without a word; what is skipped MUST be counted. A line has what an answer has but for the diff, with the entry's hash, and e-mail addresses masked in every text. If the redaction policy can't be used, entries that it covers wait.
+  sink has taken it, or a later one while it refuses this one by itself, or when it is older than `max_age`, which the sink would drop without a word; what is skipped MUST be counted. As long as the sink refuses everything nothing MUST be skipped. A line has the sentence of the audit page in the same words, and what an answer has but for the diff, with the entry's hash, and e-mail addresses masked in every text. If the redaction policy can't be used, entries that it covers wait.
 
 ### 4.8 Migrations
 
@@ -2776,3 +2776,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.90-rc | 2027-01-02 | T11-017 what is done in Personal areas is written and read in full; T11-028, T11-031 the log is outside them (ADR-0106) |
 | 1.91-rc | 2027-01-02 | §4.3 events in a Personal area have their diff (ADR-0106) |
 | 1.92-rc | 2027-01-02 | Migration 60 (ENT-019): §4.7 `audit_export_cursors` as built; T11-017 the copy of the log |
+| 1.93-rc | 2027-01-02 | T11-017 the copy: entries that the sink refuses, and the sentence (ENT-019) |

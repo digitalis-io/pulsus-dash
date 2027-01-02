@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.325-rc · 2027-01-02 |
+| **Version** | 1.326-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2558,3 +2558,4 @@ Meta-testing:
 | 1.323-rc | 2027-01-02 | §7.1 `itest:audit-old-personal`, `itest:audit-sign-in-guard`, `itest:audit-only-reads`, `itest:audit-viewer`; `itest:audit-personal`, `itest:personal-audit`, `itest:saved-queries-audit` and `golden:audit` turned round (ADR-0106) |
 | 1.324-rc | 2027-01-02 | §7.1 `unit:audit-page`, `itest:audit-export-thing` without what is withheld of Personal areas (ADR-0106); `unit:audit-words` in whose Personal area; `itest:policy-audit` the order |
 | 1.325-rc | 2027-01-02 | §7.1 `itest:audit-export-only-when-configured`, `itest:audit-copy-mark`, `-migration`, `-order`, `-catches-up`, `-max-age`, `-clock`, `-behind`, `-withheld`, `-partly`, `-slows-nobody`, `-old-binary`, `unit:audit-copy-line`, `unit:audit-copy-config`, `unit:otlp-logs`; `itest:audit-every-change` holds the copy against the log |
+| 1.326-rc | 2027-01-02 | §7.1 `itest:audit-copy-poison`, `unit:audit-sentences` (ENT-019) |

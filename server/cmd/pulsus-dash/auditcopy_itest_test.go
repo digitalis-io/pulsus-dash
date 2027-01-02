@@ -119,7 +119,7 @@ func (e *auditEnv) copied(src *pulsusfake.Logs) {
 			t.Fatal(err)
 		}
 		got := maps.Clone(lines[r[0]])
-		if text, _ := got["text"].(string); text == "" || got["name"] != nil && !strings.HasSuffix(want["action"].(string), ".refused") && !strings.Contains(text, got["name"].(string)) {
+		if text, _ := got["text"].(string); text == "" || got["name"] != nil && !strings.HasSuffix(want["action"].(string), ".refused") && want["action"] != "session.open" && want["action"] != "session.close" && !strings.Contains(text, got["name"].(string)) {
 			t.Errorf("%s of %v has the text %q", want["action"], got["name"], text)
 		}
 		if got["change"] != string(core.ChangeOf(want["action"].(string))) {

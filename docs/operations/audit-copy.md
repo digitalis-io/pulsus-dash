@@ -39,16 +39,17 @@ It begins with the next entry: what was written before isn't sent. Turned off an
 The stream is `{service_name="pulsus-dash-audit"}`, with no other label. Everything else is JSON in the line, for `| json`:
 
 ```json
-{"id":"1798362000123456","at":"2026-12-27T09:00:00.123456Z","org":"…","action":"board.delete","change":"delete",
- "who":"Ada","who_kind":"user","who_id":"…","token":"ci","token_id":"…","address":"192.0.2.7",
- "kind":"board","name":"Checkout","resource":"checkout","subject":"…","owner":"Ada","version":12,
- "has_diff":true,"request_id":"…","hash":"a5d17f02…"}
+{"at":"2026-12-27T09:00:00.123456Z","who":"Ada","text":"Deleted the board Checkout","owner":"Ada","action":"board.delete","change":"delete",
+ "who_kind":"user","who_id":"…","token":"ci","token_id":"…","address":"192.0.2.7",
+ "kind":"board","name":"Checkout","resource":"checkout","subject":"…","version":12,
+ "has_diff":true,"request_id":"…","id":"1798362000123456","org":"…","hash":"a5d17f02…"}
 ```
 
 | Field | What it is |
 |---|---|
 | `id`, `at` | The entry's id and time, as in the [API](../api/audit-log.md). **A line that comes twice is known by its `id`**, and not by the line's time |
 | `org` | The id of the organisation |
+| `text` | The sentence of the audit page, without who and in whose area: those are `who` and `owner` |
 | `action`, `change` | What was done, and what kind of change that is |
 | `who`, `who_kind`, `who_id` | The person, service account, `System` or `Local user`; `who_kind` is `nobody` for a refused attempt |
 | `token`, `token_id` | The access token that it was done with |

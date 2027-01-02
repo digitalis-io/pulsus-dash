@@ -218,6 +218,7 @@ With `audit_copy` on ([for operators](../operations/audit-copy.md)) every server
 2. Add it to `AuditAction` in `api/openapi.yaml`, a new kind to `AuditKind`; `TestAuditEnums` compares them.
 3. Use the audit helper of the package. In `boards`, `contacts` and `savedqueries` the subject is a parameter; `uuid.Nil` is for a kind that has none.
 4. Put no secret into the diff, and only what may be read by every administrator. Labels of alerts are masked by the redaction policy wherever they are shown: if the diff has some, `auditlog/mask.go` must mask them.
+5. Give it its sentence on both sides: in `client/src/i18n/messages.audit.ts` for the page and in `auditlog/words.go` for [the copy](#the-copy), and in `wire/fixtures/audit/sentences.json` with a name and without. `TestAuditSentences` and `sentences.test.ts` fail until all three agree.
 
 | Kind of change | For |
 |---|---|

@@ -13,14 +13,15 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
-// copied is a line of the copy, as docs/operations/audit-copy.md has it. It is a struct of its own, so that nothing gets into the copy that isn't named here; what is empty is left out.
+// copied is a line of the copy, as docs/operations/audit-copy.md has it. It is a struct of its own, so that nothing gets into the copy that isn't named here; what is empty is left out. Whoever
+// reads the raw line has what matters first.
 type copied struct {
-	ID           string           `json:"id"`
 	At           string           `json:"at"`
-	Org          string           `json:"org"`
+	Who          string           `json:"who,omitempty"`
+	Text         string           `json:"text"`
+	Owner        string           `json:"owner,omitempty"`
 	Action       string           `json:"action"`
 	Change       core.AuditChange `json:"change"`
-	Who          string           `json:"who,omitempty"`
 	WhoKind      core.ActorKind   `json:"who_kind"`
 	WhoID        string           `json:"who_id,omitempty"`
 	Token        string           `json:"token,omitempty"`
@@ -30,7 +31,6 @@ type copied struct {
 	Name         string           `json:"name,omitempty"`
 	Resource     string           `json:"resource,omitempty"`
 	Subject      string           `json:"subject,omitempty"`
-	Owner        string           `json:"owner,omitempty"`
 	Version      int64            `json:"version,omitempty"`
 	Values       json.RawMessage  `json:"values,omitempty"`
 	Count        json.Number      `json:"count,omitempty"` // that of Values again, where a rule can add it up
@@ -38,6 +38,8 @@ type copied struct {
 	FactsLeftOut bool             `json:"facts_left_out,omitempty"`
 	HasDiff      bool             `json:"has_diff,omitempty"`
 	RequestID    string           `json:"request_id,omitempty"`
+	ID           string           `json:"id"`
+	Org          string           `json:"org"`
 	Hash         string           `json:"hash"`
 }
 
@@ -61,7 +63,7 @@ func copyLine(v core.AuditView, org core.OrgID, hash []byte) (string, error) {
 		}
 		return u.String()
 	}
-	l := copied{ID: entryID(v.At), At: v.At.UTC().Format(copyTime), Org: org.String(), Action: v.Action, Change: v.Change, Who: v.Actor.Name, WhoKind: v.Actor.Kind, WhoID: id(v.Actor.ID),
+	l := copied{ID: entryID(v.At), At: v.At.UTC().Format(copyTime), Org: org.String(), Action: v.Action, Change: v.Change, Text: sentence(v), Who: v.Actor.Name, WhoKind: v.Actor.Kind, WhoID: id(v.Actor.ID),
 		Token: v.Actor.TokenName, TokenID: id(v.Actor.Token), Kind: v.ResourceKind, Name: v.Name, Resource: v.ResourceID, Subject: id(v.Subject), Version: v.Version, Values: v.Values, HasDiff: v.HasDiff,
 		RequestID: v.RequestID, Hash: hex.EncodeToString(hash)}
 	if l.Who == "" && (v.Actor.Kind == core.ActorLocal || v.Actor.Kind == core.ActorSystem) {
@@ -99,13 +101,22 @@ func copyLine(v core.AuditView, org core.OrgID, hash []byte) (string, error) {
 			l.Facts, l.FactsLeftOut = nil, true
 		}
 	}
+	// The page masks no names; here every text is masked. Each by itself, so that the order stays.
+	for _, text := range []*string{&l.Text, &l.Action, &l.Who, &l.Token, &l.Kind, &l.Name, &l.Resource, &l.Owner, &l.RequestID} {
+		*text = core.MaskEmails(*text)
+	}
+	for _, raw := range []*json.RawMessage{&l.Values, &l.Facts} {
+		masked, err := core.MaskAuditDiff("", *raw)
+		if err != nil {
+			return "", fmt.Errorf("auditlog: line of %s: %w", v.Action, err)
+		}
+		*raw = masked
+	}
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(l); err != nil {
 		return "", fmt.Errorf("auditlog: line of %s: %w", v.Action, err)
 	}
-	// The page masks no names; here every text is masked.
-	line, err := core.MaskAuditDiff("", bytes.TrimSuffix(out.Bytes(), []byte("\n")))
-	return string(line), err
+	return string(bytes.TrimSuffix(out.Bytes(), []byte("\n"))), nil
 }
