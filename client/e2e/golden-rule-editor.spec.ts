@@ -9,6 +9,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { emptyMenu } from './emptyMenu.ts';
 
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
@@ -71,6 +72,7 @@ test.describe('golden:rule-editor (fake)', () => {
     const created = await request.post(`${RULES_API}?paused=true`, { data: { spec: SPEC } });
     expect(created.status()).toBe(201);
     uid = ((await created.json()) as { uid: string }).uid;
+    await emptyMenu(page, false);
     // The Notifications card says where the rule goes (#764): a fixed answer, whatever other specs
     // have made.
     await page.route('**/api/dash/v1/alerting/routing/destinations', (r) =>

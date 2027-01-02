@@ -1,5 +1,6 @@
 /** `golden:users` (#60): the Users page and its dialogs, in both themes and on a phone. The server's answers are fixed. */
 import { expect, test, type Page } from '@playwright/test';
+import { emptyMenu } from './emptyMenu.ts';
 import { ADA, NEEDS_SIGN_IN, NO_SIGN_IN, signIn, SIGN_IN_BFF } from './signIn.ts';
 
 test.skip(NO_SIGN_IN, NEEDS_SIGN_IN);
@@ -52,6 +53,7 @@ async function open(page: Page, theme: string, size: { width: number; height: nu
     },
     [theme, size.width < 600 ? 'collapsed' : 'expanded'] as const,
   );
+  await emptyMenu(page, true);
   await signIn(page, ADA, '/t/demo/boards');
   const boot = (await (await page.request.get('/api/dash/v1/bootstrap')).json()) as {
     principal: { id: string };
