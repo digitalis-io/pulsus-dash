@@ -16,6 +16,7 @@ describe('unit:shown-menu', () => {
     [{ value: 'top50', n: 0, drawn: 50, atLeast: true }, 'Top 50 of many by average'],
     [{ value: 'all', n: 412, drawn: 412 }, 'All 412'],
     [{ value: 'all', n: 1200, drawn: 1200 }, '500 of 1,200'],
+    [{ value: 'all', n: 1200, drawn: 1200, room: Infinity }, 'All 1,200'],
     [{ value: 'range', n: 412, drawn: 0 }, 'Range of 412'],
   ] as const)('%o', (p, words) => {
     expect(shownWords(p).join(' ').trim()).toBe(words);

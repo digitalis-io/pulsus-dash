@@ -39,6 +39,15 @@ describe('unit:shown-field', () => {
     await user.click(screen.getByRole('button', { name: /^All Series shown/ }));
     expect(await screen.findAllByRole('option')).toHaveLength(5);
     cleanup();
+    const set = { style: { stack: 'normal' } } as const;
+    const overrides = [{ match: { by: 'regex', pattern: 'x' }, set }] as const;
+    open({ kind: 'line', fields: { overrides: [...overrides] }, shown: 'range' });
+    await user.click(screen.getByRole('button', { name: /^All Series shown/ }));
+    expect(await screen.findAllByRole('option')).toHaveLength(5);
+    cleanup();
+    open({ kind: 'pie' });
+    expect(screen.getByText(/A pie that is drawn as one shows all its parts/)).toBeVisible();
+    cleanup();
     open({ kind: 'heatmap' });
     expect(screen.queryByRole('button')).toBeNull();
   });

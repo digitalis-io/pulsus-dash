@@ -90,6 +90,20 @@ it('begins with what the panel has', async () => {
   expect(drawn(t)).toBe(20);
 });
 
+it.each([
+  ['bars', { kind: 'bars', shown: 'range' }],
+  ['stacked lines', { kind: 'line', shown: 'range', options: { stack: 'normal' } }],
+] as const)('a saved range is all on %s, in the head and in its menu', async (_, vis) => {
+  const t = await board(vis, answer(30));
+  expect(menu()).toHaveAccessibleName('Series shown in Pods: All 30');
+  expect(drawn(t)).toBe(30);
+  await userEvent.setup().click(menu());
+  expect(await screen.findByRole('menuitemradio', { name: 'All' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+});
+
 it('a query’s own top is said by the menu', async () => {
   const rank = { applied: true, op: 'topk', k: 2, grouped: false, by: 'mean' };
   await board({ kind: 'line' }, answer(2, { rank }), 'topk(2, x)');
