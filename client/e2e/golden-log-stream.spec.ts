@@ -10,7 +10,8 @@
  * with its hairline rule); #376 the page `log-patterns` (Show › Patterns on the patterns fixture:
  * NEW badges, counts, sparklines, an unverified row, a long template and the summary line); #379
  * the page `log-scrollbar` (minimap off: the scrollbar column, its thumb mid-way); later pages
- * join this spec.
+ * join this spec; `log-own-time` (T26-012): lines with and without a time of their own, as rows, wrapped in a narrow panel,
+ * and as on a phone.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { waitReady } from './helpers.ts';
@@ -275,4 +276,35 @@ test.describe('golden:log-stream (log-scrollbar)', () => {
       });
     }
   });
+});
+
+test.describe('golden:log-stream (log-own-time)', () => {
+  const LOOKS = [
+    { name: 'log-own-time', width: 1100, config: {} },
+    { name: 'log-own-time-narrow', width: 560, config: { wrap: true } },
+    { name: 'log-own-time-phone', width: 390, config: { compact: true } },
+  ] as const;
+  for (const { name, width, config } of LOOKS) {
+    test(`golden:log-stream ${name}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width, height: 560 });
+      const size = { total: 130, prefillTo: 130, latencyMs: 0 };
+      await openBench(page, { page: 'log-own-time', ...size, ...config });
+      await page.evaluate(() => document.fonts.ready);
+      const root = page.locator('[data-log-stream]');
+      const row = (ord: number) => root.locator(`[data-log-row][data-ord="${String(ord)}"]`);
+      await expect(row(0).locator('[data-log-time]')).toHaveCount(0);
+      await expect(row(2).locator('[data-log-time]')).toHaveCount(1);
+      await page.mouse.move(0, 0);
+      for (const theme of ['dark', 'light'] as const) {
+        await page.evaluate((t) => {
+          document.documentElement.dataset['theme'] = t;
+        }, theme);
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        );
+        await expect(root).toHaveScreenshot(`${name}-${theme}.png`, { animations: 'disabled' });
+      }
+    });
+  }
 });

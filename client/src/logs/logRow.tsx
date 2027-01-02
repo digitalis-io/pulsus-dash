@@ -165,7 +165,7 @@ function DupesBadge({
 /**
  * A row's content: the hidden "selected", the level tag (or, with `level` `none`, the level name
  * for screen readers only, #298), the disclosure slot (T26-007), the timestamp of a line that has
- * no time of its own at its start (T26-070), the saved row labels and the line (or its printed JSON, T26-009: a text node, never HTML); a dedupe group's
+ * no time of its own at its start (T26-012), the saved row labels and the line (or its printed JSON, T26-009: a text node, never HTML); a dedupe group's
  * badge follows the timestamp (T26-024).
  */
 export function LogRowContent(props: {

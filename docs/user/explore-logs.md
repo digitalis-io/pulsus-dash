@@ -193,7 +193,7 @@ The **Log lines** card lists the lines, **newest first** by default.
 
 - **Colours** tell the parts of a line apart: names, values, numbers and words of an error. The edge of a row has the colour of its level, and errors and warnings are tinted.
 
-- **On a phone** the order and **Wrap lines** are in **Display**, the sliders button. A line shows its level and time (with the day when the range is longer than one), and two
+- **On a phone** the order and **Wrap lines** are in **Display**, the sliders button. A line shows its level, its time if its text has none (with the day when the range is longer than one), and two
   rows of its text; with **Wrap lines** all of it. A pattern has two rows of its own under its numbers, and **Baseline** and **Sort** are in **Display** too.
 - **Order**: **Newest first** or **Oldest first**. Changing it runs the query again in that order.
 - **Wrap lines** wraps long lines onto several rows. It changes nothing that is loaded.
@@ -227,7 +227,7 @@ The **Log lines** card lists the lines, **newest first** by default.
   shows at most 100 rows and scrolls inside itself beyond that; with **Wrap lines** on, each row
   wraps too. **Filter lines**, the fields tree and the Inspector still use the line as written.
 - **Dedupe** (in **Display**) folds runs of the same line, one after another, into one row with a
-  count such as **×12** after its time. **Exact** folds lines that are exactly the same;
+  count such as **×12** before its text. **Exact** folds lines that are exactly the same;
   **Numbers** also folds lines that differ only in their numbers (`took 12ms` and `took 15ms`);
   **Signature** folds lines that differ only in their words and numbers, keeping the punctuation
   (`user=alice logged in` and `user=bob logged in`). **Off** shows every line. Only neighbouring
@@ -247,10 +247,16 @@ The **Log lines** card lists the lines, **newest first** by default.
   together and repeated context lines fold together, but a match never folds into a context line.
   Clearing the filter (**×** or **Escape**) sets Context lines back to **None**. Context lines are
   not kept in the address.
-- Each line starts with a coloured bar and a three-letter level glyph, then the time and the
-  line. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
+- Each line starts with a coloured bar and a three-letter level glyph, then the line as it
+  was written. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the
   glyph.
+- **Time.** A line that begins with a time of its own shows that one alone, exactly as written: it is not put into your time
+  zone. A line without one has the time it was stored with in front, in your time zone. A time counts when it stands first
+  or right after a level (`2026-01-01T12:00:00Z …`, `[01/Jan/2026:12:00:00 +0000] …`, `INFO 2026-01-01 12:00:00 …`,
+  `Jan  1 12:00:00 …`), or in a time field among the first five of a JSON or logfmt line (`{"time":"…"`, `level=info ts=…`).
+  A time further on does not, such as the one behind the address in an access log. Press a line to see its stored time in
+  the Inspector.
 - **Expanding a line.** A line that is JSON (an object or an array) or logfmt (`key=value` pairs,
   such as `level=info msg="cache refresh" took=3.20ms`) has a **›** after its level glyph. Press it
   to show the line's fields under it, one per row; press it again to hide them. It never opens the

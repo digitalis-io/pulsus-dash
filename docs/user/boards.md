@@ -627,7 +627,7 @@ named "Log lines: `<panel>`", **newest first**:
   JSON** (off unless set), **Dedupe** (Off, Exact, Numbers or Signature), **Show** (Lines unless
   set to Patterns), **Baseline** (7 days earlier unless set to Previous window or 1 day earlier) and
   **Row labels**, label names separated by commas
-  (up to 8, such as `app, pod`), shown as `name=value` after each line's time. They are saved with
+  (up to 8, such as `app, pod`), shown as `name=value` before each line's text. They are saved with
   the board, and the panel starts from them each time the board opens. A server that does not know
   them yet refuses the save with "This server does not support saved log display options yet".
 - The order, wrap, **Display** items, **Show** and **Baseline** in the panel's own toolbar belong to

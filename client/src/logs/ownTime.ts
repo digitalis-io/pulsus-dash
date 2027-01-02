@@ -1,6 +1,6 @@
 /**
  * Does a log line begin with a time of its own? Then the list shows the text as written, without the stored time before it
- * (T26-070). By shape alone; only the first letters are read, by anchored patterns without nested repeats. What could be
+ * (T26-012). By shape alone; only the first letters are read, by anchored patterns without nested repeats. What could be
  * an id or a number is no time: digits alone count only near the stored time.
  */
 

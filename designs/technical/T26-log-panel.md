@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.8-rc · 2026-12-29 |
+| **Version** | 1.9-rc · 2027-01-02 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
@@ -123,7 +123,7 @@ Non-goals (L4):
 
 | Requirement | Satisfied by (§) | Verification (T05 gate) |
 |---|---|---|
-| [VIZ-034](../product/05-visualisation-catalogue.md#viz-034--log-stream) (staged: minimap, JSON tree expand, prettify; part L1) | §4 (T26-001 to T26-010), §5 | `unit:log-minimap`; `unit:log-json`; `unit:log-stream-json`; `e2e:log-minimap`; `e2e:log-json`; `bench:log-scroll` |
+| [VIZ-034](../product/05-visualisation-catalogue.md#viz-034--log-stream) (staged: minimap, JSON tree expand, prettify; part L1) | §4 (T26-001 to T26-010, T26-012), §5 | `unit:log-minimap`; `unit:log-json`; `unit:log-own-time`; `unit:log-stream-json`; `e2e:log-minimap`; `e2e:log-json`; `bench:log-scroll` |
 | [SRF-036](../product/04-surfaces.md#srf-036--log-stream) | §4 (T26-001 to T26-004) | `unit:log-minimap`; `e2e:log-minimap` |
 | [SRF-037](../product/04-surfaces.md#srf-037--line-expand-and-links) (staged: the JSON and logfmt tree; links later) | §4 (T26-006 to T26-008) | `unit:log-json`; `unit:log-stream-json`; `e2e:log-json` |
 | [PRF-020](../product/09-performance-contract.md#prf-020--10⁶-log-lines-scrollable) (with the minimap and prettify on) | §4 (T26-011), §7 | `bench:log-scroll`; `e2e:log-minimap` |
@@ -251,7 +251,7 @@ whose menu holds checkbox items **Minimap** and **Prettify JSON**. Both are cont
 `vis.options.minimap` and `vis.options.prettify` (§5.3) and keeps a viewer's change for the session,
 as for wrap (#298); the panel editor's log display gains **Show minimap** and **Prettify JSON**,
 writing only values that differ from the defaults. On Query › LogQL narrower than 700 px the toolbar is two rows, Show and
-Display over Filter lines, and the order and Wrap lines are the menu's first items. A row there is the level and the time over two
+Display over Filter lines, and the order and Wrap lines are the menu's first items. A row there is the level and the time (T26-012) over two
 rows of its text, measured; a pattern has its numbers over two rows of its text. Patterns has one row of tools: Show, and Display with Baseline and Sort.
 
 #### T26-011 — Budget
@@ -260,6 +260,15 @@ pass: no second pass over a page. A minimap redraw is scheduled at most once per
 buffer, shown-list, size or theme change, never on scroll. Tree and prettify work is limited to
 mounted rows and the cache. A fling over 10⁶ held lines with the minimap and prettify on meets the
 `bench:log-scroll` criteria.
+
+#### T26-012 — A line's own time
+**MUST** — A row whose line begins with a time of its own shows the line as written, without the stored timestamp before it; the
+text starts in the timestamp's place. Any other row shows the stored timestamp. This holds for every log list, with and without
+wrap and prettify, and on a phone. A line begins with a time when one stands first, or after brackets, a level, terminal colours
+or a syslog priority only, or in a time field among the first five fields of a JSON or logfmt line. It need not equal the stored
+one. Digits alone count only within a day of the stored time, and a time of day without a day only as loggers write it, so that
+no id, number or duration is taken for a time. At most 240 characters of a line are read, and only of rows that are drawn. The
+Inspector, and the name of an open row's tree, keep the stored timestamp.
 
 #### T26-020 — The shown list is a pipeline
 **MUST** — The shown list is: the held rows, then Filter lines' matches when it has text (#288),
@@ -304,7 +313,7 @@ space (the row is 29 px, exact) and the hidden text "1,234 lines skipped". The f
 filter text, and is reset to None when the filter is cleared.
 
 #### T26-024 — Row marks
-**MUST** — A group of two or more shows a count badge after the timestamp: `×12` in `font.size.xs`
+**MUST** — A group of two or more shows a count badge after the timestamp, if the row has one: `×12` in `font.size.xs`
 tabular figures, 16 px high (`size.log-tag`), 3 px corners (`radius.tag`), `segment-track` fill,
 `aria-hidden`, with the hidden text "12 identical lines" (Exact) or "12 similar lines" (Numbers,
 Signature). With Context on, a hit has a 2 px `accent` bar at its inline start and the hidden word
@@ -851,6 +860,7 @@ Written first in each issue (§11); all fail today: nothing is built. **Fixture 
 | 10⁶ minimap | harness, 10⁶ held, errors dense at 70 %–72 % | drag to the longest band → top row's ordinal in 700 000–720 000; frame gap < 250 ms; Next error reaches the band; minimap off removes the column | `e2e:log-minimap` |
 | JSON on a board | board Logs panel on the fake, JSON lines | expand shows the tree; Prettify JSON shows 12-line rows; saved `prettify: true` starts prettified | `e2e:log-json` |
 | look | harness pages `log-minimap`, `log-json` | dark, light, forced colours | `golden:log-stream` |
+| look | harness page `log-own-time` (lines with and without their own time; also wrapped and narrow, and as on a phone) | dark, light | `golden:log-stream` |
 
 **Fixture K** (L2): 10 rows in display order; rows 4 and 5 `error`, the rest `info`; lines
 `GET /a 200 12ms`, `GET /a 200 12ms`, `GET /a 200 15ms`, `GET /b 404 3ms`, `GET /b 404 3ms`,
@@ -988,4 +998,5 @@ scrollbar when on.
 | 1.5-rc | 2026-12-16 | #376: the patterns view as built: §5.5's `patterns` and `statuses` carry `approximation` and `coverage`, `LogStreamProps` adds `patternsApi` (Show needs it); T26-041 the answers live with the pager and a `pipeline` answer shows an interim note until #377; T26-049 in Patterns the notice and the badge read the patterns answer's completeness (PRF-031) |
 | 1.7-rc | 2026-12-16 | #379: L4's list as built: §5.6 adds `uniformPx`, `endPos`, `canScroll`, `FrameSample`, `useLogWindow.ts` and the handles' `scrollBy` and `position`; T26-061 one shared `ResizeObserver` per list into `measuredPx`, the next frame's layout; T26-062 and T26-063 the nested scroller first (the list from the next event) and native chaining (no `overscroll-behavior-y`); T26-064 keys from a row, Space inspecting with an Inspector host, focus to a visible row, Home and End jumping then gliding; T26-066 the signed clamp; the release velocity measured from the last move before the 100 ms window; a minimap drag at or past the strip's ends goes to the first or the last row (the strip as the scrollbar, T26-065); T26-020 `DERIVED_ROWS` 10⁶ in its text; §10 the L4 e2e rows Chromium only (#462) and the dedupe row without a cap note. No ADR, Postgres or wire change |
 | 1.8-rc | 2026-12-29 | T26-002 a bar takes a third of the track at most; T26-010 two rows of tools on a phone |
+| 1.9-rc | 2027-01-02 | T26-012 a line that begins with its own time shows no stored timestamp |
 | 1.6-rc | 2026-12-16 | #377: the loaded source as built: T26-041 a `pipeline` answer starts it (no interim note); T26-044 per-page codes `id × 64 + bin`, pruning on every pager change, slot reuse with the Other rescan, the status-call rules; T26-047 what "shown" means for the late fade; T26-049 the loaded summary; §5.5 `PatternIndex.prune`, `LogBuffer.heldPage`, `sparkPath(ArrayLike<number>)`, `LoadedPatterns`; §9 a status answer of another kind or length. No ADR, Postgres or wire change |

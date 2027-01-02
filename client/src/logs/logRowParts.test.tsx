@@ -34,6 +34,44 @@ const draw = (isOn: boolean, room: number | null) => {
   };
 };
 
+describe('unit:log-own-time in a row', () => {
+  const tsNs = 1_767_229_100_000_000_000n; // 2026-01-01 00:58:20 UTC
+  const rowOf = (line: string, how: { text?: string; rangeMs?: number } = {}) =>
+    render(
+      <LogRowContent
+        row={{ ...row, tsNs, line }}
+        tz="UTC"
+        match={false}
+        mute={false}
+        level="none"
+        rowLabels={[]}
+        {...how}
+      />,
+    ).container;
+  const OWN = '2026-01-01T00:58:19.971Z request served';
+
+  it('a line with its own time is the text as written, without the stored time', () => {
+    const c = rowOf(OWN);
+    expect(c.querySelector('[data-log-time]')).toBeNull();
+    expect(c.textContent).toBe(`Unknown level${OWN}`);
+  });
+
+  it('a line without one keeps the stored time', () => {
+    const c = rowOf('request served');
+    expect(c.querySelector('[data-log-time]')).toHaveTextContent('2026-01-01 00:58:20.000');
+    expect(rowOf('request served', { rangeMs: 1 }).textContent).toBe(
+      'Unknown level00:58:20request served',
+    );
+    expect(rowOf(OWN, { rangeMs: 1 }).textContent).toBe(`Unknown level${OWN}`);
+  });
+
+  it('a printed JSON line goes by the line, not by its first printed row', () => {
+    const line = '{"time":"2026-01-01T00:58:19.971Z","msg":"ready"}';
+    const c = rowOf(line, { text: JSON.stringify(JSON.parse(line), null, 2) });
+    expect(c.querySelector('[data-log-time]')).toBeNull();
+  });
+});
+
 describe('unit:line-parts in a row', () => {
   it('the line keeps its text with what is looked for lit, and nothing is said of it twice', () => {
     for (const room of [50, 200, null]) {

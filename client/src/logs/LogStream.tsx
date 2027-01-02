@@ -443,7 +443,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
 
   // The columns per line (§3.7): the viewport's width less the first mounted line's inset in its
   // row (the gutter and the timestamp), the same with or without wrap, so a wrap change starts
-  // from the right estimate. It counts the timestamp also where the line has its own (T26-070): one
+  // from the right estimate. It counts the timestamp also where the line has its own (T26-012): one
   // width for all rows, whichever is the first, and never too wide.
   const viewportEl = useRef<HTMLDivElement | null>(null);
   const [el, setEl] = useState<HTMLDivElement | null>(null);
