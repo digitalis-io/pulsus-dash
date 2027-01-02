@@ -80,6 +80,8 @@ export function BoardsHeight({
     drag.current = null;
     if (was !== null) onOwn(was.from);
   };
+  /** Else there is nothing to change in this window, and no line. */
+  const hasRoom = now.most > LEAST;
   // Gone in the middle of a drag, which ends with it.
   const gone = useRef(undrag);
   useEffect(() => {
@@ -89,38 +91,42 @@ export function BoardsHeight({
     () => () => {
       gone.current();
     },
-    [],
+    [hasRoom],
   );
 
   return (
     <>
       <span ref={place} hidden />
-      <WidthEdge
-        isHeight
-        label={t('nav.boardsHeight')}
-        value={own === null ? Math.min(now.px, now.most) : held(own)}
-        min={LEAST}
-        max={now.most}
-        of={treeOf}
-        onSwitch={() => {
-          change(null);
-        }}
-        onDrag={(px) => {
-          const to = held(px);
-          drag.current = { to, from: drag.current === null ? own : drag.current.from };
-          onOwn(to);
-        }}
-        onDrop={() => {
-          const was = drag.current;
-          drag.current = null;
-          // Where the last move left it: the pointer itself is a little beside the edge.
-          if (was !== null) change(was.to);
-        }}
-        onCancel={undrag}
-        onKey={(px) => {
-          change(held(px));
-        }}
-      />
+      {hasRoom && (
+        <WidthEdge
+          isHeight
+          label={t('nav.boardsHeight')}
+          value={own === null ? Math.min(now.px, now.most) : held(own)}
+          min={LEAST}
+          max={now.most}
+          of={treeOf}
+          onSwitch={() => {
+            change(null);
+          }}
+          onDrag={(px) => {
+            // With the usual height the whole menu may be scrolled; with one of their own the boards begin at its top.
+            const above = own === null ? (groupsOf(place.current)?.scrollTop ?? 0) : 0;
+            const to = held(px - above);
+            drag.current = { to, from: drag.current === null ? own : drag.current.from };
+            onOwn(to);
+          }}
+          onDrop={() => {
+            const was = drag.current;
+            drag.current = null;
+            // Where the last move left it: the pointer itself is a little beside the edge.
+            if (was !== null) change(was.to);
+          }}
+          onCancel={undrag}
+          onKey={(px) => {
+            change(held(px));
+          }}
+        />
+      )}
     </>
   );
 }

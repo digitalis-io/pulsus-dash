@@ -261,15 +261,12 @@ test('e2e:boards-height Personal opened and closed leaves the height and the lin
     const personal = item(page, 'Personal');
     const was = await personal.getAttribute('aria-expanded');
     for (const now of [was === 'true' ? 'false' : 'true', was]) {
-      // In the list, or its copy at the lower edge while it is below.
-      await menu(page).getByText('Personal', { exact: true }).last().click();
+      // Its own row, clear of the ⓘ in its middle; the copy at the lower edge only leads to it.
+      await rowOf(page, 'Personal').scrollIntoViewIfNeeded();
+      await rowOf(page, 'Personal').click({ position: { x: 50, y: 14 } });
       await expect(personal).toHaveAttribute('aria-expanded', now ?? '');
       await page.waitForTimeout(400);
       expect([await heightOf(page), (await box(edge(page))).y]).toEqual(before);
-      await page.screenshot({
-        path: `test-results/personal-${key}-${String(now)}.png`,
-        clip: { x: 0, y: 0, width: 260, height: 900 },
-      });
     }
     await edge(page).focus();
   }
