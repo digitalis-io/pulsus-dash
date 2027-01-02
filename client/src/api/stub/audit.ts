@@ -215,6 +215,23 @@ function made(self: Person, now: number): readonly StubAuditEntry[] {
       },
     },
     {
+      minutesAgo: D - 5,
+      by: ben,
+      action: 'board.update',
+      on: 'board:b-priv',
+      version: 2,
+      name: 'Salary costs',
+      exists: true,
+      owner: ben,
+      facts: {
+        items: [
+          { what: 'panel', did: 'added', id: 'p-1', name: 'By team' },
+          { what: 'title', did: 'changed', from: 'Costs', to: 'Salary costs' },
+        ],
+        more: 0,
+      },
+    },
+    {
       minutesAgo: D,
       by: ben,
       action: 'board.create',

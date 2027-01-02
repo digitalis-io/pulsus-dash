@@ -15,6 +15,8 @@ const of = (action: string, id = 'x') => ({
   },
 });
 const op = (op: string, path: string, value?: unknown) => ({ op, path, value });
+const titles = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ uid: `b${String(i)}`, title: `Board ${String(i)}` }));
 const MS = 2_000_000_000_000;
 
 /**
@@ -254,6 +256,26 @@ describe('unit:audit-exactly', () => {
         more: 1,
       },
       ['Boards (3): A, B, and 1 more', 'Folder: f'],
+    ],
+    [
+      'the boards of somebody who had more than an entry names',
+      'user.boards_delete',
+      { boards: 600, list: titles(500), more: 100 },
+      [
+        `Boards (600): ${titles(20)
+          .map((b) => b.title)
+          .join(', ')}, and 580 more`,
+      ],
+    ],
+    [
+      'those of somebody who had some more than a line has',
+      'user.boards_delete',
+      { boards: 21, list: titles(21) },
+      [
+        `Boards (21): ${titles(20)
+          .map((b) => b.title)
+          .join(', ')}, and 1 more`,
+      ],
     ],
     [
       'a folder that crosses between the areas',

@@ -28,6 +28,7 @@ for (const theme of ['dark', 'light'] as const)
         .click();
       await expect(page.getByText('Severity: from SEV3 to SEV2')).toBeVisible();
       await shot('list');
+      await open(page, '/t/demo/admin/audit?from=now-30d&to=now&kind=board');
       await page
         .getByRole('button', { name: 'Show what changed: Made the board Salary costs' })
         .click();

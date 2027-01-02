@@ -57,7 +57,7 @@ UNION ALL SELECT 'folder', f.id, f.uid, f.title, f.deleted_at IS NOT NULL, f.own
  WHERE f.org_id = $1 AND (f.id = ANY ($2::uuid[]) OR f.uid = ANY ($3::text[]))
 UNION ALL SELECT 'saved_query', q.id, q.uid, q.title, false, q.owner_id FROM saved_queries q
  WHERE q.org_id = $1 AND (q.id = ANY ($2::uuid[]) OR q.uid = ANY ($3::text[]))
-UNION ALL SELECT 'saved_query', a.subject_id, a.resource_id, coalesce(a.diff->0->'value'->>'title', ''), true, NULL FROM audit_events a
+UNION ALL SELECT 'saved_query', a.subject_id, a.resource_id, coalesce(a.diff->0->'value'->>'title', ''), true, CASE WHEN a.diff->0->'value'->>'area' = 'personal' THEN a.actor_id END FROM audit_events a
  WHERE a.org_id = $1 AND a.rclass = 13 AND a.subject_id = ANY ($2::uuid[]) AND a.action = 'saved_query.delete' AND a.diff IS NOT NULL
 UNION ALL SELECT 'contact_point', c.id, c.uid, c.name, c.deleted_at IS NOT NULL, NULL FROM contact_points c
  WHERE c.org_id = $1 AND (c.id = ANY ($2::uuid[]) OR c.uid = ANY ($3::text[]))
@@ -86,7 +86,7 @@ type AuditThingsRow struct {
 // What the entries of the audit log are about, as it is now (ENT-018, T11-017).
 // audience: system
 // What entries are about, by id or by uid, in whichever area and deleted or not: administrators see every action in full (ADR-0106). owner_id is there only for what is in a Personal area.
-// A deleted saved query leaves no row; its title is in the entry of its deletion, but for one in a Personal area from before the log told that.
+// A deleted saved query leaves no row; its title and its area are in the entry of its deletion, but for one in a Personal area from before the log told that. Whoever deleted it there is its owner: nobody else can.
 func (q *Queries) AuditThings(ctx context.Context, arg AuditThingsParams) ([]AuditThingsRow, error) {
 	rows, err := q.db.Query(ctx, auditThings,
 		arg.OrgID,

@@ -157,10 +157,10 @@ Everything goes through `views`, the one place that decides what may be said, th
 - **Names are those of now**, read in the snapshot of the page by one statement (`AuditThings`). An entry without a subject goes by its uid, if the thing that has that now is older than the entry.
   Of an `*.uid.free` without one nobody can tell.
 - **`exists`** is left out for annotations, secrets, data keys and instances of alerts: no statement looks them up, so nobody can say; and of an entry without a subject that may be about an earlier thing with the uid. A new kind needs its place in `AuditThings` or there (`names.name`).
-- **Everything is told**, of Personal areas too, and the same to everybody who may read the log. `owner` says whose Personal area a thing is in now.
+- **Everything is told**, of Personal areas too, and the same to everybody who may read the log. `owner` says whose Personal area a thing is in now, or was in when it was deleted.
 - **Read as the server.** The database hides other people's Personal rows from the caller. So `AuditThings`, `AuditFacts`, `AuditSubjectOf` and `LeaverBoards` run in `OrgTx.asSystem`, which sets the viewer for that one read and puts it back. The transaction is bound for the caller, so it is refused
   for the local principal once sign-in is on, and the routes answer as signed out (`TestAuditKeepsSignInGuard`). Nothing else may use `asSystem`; `systemStatements` has its statements.
-- **Entries from before** have no diff of what was personal then. A deleted saved query leaves no row; its name is the title in its `saved_query.delete`, if that has a diff.
+- **Entries from before** have no diff of what was personal then. A deleted saved query leaves no row; its name is the title in its `saved_query.delete`, if that has a diff, and its `owner`, if the area there is `personal`, who deleted it: nobody else can.
 - **Facts** are those of the board's history (`board_versions.changes`), of versions written in private too.
 - **Values** are the members of the diff that `core.AuditValues` lists for the action.
 - **Every diff is masked again** (`core.MaskAuditDiff`), for entries from before the mask.

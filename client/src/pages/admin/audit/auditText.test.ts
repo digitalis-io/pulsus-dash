@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuditAction, AuditEntry } from '../../../api/audit';
 import { auditActions, auditKinds, auditThings } from '../../../i18n/messages.audit';
 import { AUDIT_KINDS } from '../../../state/useAuditParams';
-import { beside, pageOf, reasonOf, sentence } from './auditText';
+import { beside, pageOf, place, reasonOf, sentence } from './auditText';
 import { thing } from './words';
 import { ApiError } from '../../../api/types';
 
@@ -94,16 +94,28 @@ describe('unit:audit-words', () => {
     ]);
   });
 
-  it('a thing of somebody’s Personal area says whose, and opens to them alone', () => {
+  it('a thing of somebody’s Personal area opens to them alone', () => {
     const resource = { kind: 'board', id: 'b', exists: true, owner: { id: 'ada', name: 'Ada' } };
     expect([pageOf(resource, 'ada'), pageOf(resource, 'ben')]).toEqual(['board/b', null]);
-    expect(beside(entry('board.move', 'board', { resource }), WHEN)).toBe(
-      'in the Personal area of Ada',
-    );
-    const gone = { ...resource, owner: { id: 'ada', name: '' } };
-    expect(beside(entry('board.move', 'board', { resource: gone }), WHEN)).toBe(
-      'in the Personal area of somebody',
-    );
+  });
+
+  it('with sign-in off everybody has the one Personal area, whose owner the server names by another id', () => {
+    const owner = { id: '00000000-0000-0000-0000-000000000001', name: 'Local user' };
+    const resource = { kind: 'board', id: 'b', exists: true, owner };
+    expect([pageOf(resource, 'local'), pageOf(resource, 'ada')]).toEqual(['board/b', null]);
+    const ofAda = { ...resource, owner: { id: 'ada', name: 'Ada' } };
+    expect(pageOf(ofAda, 'local')).toBeNull();
+  });
+
+  it('says whose Personal area a thing is in now, or was in last', () => {
+    const at = (exists: boolean, name: string) =>
+      place({ kind: 'board', id: 'b', exists, owner: { id: 'ada', name } });
+    expect([at(true, 'Ada'), at(true, ''), at(false, 'Ada')]).toEqual([
+      'now in the Personal area of Ada',
+      'now in the Personal area of somebody',
+      'last in the Personal area of Ada',
+    ]);
+    expect(place({ kind: 'board', id: 'b', exists: true })).toBe('');
   });
 
   it('finds the reason of a refusal', () => {

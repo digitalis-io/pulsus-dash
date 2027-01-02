@@ -16,7 +16,7 @@ import rows from '../../shared/history/Rows.module.css';
 import type { AuditParams } from '../../../state/useAuditParams';
 import styles from './Audit.module.css';
 import { refusedLines, refusedOf } from './refused';
-import { beside, pageOf, sentence } from './auditText';
+import { beside, pageOf, place, sentence } from './auditText';
 import { exactly } from './exactly';
 import { tau } from './words';
 
@@ -103,7 +103,12 @@ function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContex
       : [[tau('from'), e.address] as const]),
     ...(resource.owner === undefined
       ? []
-      : [[tau('areaOf'), resource.owner.name || tau('unknown')] as const]),
+      : [
+          [
+            tau(resource.exists === false ? 'areaOf.last' : 'areaOf.now'),
+            resource.owner.name || tau('unknown'),
+          ] as const,
+        ]),
     ...(token === undefined ? [] : [[tau('withToken'), token.name ?? token.id] as const]),
     ...(resource.id === '' ? [] : [[tau('id'), resource.id] as const]),
     ...(e.requestId === undefined ? [] : [[tau('request'), e.requestId] as const]),
@@ -174,6 +179,7 @@ export function AuditRow({
   const [first] = facts;
   const left = facts.length - 1 + (e.facts?.more ?? 0);
   const aside = beside(e, context);
+  const where = place(e.resource);
   const kind = e.action.endsWith('.refused') ? 'refused' : MARKS[e.change];
   return (
     <li
@@ -212,6 +218,11 @@ export function AuditRow({
               onPress={toggle}
               isSecond
             />
+          )}
+          {where !== '' && (
+            <span className={cx(rows['aside'])}>
+              <Plain text={where} />
+            </span>
           )}
         </div>
         <Who author={e.actor} context={context} />

@@ -8891,7 +8891,7 @@ type AuditEntry struct {
 	Resource  AuditResource `json:"resource"`
 	Token     *AuditToken   `json:"token,omitempty"`
 
-	// Values A few members of the diff, for some actions: role, active and name (true: it changed) of user.update and service_account.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of a minute or more, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together
+	// Values A few members of the diff, for some actions: role, active and name of user.update and service_account.update, where role and name are pairs, what it was and what it is (name is true in entries from before the log told names); until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of a minute or more, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together
 	Values *json.RawMessage `json:"values,omitempty"`
 
 	// Version The version of a board that the change made
@@ -8924,7 +8924,7 @@ type AuditList struct {
 	More bool `json:"more"`
 }
 
-// AuditOwner Whose Personal area a board, folder or saved query is in now. Absent for what is in Shared. Only they can open it
+// AuditOwner Whose Personal area a board, folder or saved query is in now, or was in when it was deleted. Absent for what is in Shared, and for a saved query deleted before the log told what is done there. Only they can open it. Where it was when the entry was written is in diff, if anywhere
 type AuditOwner struct {
 	Id openapi_types.UUID `json:"id"`
 
@@ -8946,7 +8946,7 @@ type AuditResource struct {
 	// Name Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used
 	Name *string `json:"name,omitempty"`
 
-	// Owner Whose Personal area a board, folder or saved query is in now. Absent for what is in Shared. Only they can open it
+	// Owner Whose Personal area a board, folder or saved query is in now, or was in when it was deleted. Absent for what is in Shared, and for a saved query deleted before the log told what is done there. Only they can open it. Where it was when the entry was written is in diff, if anywhere
 	Owner *AuditOwner `json:"owner,omitempty"`
 
 	// Subject Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries

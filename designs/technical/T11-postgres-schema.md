@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.91-rc · 2027-01-02 |
+| **Version** | 1.92-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -451,7 +451,7 @@ starts at, so the previous release keeps it right too. Depth, the 500 folders an
   UPDATE`), the boards by uid, their link locks, the audit chain. In that transaction the rules go to the root without a new version, the links are
   recomputed, and a move to Shared sets `shared_version` to the head. "By uid" is
   `COLLATE "C"` here and in the dispatcher's lock of its rules, whatever the database's order. A folder of over 10 000 boards is refused. A board write looks at the owner again once it holds the board's row.
-- *Audit.* Events in a Personal area have no diff; a move between the areas has the areas and the uids it is about.
+- *Audit.* Events in a Personal area have the diff of those in Shared ([ADR-0106](../adr/0106-the-audit-log-tells-everything-to-administrators.md)); those from before have none. A move between the areas has the areas and the uids it is about.
 - *Row security by viewer (#60 part E, migration 50).* `pulsus_bind_org`'s fourth argument is the viewer, a user's id or `system`. A restrictive
   policy `viewer` for `pulsus_app` on `folders` lets through what has no owner or the viewer's; those on `boards`, `board_versions` and
   `board_imports` follow the folder. No viewer means the system while sign-in is off, so that the release before works beside it, and nobody while it is on. The
@@ -2774,4 +2774,5 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.88-rc | 2027-01-01 | #992: T11-017 the check: events of the old form, what was cut off, a hash that was kept |
 | 1.89-rc | 2027-01-01 | #992: T11-017 refused attempts are written every minute |
 | 1.90-rc | 2027-01-02 | T11-017 what is done in Personal areas is written and read in full; T11-028, T11-031 the log is outside them (ADR-0106) |
-| 1.91-rc | 2027-01-02 | Migration 60 (ENT-019): §4.7 `audit_export_cursors` as built; T11-017 the copy of the log |
+| 1.91-rc | 2027-01-02 | §4.3 events in a Personal area have their diff (ADR-0106) |
+| 1.92-rc | 2027-01-02 | Migration 60 (ENT-019): §4.7 `audit_export_cursors` as built; T11-017 the copy of the log |

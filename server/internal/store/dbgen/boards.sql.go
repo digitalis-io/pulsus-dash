@@ -80,7 +80,7 @@ func (q *Queries) BoardIDByUID(ctx context.Context, arg BoardIDByUIDParams) (pgt
 }
 
 const boardOfUID = `-- name: BoardOfUID :one
-SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal
+SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted
 FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 WHERE b.org_id = $1 AND b.uid = $2 AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)
 `
@@ -92,9 +92,8 @@ type BoardOfUIDParams struct {
 }
 
 type BoardOfUIDRow struct {
-	ID       pgtype.UUID
-	Deleted  bool
-	Personal bool
+	ID      pgtype.UUID
+	Deleted bool
 }
 
 // audience: viewer
@@ -102,7 +101,7 @@ type BoardOfUIDRow struct {
 func (q *Queries) BoardOfUID(ctx context.Context, arg BoardOfUIDParams) (BoardOfUIDRow, error) {
 	row := q.db.QueryRow(ctx, boardOfUID, arg.OrgID, arg.Uid, arg.Viewer)
 	var i BoardOfUIDRow
-	err := row.Scan(&i.ID, &i.Deleted, &i.Personal)
+	err := row.Scan(&i.ID, &i.Deleted)
 	return i, err
 }
 
