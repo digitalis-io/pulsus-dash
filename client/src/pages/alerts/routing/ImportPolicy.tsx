@@ -136,7 +136,11 @@ export function ImportChanges(p: {
     ownerOfOrigin: false,
   });
   const [before, after] = [idsOf(stored), idsOf(tree)];
-  const kept = (ids: string[], of: string[]): string => ids.filter((x) => of.includes(x)).join();
+  /** Those that stay have another order. */
+  const isMoved = (a: string[], b: string[]): boolean =>
+    a.filter((x) => b.includes(x)).join() !== b.filter((x) => a.includes(x)).join();
+  const mutesOf = ({ inhibitRules = [] }: PolicyTree): string[] =>
+    inhibitRules.map((r) => r.id ?? '');
   // The root, which is no route here, has a line of its own.
   const changed = diff.routes.changed.filter((id) => after.includes(id));
   return (
@@ -144,10 +148,11 @@ export function ImportChanges(p: {
       <p className={cx(base['dialogText'])}>{tr('import.replaces', { name: file.name })}</p>
       <ul className={cx(styles['list'])}>
         <li>{tr('import.routes', count({ ...diff.routes, changed }))}</li>
-        {kept(before, after) !== kept(after, before) && <li>{tr('import.order')}</li>}
+        {isMoved(before, after) && <li>{tr('import.order')}</li>}
         {Object.values(diff.inhibitRules).some((x) => x.length > 0) && (
           <li>{tr('import.mutes', count(diff.inhibitRules))}</li>
         )}
+        {isMoved(mutesOf(stored), mutesOf(tree)) && <li>{tr('import.mutesOrder')}</li>}
         <li>
           {stored.receiver === tree.receiver
             ? tr('import.rootStays', { now: now ?? '' })

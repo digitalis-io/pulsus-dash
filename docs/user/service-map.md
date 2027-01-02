@@ -20,7 +20,7 @@ Who calls whom among the requests of a time, how often, how many of the calls fa
 | several edges behind it, *14 boxes* | Several in one. Press it to see them |
 | a dotted edge, *not seen now* | It was there before the last refreshes and isn't in the requests of this time. After three without it, it goes |
 
-**The lines** are calls; thicker is more. Pink ones fail, with their share beside them. Once you point at a box or choose one, its calls run the way they go.
+**The lines** are calls; thicker is more. Pink ones fail; the twelve with the most calls have their share on them, where it covers no name. Once you point at a box or choose one, its calls run the way they go.
 
 **No caller seen**, at the right, are those that took calls though none of the requests that were looked at went through them.
 

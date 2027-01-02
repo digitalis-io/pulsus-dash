@@ -186,6 +186,44 @@ describe('unit:audit-keep: a shorter time', () => {
     expect(keep.mock.calls.length - n).toBe(isRead ? 1 : 2);
   });
 
+  // The pressed button is taken away while it is sent. Who had the focus then, and whether anybody, went by which came first: the next render or the browser's word that the button is disabled.
+  it.each([
+    [
+      'refused',
+      new ApiError('conflict', 'x', {
+        detail: { hint: { reason: 'retention.audit.changed', class: 13 } },
+      }),
+    ],
+    ['failed', new ApiError('unavailable', 'x')],
+  ])('keeps the focus while it is sent and when it is %s, and never on a button', async (_, e) => {
+    const { user, keep } = await open();
+    await begin(user, 25);
+    await press(user, 'Keep for 25 months');
+    const question = await within(dialog()).findByText(/^All entries from before 19 Oct 2024/);
+    const line = question.parentElement;
+    let answer = (): void => undefined;
+    keep.mockImplementationOnce(
+      () =>
+        new Promise((_done, fail) => {
+          answer = () => {
+            fail(e);
+          };
+        }),
+    );
+    await press(user, 'Hide these entries');
+    expect(line).toHaveFocus();
+    // The dialog looks for a lost focus in a frame.
+    await act(async () => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    });
+    expect(line).toHaveFocus();
+    act(answer);
+    await waitFor(() => {
+      expect(within(dialog()).getByRole('alert')).not.toBeEmptyDOMElement();
+    });
+    expect(line).toHaveFocus();
+  });
+
   it('says that it has changed when that happens between the question and the reading after it', async () => {
     const { user, kept, store } = await open();
     await begin(user, 25);
