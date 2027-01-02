@@ -193,7 +193,7 @@ export function BoardTree(p: BoardTreeProps) {
   // The full address (with the app's base) without a router subscription in each row.
   const base = useHref({ pathname: `/t/${tenant}/board/`, search: '' });
   const query = contextSearchString(search);
-  const notice = model.private ? null : tt('notPrivate');
+  const notice = tt(model.private ? 'inLog' : 'notPrivate');
   const context = useMemo(
     () => ({
       view,
@@ -398,7 +398,7 @@ export function BoardTree(p: BoardTreeProps) {
     if (node?.key === hintKey.current) return;
     endHint();
     if (node === null) return;
-    // An area's name says all, but for what Personal isn't yet.
+    // An area's name says all, but for who sees Personal.
     const about = node.kind === 'area' ? (node.personal ? notice : null) : pathText(node);
     if (about === null) return;
     hintKey.current = node.key;
@@ -510,7 +510,7 @@ export function BoardTree(p: BoardTreeProps) {
     else if (on('more')) openMenu(node, null);
     else if (on('about')) {
       const el = row(node.key)?.querySelector('[data-tree-about]');
-      if (notice !== null && el) setHint({ text: notice, el });
+      if (el) setHint({ text: notice, el });
     } else if (node.kind !== 'board') {
       setOpen([node], !view.isOpen(node.uid));
     } else if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
@@ -667,7 +667,7 @@ export function BoardTree(p: BoardTreeProps) {
       }}
       onClick={(e) => {
         const about = (e.target as Element).closest('[data-pin-about]');
-        if (about !== null && notice !== null) {
+        if (about !== null) {
           setHint({ text: notice, el: about });
           return;
         }
@@ -680,11 +680,9 @@ export function BoardTree(p: BoardTreeProps) {
     >
       <AreaGlyph personal />
       {personal.title}
-      {notice !== null && (
-        <span className={cx(styles['about'])} data-pin-about="">
-          <Icon name="info" />
-        </span>
-      )}
+      <span className={cx(styles['about'])} data-pin-about="">
+        <Icon name="info" />
+      </span>
       <Icon name="chevron-down" className={cx(styles['areaChevron'])} />
     </button>
   );

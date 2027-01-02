@@ -15,6 +15,8 @@ const of = (action: string, id = 'x') => ({
   },
 });
 const op = (op: string, path: string, value?: unknown) => ({ op, path, value });
+const titles = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ uid: `b${String(i)}`, title: `Board ${String(i)}` }));
 const MS = 2_000_000_000_000;
 
 /**
@@ -234,6 +236,93 @@ describe('unit:audit-exactly', () => {
       'user.update',
       { role: ['viewer', 'admin'], name: true, active: false },
       ['Role: from Viewer to Admin', 'A new name', 'Disabled'],
+    ],
+    [
+      'a new name',
+      'service_account.update',
+      { name: ['ci', 'deploy'] },
+      ['Name: from ci to deploy'],
+    ],
+    [
+      'the boards of somebody who left',
+      'user.boards_share',
+      {
+        boards: 3,
+        folder: 'f',
+        list: [
+          { uid: 'a', title: 'A' },
+          { uid: 'b', title: 'B' },
+        ],
+        more: 1,
+      },
+      ['Boards (3): A, B, and 1 more', 'Folder: f'],
+    ],
+    [
+      'the boards of somebody who had more than an entry names',
+      'user.boards_delete',
+      { boards: 600, list: titles(500), more: 100 },
+      [
+        `Boards (600): ${titles(20)
+          .map((b) => b.title)
+          .join(', ')}, and 580 more`,
+      ],
+    ],
+    [
+      'those of somebody who had some more than a line has',
+      'user.boards_delete',
+      { boards: 21, list: titles(21) },
+      [
+        `Boards (21): ${titles(20)
+          .map((b) => b.title)
+          .join(', ')}, and 1 more`,
+      ],
+    ],
+    [
+      'a folder that crosses between the areas',
+      'folder.move',
+      [
+        { op: 'test', path: '/area', value: 'personal' },
+        { op: 'replace', path: '/area', value: 'shared' },
+        { op: 'test', path: '/parent', value: 'personal' },
+        { op: 'replace', path: '/parent', value: 'infra' },
+      ],
+      ['Area: from personal to shared', 'Parent: from personal to infra'],
+    ],
+    [
+      'a board of many panels: where it is first, whatever is left out',
+      'board.create',
+      [
+        {
+          op: 'add',
+          path: '',
+          value: { panels: Array.from({ length: 30 }, (_, i) => ({ title: `P${String(i)}` })) },
+        },
+        { op: 'add', path: '/folder', value: 'payments' },
+      ],
+      [
+        'In the folder payments',
+        ...Array.from({ length: 19 }, (_, i) => `Panels › ${String(i + 1)} › title: P${String(i)}`),
+        'and 11 more',
+      ],
+    ],
+    [
+      'a rule that starts paused',
+      'alert_rule.import.create',
+      [
+        { op: 'add', path: '', value: { title: 'Lag' } },
+        { op: 'add', path: '/paused', value: true },
+      ],
+      ['Starts paused', 'Title: Lag'],
+    ],
+    [
+      'a rule that is back at the top, and runs',
+      'alert_rule.restore',
+      [
+        { op: 'replace', path: '/title', value: 'Lag' },
+        { op: 'replace', path: '/folder', value: 'root' },
+        { op: 'replace', path: '/paused', value: false },
+      ],
+      ['At the top of Shared', 'Runs again', 'Title is now Lag'],
     ],
     ['two values that aren’t old and new', 'secret.set', { tags: ['a', 'b'] }, ['Tags: a, b']],
     ['a diff without a part', 'sign_in.off', {}, ['The log has nothing more about it.']],

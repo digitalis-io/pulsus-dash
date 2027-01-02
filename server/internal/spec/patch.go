@@ -29,6 +29,22 @@ func Diff(from, to []byte) ([]byte, error) {
 	return Canonical(ops)
 }
 
+// PatchWith is a patch of Diff with more operations behind it: what an audit event tells beside the document.
+func PatchWith(patch []byte, ops ...map[string]any) ([]byte, error) {
+	if len(ops) == 0 {
+		return patch, nil
+	}
+	v, err := decodeValue(patch)
+	if err != nil {
+		return nil, err
+	}
+	all, _ := v.([]any)
+	for _, op := range ops {
+		all = append(all, op)
+	}
+	return Canonical(all)
+}
+
 func equal(a, b any) (bool, error) {
 	ca, err := encodeValue(a)
 	if err != nil {

@@ -85,7 +85,8 @@ it before you answer. Anybody can cause these with a made-up request, so they ar
 | Who signs in first | Nobody has a session: everybody signs in |
 
 **Personal is private then**, and the database sees to it as well as the server: no list, search, link, alert, export or import record
-shows a Personal board to anybody but its owner. An administrator sees only how many each person has.
+shows a Personal board to anybody but its owner. An administrator sees how many each person has, and reads in the [audit log](../user/audit-log.md) what
+people do there, with names and what they changed: no action is private. The product tells people so.
 **An administrator can't open it, but can get in as that person:** by giving them a new temporary password and signing in with it, or can
 disable them and move their boards to Shared. Both are in the audit log, and the person notices. When somebody leaves, an administrator
 can [move their boards to Shared or delete them](../user/users.md#the-boards-of-somebody-who-left). For their personal saved queries there is no such way: they stay, unseen.
@@ -101,7 +102,8 @@ sign-in is off: everyone who can reach this site is an administrator
 ```
 
 In a script, give the slug with `--confirm`. Every session ends. Users, passwords, stars and everybody's Personal boards stay in the
-database, their personal saved queries too, but nobody sees those while it is off, and everybody shares one empty Personal area again. **Turned on again**, people
+database, their personal saved queries too, but nobody sees those while it is off, and everybody shares one empty Personal area again. **The audit log is the exception:** everybody is an administrator then, and reads all
+of it, also what was done in people's Personal areas while sign-in was on. **Turned on again**, people
 find their Personal areas as they left them, and what was made in the shared one meanwhile becomes a second folder,
 "Personal, before sign-in 2".
 
@@ -175,7 +177,7 @@ Every user has one role. Each holds what the one before it does, and more:
 | `editor` | people who build | Also create, change, move and delete boards, folders, annotations and alert rules, in Shared and in a Personal area of their own, and shared saved queries; read contact points, templates and the notification policy |
 | `admin` | people who run it | Also change contact points, templates and the notification policy, the redaction policy and how long data is kept, and manage users |
 
-- **Nobody opens somebody else's Personal area**, administrators included.
+- **Nobody opens somebody else's Personal area**, administrators included. What is done in it is in the audit log, which administrators read.
 - Boards, rules and data aren't divided by team: a role holds for the whole organisation.
 - **Alerts don't depend on roles.** Rules are evaluated and notifications sent as before when their author gets another role, is
   disabled, or nobody is signed in at all.

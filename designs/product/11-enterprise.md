@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2027-01-01 |
+| **Version** | 1.13-rc · 2027-01-02 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -262,7 +262,7 @@ including Admin, to modify or delete an entry fails.
 **MUST** · M-UI4 · Admin
 
 Admins MUST have an audit viewer with filters (actor, access token, kind of change, kind of resource, one resource, time), newest first and by day. An entry MUST say in words who did what, and when it is
-opened what changed exactly. If that isn't shown the viewer MUST say why. A board's history, an alert rule, a user, a service account and an access token MUST lead to their entries. The entries that the filters leave MUST be exportable as a file,
+opened what changed exactly. An administrator MUST see every action in full, also in a Personal area: who, what it is called, and what changed, but for secrets and what the masks cover. Reading the log MUST NOT open the thing itself to them ([ADR-0106](../adr/0106-the-audit-log-tells-everything-to-administrators.md)). If something can't be shown the viewer MUST say so, also of what an older entry never said. A board's history, an alert rule, a user, a service account and an access token MUST lead to their entries. The entries that the filters leave MUST be exportable as a file,
 and the viewer MUST NOT pass a file off as whole that isn't. It MUST say how long the log is kept to who may change that, and before a shorter time holds what goes and for how long it can be brought back. It MUST be able to check whether the log is as it was written, and say where it isn't.
 
 *Acceptance:* Given 10 000 audit events, when an admin filters actor=sam and action=silence, then
@@ -474,6 +474,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.10-rc | 2027-01-01 | #992: ENT-018 the viewer as built: its filters, the exact change, the ways in, the export |
 | 1.11-rc | 2027-01-01 | #992: ENT-018 how long the log is kept |
 | 1.12-rc | 2027-01-01 | #992: ENT-018 the check of the log |
+| 1.13-rc | 2027-01-02 | ENT-018 administrators see every action in full, of Personal areas too (ADR-0106) |
 
 ## Resolved during formalisation
 

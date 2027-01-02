@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2027-01-02 |
+| **Version** | 1.33-rc · 2027-01-02 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -435,7 +435,7 @@ boards, and the server MUST refuse one that names another number than it counts.
 While people don't sign in ([11](11-enterprise.md)) all share one Personal area, and the product MUST say that it is not private. When
 sign-in is turned on, that area MUST become a folder in Shared that everyone sees, with nothing lost and no link broken.
 An administrator MUST NOT open another person's Personal area; they MAY see how many boards it holds and, once that person is disabled, move it to Shared as
-one folder or delete it.
+one folder or delete it. The audit log is outside this rule: administrators read there what is done in Personal areas ([11](11-enterprise.md) ENT-018), and the product MUST say so where it says that only you can open something.
 
 *Acceptance:* Given a board in one user's Personal area, when a second user opens its link, searches its title
 or saves to its uid, then each answer equals the one for a uid that never existed; when the owner moves it to
@@ -676,3 +676,4 @@ tenant table, with the acceptance unchanged.
 | 1.30-rc | 2027-01-01 | #990: IA-022 the address of the deleted boards |
 | 1.31-rc | 2027-01-01 | #992: §4 the address of the audit log |
 | 1.32-rc | 2027-01-02 | IA-021, §3.1: the Service map leaves Query for an entry of its own between Boards and Query (owner); the height of the boards can be changed |
+| 1.33-rc | 2027-01-02 | IA-029 the audit log is outside the rule, and the product says so (ADR-0106) |

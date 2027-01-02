@@ -128,6 +128,7 @@ click it to go there. Personal opens by itself once something is in it.
 **Who sees Personal** depends on whether people sign in on your server:
 
 - **You sign in:** only you. Nobody else finds, opens or links to your personal boards, administrators included; they see how many you have.
+  What you do in them is in the [audit log](audit-log.md), with names and what you changed: administrators read it there, and nothing else of them opens to them.
   **An administrator can't open it, but can get in as you:** by giving you a new temporary password and signing in with it, or can
   disable you and move your boards to Shared. Both are in the audit log, and you notice, since you are signed out.
   Moving a shared board to Personal takes it from everybody else, so you are asked first.
@@ -166,7 +167,7 @@ Type a part of a name to find one, without its accents if you like; where not ev
 
 - **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose. If the board doesn't come back then, or you choose another place for it after that, the folder that was made stays where it is, and the page says so; delete it if you don't need it. If a folder of that name is there already, choose that one.
 - **Link is taken by “…”**: another board has the old link by now. This one gets a new link, and the old one stays with the other board.
-- **Only you see it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
+- **Only you can open it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
 - A board comes back into the area it was in, Shared or Personal. To change that, move it afterwards. What somebody else deleted in their Personal area isn't in your list.
 - If somebody else has brought it back meanwhile, the page says that it isn't deleted any more. If no answer comes, it says that this isn't known; you can press again, nothing happens twice.
 

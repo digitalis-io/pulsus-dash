@@ -56,6 +56,11 @@ func (a *auditRoutes) fail(ctx context.Context, w http.ResponseWriter, op string
 		WriteError(w, http.StatusNotFound, api.NotFound, "no such entry, or it is older than the log is kept")
 		return
 	}
+	if errors.Is(err, core.ErrSignInOn) { // turned on since the middleware asked
+		sawOn(a.d)
+		writeReqError(w, errSignedOut)
+		return
+	}
 	if !errors.Is(err, context.Canceled) {
 		a.d.Logger.ErrorContext(ctx, "audit log", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
 	}
@@ -178,6 +183,9 @@ func toAPIAudit(v core.AuditView) api.AuditEntry {
 	out := api.AuditEntry{Id: auditID(v.At), At: v.At.UTC(), Actor: author(v.Actor), Action: v.Action, Change: api.AuditEntryChange(v.Change),
 		Resource: api.AuditResource{Kind: v.ResourceKind, Id: v.ResourceID, Subject: present(v.Subject), Name: present(v.Name), Exists: v.Exists},
 		Version:  present(v.Version), HasDiff: v.HasDiff, Withheld: v.Withheld, RequestId: present(v.RequestID), Facts: rawJSON(v.Facts), Values: rawJSON(v.Values), Diff: rawJSON(v.Diff)}
+	if v.Owner != nil {
+		out.Resource.Owner = &api.AuditOwner{Id: v.Owner.ID, Name: v.Owner.Name}
+	}
 	if v.Actor.Token != uuid.Nil {
 		out.Token = &api.AuditToken{Id: v.Actor.Token, Name: present(v.Actor.TokenName)}
 	}

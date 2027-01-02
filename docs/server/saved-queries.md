@@ -117,10 +117,11 @@ Each write appends one event in its transaction: `saved_query.create`, `.update`
 
 | Write | Diff |
 |---|---|
-| In Personal | none |
-| In Shared | the patch of `title`, `area` and `spec`; a delete has all that it removed |
-| Sharing | the area, and the title and spec that everybody sees now; nothing of what they were before |
-| Taking to Personal | the area; nothing of what the query is from then on |
+| A create | `title`, `area` and `spec` |
+| A change, sharing it, taking it to Personal | the patch of these three |
+| A delete | all that it removed, since the row is gone |
+
+It is the same in Personal ([ADR-0106](../../designs/adr/0106-the-audit-log-tells-everything-to-administrators.md)): the query itself stays closed to everybody else, administrators included.
 
 ## Tests
 

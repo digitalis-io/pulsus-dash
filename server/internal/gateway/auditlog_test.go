@@ -243,6 +243,7 @@ func TestAuditExportForms(t *testing.T) {
 	v := auditView(7)
 	v.Name, v.Version, v.ResourceID, v.RequestID, v.Diff = "=1+1;b;=2;\"-3", 3, "-2", "@cmd", []byte(`{"text": "a \"quote\",\n<b>"}`)
 	v.Actor = core.Actor{Kind: core.ActorUser, ID: uuid.UUID{1}, Name: "+49 \"Ada\",\n@Lovelace\n\"=1", Token: uuid.UUID{2}, TokenName: "\tt", Address: netip.MustParseAddr("192.0.2.7")}
+	v.Owner = &core.AuditOwner{ID: uuid.UUID{3}, Name: "=Ada"}
 	plain := auditView(6)
 	plain.Name = "a=b"
 	var filter core.AuditFilter
@@ -263,10 +264,10 @@ func TestAuditExportForms(t *testing.T) {
 		t.Errorf("the filter %+v, want %+v", filter, want)
 	}
 	rows, err := csv.NewReader(strings.NewReader(body)).ReadAll()
-	want := [][]string{{"id", "time", "actor_kind", "actor_id", "actor", "token_id", "token", "address", "action", "change", "resource_kind", "resource_id", "subject", "resource", "version", "request_id", "diff"},
-		{"7", "1970-01-01T00:00:00.000007Z", "user", uuid.UUID{1}.String(), "'+49 \"Ada\",\n'@Lovelace\n'\"=1", uuid.UUID{2}.String(), "'\tt", "192.0.2.7", "secret.set", "create", "secret", "'-2", "", "'=1+1;b;'=2;'\"-3", "3", "'@cmd", `{"text": "a \"quote\",\n<b>"}`},
-		{"6", "1970-01-01T00:00:00.000006Z", "system", "", "System", "", "", "", "secret.set", "create", "secret", "s", "", "a=b", "", "", `{"n": 1}`},
-		append([]string{"end", "2"}, make([]string, 15)...)}
+	want := [][]string{{"id", "time", "actor_kind", "actor_id", "actor", "token_id", "token", "address", "action", "change", "resource_kind", "resource_id", "subject", "resource", "owner", "version", "request_id", "diff"},
+		{"7", "1970-01-01T00:00:00.000007Z", "user", uuid.UUID{1}.String(), "'+49 \"Ada\",\n'@Lovelace\n'\"=1", uuid.UUID{2}.String(), "'\tt", "192.0.2.7", "secret.set", "create", "secret", "'-2", "", "'=1+1;b;'=2;'\"-3", "'=Ada", "3", "'@cmd", `{"text": "a \"quote\",\n<b>"}`},
+		{"6", "1970-01-01T00:00:00.000006Z", "system", "", "System", "", "", "", "secret.set", "create", "secret", "s", "", "a=b", "", "", "", `{"n": 1}`},
+		append([]string{"end", "2"}, make([]string, 16)...)}
 	if err != nil || !reflect.DeepEqual(rows, want) {
 		t.Errorf("csv:\n%q\nwant\n%q, %v", rows, want, err)
 	}
@@ -454,7 +455,7 @@ func TestAuditExportHTTP10(t *testing.T) {
 			return []core.AuditView{auditView(n)}, n < 3, nil
 		}
 	})
-	if head, body, err := exportHTTP10(t, srv, "format=csv"); err != nil || !strings.HasPrefix(head, "HTTP/1.0 200") || !strings.HasSuffix(body, "\nend,3,,,,,,,,,,,,,,,\n") {
+	if head, body, err := exportHTTP10(t, srv, "format=csv"); err != nil || !strings.HasPrefix(head, "HTTP/1.0 200") || !strings.HasSuffix(body, "\nend,3,,,,,,,,,,,,,,,,\n") {
 		t.Errorf("%q, %v\n%s", head, err, body)
 	}
 }

@@ -818,7 +818,8 @@ One organisation-bound transaction per write; the rule row is the only row locke
    read and write under the lock the same way.
 3. A `tenant` that names no binding of the organisation is `400 rule.tenant.unknown`, rolled back.
 4. Insert the version, move the head (save), rewrite the link rows.
-5. Append the audit event: `alert_rule.create` (the diff adds the whole spec), `alert_rule.update`
+5. Append the audit event: `alert_rule.create` (the diff adds the whole spec, and `/paused` and `/folder` of a rule that starts paused or in a folder;
+   that of a restore says `/paused` either way), `alert_rule.update`
    (the RFC 6902 diff from the locked head's canonical spec), `alert_rule.detach` (the diff of the
    removed link, #530), `alert_rule.delete`, or
    `alert_rule.pause` and `alert_rule.resume` (one `replace` of `/paused`); resource kind

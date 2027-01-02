@@ -443,7 +443,7 @@ func TestTokensDefiner(t *testing.T) {
 		storetest.Exec(t, tdb.SuperURL, "UPDATE api_tokens SET kind = 'narrowed'")
 		_, err = use(t, s, x)
 		wantErr(t, "another kind", err, ErrTokenInvalid)
-		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM audit_events WHERE action IN ('service_account.create', 'token.create') AND actor_kind = 'system' AND token_id IS NULL AND diff::text NOT LIKE '%terraform%' AND diff::text NOT LIKE '%production%'"); n != 2 {
+		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM audit_events WHERE action IN ('service_account.create', 'token.create') AND actor_kind = 'system' AND token_id IS NULL AND diff->>'name' IN ('terraform', 'production')"); n != 2 {
 			t.Errorf("%d audit events, want 2 without names", n)
 		}
 	})

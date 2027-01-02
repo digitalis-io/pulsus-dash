@@ -334,8 +334,7 @@ func TestAreaHistory(t *testing.T) {
 	}
 }
 
-// itest:personal-audit (T11-017): the events of Personal say who did what to which uid and when, and
-// nothing else; a move between the areas adds the areas and the uids it is about. The chain holds.
+// itest:personal-audit (T11-017, ADR-0106): the events of Personal say what those of Shared do; a move between the areas adds the areas and the uids it is about. The chain holds.
 func TestPersonalAudit(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -368,7 +367,16 @@ func TestPersonalAudit(t *testing.T) {
 			evs, prevs, hashes := auditRows(t, e, e.org)
 			var got []string
 			for i, ev := range evs {
-				got = append(got, ev.Action+" "+ev.ResourceID+" "+strings.ReplaceAll(string(ev.Diff), " ", ""))
+				diff := ""
+				if ev.Diff != nil {
+					var v any
+					if err := json.Unmarshal(ev.Diff, &v); err != nil {
+						t.Fatal(err)
+					}
+					sorted, _ := json.Marshal(v)
+					diff = strings.ReplaceAll(string(sorted), " ", "")
+				}
+				got = append(got, ev.Action+" "+ev.ResourceID+" "+diff)
 				var prev []byte
 				if i > 0 {
 					prev = hashes[i-1]
@@ -378,20 +386,31 @@ func TestPersonalAudit(t *testing.T) {
 					t.Errorf("event %d %s is not chained (%v)", i, ev.Action, err)
 				}
 			}
-			area := func(from, to string, more ...string) string {
-				list := []map[string]any{{"op": "test", "path": "/area", "value": from}, {"op": "replace", "path": "/area", "value": to}}
-				for i := 0; i+1 < len(more); i += 2 {
-					list = append(list, map[string]any{"op": "add", "path": more[i], "value": strings.Fields(more[i+1])})
-				}
-				s, _ := json.Marshal(list)
-				return string(s)
+			type ops = []map[string]any
+			said := func(list ops) string { s, _ := json.Marshal(list); return strings.ReplaceAll(string(s), " ", "") }
+			was := func(path, from, to string) ops {
+				return ops{{"op": "test", "path": path, "value": from}, {"op": "replace", "path": path, "value": to}}
 			}
-			want := []string{"folder.create " + f + " ", "board.create " + b + " ", "board.update " + b + " ", "folder.create " + g + " ",
-				"folder.rename " + f + " ", "folder.move " + f + " ", "board.move " + b + " ", "board.move " + b + " ",
-				"folder.rename " + f + " ", "folder.move " + f + " " + area("personal", "shared", "/boards", b),
-				"folder.rename " + f + " ", "folder.move " + f + " " + area("shared", "personal", "/boards", b, "/rules", "filed"),
-				"board.move " + b + " " + area("personal", "shared"), "board.move " + b + " " + area("shared", "personal"),
-				"board.delete " + b + " ", "folder.delete " + g + " "}
+			made := func(v any) ops { return ops{{"op": "add", "path": "", "value": v}} }
+			list := func(path string, uids ...string) ops { return ops{{"op": "add", "path": path, "value": uids}} }
+			doc := func(title, parent string) map[string]any { return map[string]any{"title": title, "parent": parent} }
+			const mine, open = core.PersonalFolder, core.RootFolder
+			want := []string{
+				"folder.create " + f + " " + said(made(doc("Secret one", mine))),
+				"board.create " + b + " " + said(slices.Concat(made(json.RawMessage(titled(t, "Secret board"))), ops{{"op": "add", "path": "/folder", "value": f}})),
+				"board.update " + b + " " + said(ops{{"op": "replace", "path": "/title", "value": "Secret save"}}),
+				"folder.create " + g + " " + said(made(doc("Secret two", mine))),
+				"folder.rename " + f + " " + said(was("/title", "Secret one", "Secret three")), "folder.move " + f + " " + said(was("/parent", mine, g)),
+				"board.move " + b + " " + said(was("/folder", f, g)), "board.move " + b + " " + said(was("/folder", g, f)),
+				"folder.rename " + f + " " + said(was("/title", "Secret three", "Open")),
+				"folder.move " + f + " " + said(slices.Concat(was("/area", "personal", "shared"), list("/boards", b), was("/parent", g, open))),
+				"folder.rename " + f + " " + said(was("/title", "Open", "Secret four")),
+				"folder.move " + f + " " + said(slices.Concat(was("/area", "shared", "personal"), list("/boards", b), list("/rules", "filed"), was("/parent", open, mine))),
+				"board.move " + b + " " + said(slices.Concat(was("/area", "personal", "shared"), was("/folder", f, open))),
+				"board.move " + b + " " + said(slices.Concat(was("/area", "shared", "personal"), was("/folder", open, g))),
+				"board.delete " + b + " ",
+				"folder.delete " + g + " " + said(ops{{"op": "test", "path": "", "value": map[string]any{"title": "Secret two", "parent": mine, "boards": []string{}, "folders": []string{}}}, {"op": "remove", "path": ""}}),
+			}
 			if !slices.Equal(got, want) {
 				t.Errorf("events\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 			}

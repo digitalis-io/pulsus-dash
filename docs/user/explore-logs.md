@@ -402,7 +402,7 @@ under **Warnings**; other notes under **Notes**.
 | | |
 |---|---|
 | Name | One is offered; type over it, or press **Enter** |
-| Who sees it | **Only you**, or **Everybody**. Everybody needs the role Editor or Administrator |
+| Who sees it | **Only you**, or **Everybody**. Everybody needs the role Editor or Administrator. What you save for yourself only you can open, but the [audit log](audit-log.md) has it, with its name and text, for administrators |
 
 What stands in the query is saved, run or not. So are the label filters, the order of the lines, how equal lines are folded, and *Patterns* with what they are compared with. **Not saved** are the time range, the refresh and how you like to read lines (wrapped, JSON over several lines, the minimap): a saved query opens with those you have.
 

@@ -1,4 +1,4 @@
-/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one withheld, a filter that finds nothing, and a shorter time as it is asked about and after, and the three outcomes of a check. Chromium only (T05-005). */
+/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one of a Personal area, a filter that finds nothing, and a shorter time as it is asked about and after, and the three outcomes of a check. Chromium only (T05-005). */
 import { expect, test } from '@playwright/test';
 import { animationsDone, open } from './helpers.ts';
 
@@ -28,9 +28,12 @@ for (const theme of ['dark', 'light'] as const)
         .click();
       await expect(page.getByText('Severity: from SEV3 to SEV2')).toBeVisible();
       await shot('list');
-      await page.getByRole('button', { name: 'Show what changed: Changed a board' }).click();
-      await expect(page.getByText('Personal area')).toBeVisible();
-      await shot('withheld');
+      await open(page, '/t/demo/admin/audit?from=now-30d&to=now&kind=board');
+      await page
+        .getByRole('button', { name: 'Show what changed: Made the board Salary costs' })
+        .click();
+      await expect(page.getByText('Title: Salary costs')).toBeVisible();
+      await shot('personal');
       await open(page, '/t/demo/admin/audit?from=now-30d&to=now&kind=secret');
       await expect(page.getByText(/^Nobody did this/)).toBeVisible();
       await shot('empty');

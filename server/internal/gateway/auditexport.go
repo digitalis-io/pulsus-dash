@@ -64,19 +64,22 @@ var auditForms = map[string]auditForm{
 		}},
 }
 
-var auditColumns = []string{"id", "time", "actor_kind", "actor_id", "actor", "token_id", "token", "address", "action", "change", "resource_kind", "resource_id", "subject", "resource", "version", "request_id", "diff"}
+var auditColumns = []string{"id", "time", "actor_kind", "actor_id", "actor", "token_id", "token", "address", "action", "change", "resource_kind", "resource_id", "subject", "resource", "owner", "version", "request_id", "diff"}
 
 func auditCells(e api.AuditEntry) []string {
 	out := []string{e.Id, e.At.Format(time.RFC3339Nano), string(e.Actor.Kind), idText(e.Actor.Id), e.Actor.Name, "", "", orEmpty(e.Address), e.Action, string(e.Change), e.Resource.Kind, e.Resource.Id, idText(e.Resource.Subject),
-		orEmpty(e.Resource.Name), "", orEmpty(e.RequestId), ""}
+		orEmpty(e.Resource.Name), "", "", orEmpty(e.RequestId), ""}
+	if o := e.Resource.Owner; o != nil {
+		out[14] = o.Name
+	}
 	if e.Token != nil {
 		out[5], out[6] = e.Token.Id.String(), orEmpty(e.Token.Name)
 	}
 	if e.Version != nil {
-		out[14] = strconv.FormatInt(*e.Version, 10)
+		out[15] = strconv.FormatInt(*e.Version, 10)
 	}
 	if e.Diff != nil {
-		out[16] = string(*e.Diff)
+		out[17] = string(*e.Diff)
 	}
 	return out
 }

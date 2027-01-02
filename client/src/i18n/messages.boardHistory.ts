@@ -58,10 +58,10 @@ export const boardHistoryMessages = {
   areaPersonal: 'Personal',
 
   // What was written in Personal.
-  'private.mine.one': '{which} was written in Personal. Only you see it.',
-  'private.mine': '{which} were written in Personal. Only you see them.',
-  'private.hidden.one': '{which} was written in Personal. Only its author sees it.',
-  'private.hidden': '{which} were written in Personal. Only their author sees them.',
+  'private.mine.one': '{which} was written in Personal. Only you can open it.',
+  'private.mine': '{which} were written in Personal. Only you can open them.',
+  'private.hidden.one': '{which} was written in Personal. Only its author can open it.',
+  'private.hidden': '{which} were written in Personal. Only their author can open them.',
   'private.some': 'Some versions',
 
   // Restoring a version. {who} is a name, or "you".

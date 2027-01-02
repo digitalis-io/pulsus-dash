@@ -23,7 +23,7 @@ export const deletedBoardsMessages = {
   'link.taken.by': 'Link is taken by “{title}”',
   'link.new': 'New link',
   'link.new.by': 'New link, “{title}” has the old one',
-  private: 'Only you see it',
+  private: 'Only you can open it',
   open: 'Open',
   back: 'Bring back',
   'back.ask': 'Bring back…',
@@ -56,5 +56,5 @@ export const deletedBoardsMessages = {
   'made.maybe': 'The folder “{folder}” may have been made in {to}',
   show: 'Bring back and show it',
   'private.ask':
-    'It was deleted in Personal, and only you see it. Everyone in the organisation will see it.',
+    'It was deleted in Personal, and only you can open it. Everyone in the organisation will see it.',
 } as const;

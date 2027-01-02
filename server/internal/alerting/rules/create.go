@@ -217,7 +217,11 @@ func (s *Service) restoreRule(ctx context.Context, rc *core.RequestCtx, tx *stor
 	if paused {
 		as = restorePaused
 	}
-	if err := s.writeVersion(ctx, rc, tx, old.row.ID, old.row.UID, old.row.Version, old.head, p.rule, "alert_rule.restore", locks, "", as); err != nil {
+	var told []map[string]any
+	if old.row.Folder != rootFolder {
+		told = append(told, map[string]any{"op": "replace", "path": "/folder", "value": rootFolder})
+	}
+	if err := s.writeVersion(ctx, rc, tx, old.row.ID, old.row.UID, old.row.Version, old.head, p.rule, "alert_rule.restore", locks, "", as, told...); err != nil {
 		return core.AlertRule{}, err
 	}
 	return readBack(ctx, tx, old.row.UID)
@@ -229,10 +233,10 @@ var errUIDTaken = fmt.Errorf("rules: uid taken: %w", core.ErrImportChanged)
 
 // insertOpts are the choices of insertRule (#682 §3.4). UID "" draws fresh uids (a create, a
 // batch), else the rule takes exactly it (taken: errUIDTaken). Folder uuid.Nil is the
-// organisation's root folder. Paused starts the rule paused with an open pause span. Source is
+// organisation's root folder; In is its uid, for the audit event. Paused starts the rule paused with an open pause span. Source is
 // the version's source ("" is 'ui') and Action the audit action ("" is alert_rule.create).
 type insertOpts struct {
-	UID            string
+	UID, In        string
 	Folder         uuid.UUID
 	Paused         bool
 	Source, Action string
@@ -242,12 +246,22 @@ type insertOpts struct {
 // each spec of a batch and an import's create): the rule row (in o.Folder, under o.UID or a fresh
 // uid, paused when o.Paused), the tenant's check (its pointer under prefix), the version, the link
 // rows with their states against the boards of locks (which the caller took, #579), an audit
-// event of o.Action whose diff adds the whole spec, the pause span of a paused rule and a
+// event of o.Action whose diff adds the whole spec, and that it is paused or in a folder, the pause span of a paused rule and a
 // notification at commit; it returns the rule as read back.
 func (s *Service) insertRule(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, p prepared, prefix string,
 	locks store.LinkLocks, o insertOpts) (core.AlertRule, error) {
 	diff, err := spec.Diff(nil, p.canon)
 	if err != nil {
+		return core.AlertRule{}, err
+	}
+	var told []map[string]any
+	if o.Paused {
+		told = append(told, map[string]any{"op": "add", "path": "/paused", "value": true})
+	}
+	if o.In != "" && o.In != rootFolder {
+		told = append(told, map[string]any{"op": "add", "path": "/folder", "value": o.In})
+	}
+	if diff, err = spec.PatchWith(diff, told...); err != nil {
 		return core.AlertRule{}, err
 	}
 	folder := o.Folder

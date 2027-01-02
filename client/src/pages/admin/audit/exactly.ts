@@ -47,10 +47,12 @@ const nameOf = (path: Path): string =>
   upper(path.map((k, i) => (isTyped(path, i) ? String(k) : word(k))).join(' › '));
 
 const LONG = 200;
-/** So many parts are told, and so many of a list; the exact ones are in the export. */
+/** So many parts are told, and so many of a list, of which the server may have left out `more`; the exact ones are in the export. */
 const MOST = 20;
-function few(all: readonly string[], n = MOST): readonly string[] {
-  return all.length > n ? [...all.slice(0, n), tau('more', { n: all.length - n })] : all;
+function few(all: readonly string[], more = 0): readonly string[] {
+  const told = all.slice(0, MOST);
+  const n = all.length - told.length + more;
+  return n > 0 ? [...told, tau('more', { n })] : told;
 }
 
 /** The members that hold a moment: in milliseconds, in microseconds where it is a number in a text, or as text. */
@@ -117,11 +119,26 @@ interface Op {
   readonly value?: unknown;
 }
 
+/** What the entry of something new, or brought back, tells beside its document. */
+const BESIDE: Readonly<Record<string, (v: unknown) => string>> = {
+  '/folder': (v) =>
+    v === 'root' || v === 'personal'
+      ? tau(v === 'root' ? 'atTop.shared' : 'atTop.personal')
+      : tau('inFolder', { folder: String(v) }),
+  '/paused': (v) => tau(v === true ? 'startsPaused' : 'runsAgain'),
+};
+
 /** A JSON Patch. A `test` of the same place says what was there. */
 function ofPatch(ops: readonly Op[], of: Of, when: When): string[] {
   const was = new Map(ops.filter((o) => o.op === 'test').map((o) => [o.path, o.value]));
   const changed = new Set(ops.filter((o) => o.op !== 'test').map((o) => o.path));
-  return ops.flatMap((o) => {
+  // What was done besides stands behind the document in the log, where a long one would hide it.
+  const isBeside = (o: Op): boolean => Object.hasOwn(BESIDE, o.path);
+  const isNew = /\.(create|restore)$/.test(of.action);
+  const inOrder = isNew ? [...ops.filter(isBeside), ...ops.filter((o) => !isBeside(o))] : ops;
+  return inOrder.flatMap((o) => {
+    const say = isNew && o.op !== 'test' ? own(BESIDE, o.path) : undefined;
+    if (say !== undefined) return [say(o.value)];
     const path = pathOf(o.path);
     const isWhole = path.length === 0;
     const what = nameOf(path);
@@ -184,9 +201,16 @@ function ofObject(d: Readonly<Record<string, unknown>>, of: Of, when: When): str
     Array.isArray(v) && v.length === 2;
   if (kind === 'user' || kind === 'service_account') {
     if (isPair(rest['role'])) fromTo(['role'], take('role') as readonly unknown[], roleName);
+    if (isPair(rest['name'])) fromTo(['name'], take('name') as readonly unknown[], String);
     if (rest['name'] === true && take('name') === true) out.push(upper(tau('renamed')));
     if (typeof rest['active'] === 'boolean')
       out.push(upper(tau(take('active') === true ? 'enabled' : 'disabled')));
+  }
+  if (Array.isArray(rest['list'])) {
+    // The boards of somebody who left; `more` of them have no title here.
+    const titles = (take('list') as readonly { title: string }[]).map((b) => b.title);
+    const more = Number(take('more') ?? 0);
+    out.push(tau('boards', { n: String(take('boards')), all: few(titles, more).join(', ') }));
   }
   if (of.action === 'retention_policy.update' && 'from' in rest && 'to' in rest)
     out.push(upper(keptFor(id, take('from'), take('to'))));

@@ -28,7 +28,7 @@ Click the arrow before a row to open it:
 - **When** to the second, **From** which network address, with which access token, and the id of the thing and of the request. An address is there once the server knows [its proxies](../operations/sign-in.md#servertrusted_proxies).
 - **Open** leads to the thing, if it is still there. **Only this** shows everything that was done with it, and **Only** with a name everything that this person or program did.
 
-Things have the name that they have now. E-mail addresses are masked, as are labels that your [redaction policy](../server/redaction.md) masks.
+Things have the name that they have now; who or what was renamed has an entry with both names. E-mail addresses are masked, as are labels that your [redaction policy](../server/redaction.md) masks.
 
 ## Finding something
 
@@ -43,12 +43,15 @@ There are ways in from elsewhere, each called **Show in the audit log**:
 | The menu of a person or a service account in [Users](users.md) | What they did |
 | The menu of an access token there, also one that has ended | What was done with it |
 
+## Personal areas
+
+What people do in their Personal area is here in full, as everything else: the name of the board, folder or query, and what was changed. "Now in the Personal area of Ada" stands beside it, also beside changes from before Ada took the thing there; open the row to see what was moved where. Of what was deleted there it says "last in". Only Ada has **Open**: reading here opens nothing.
+The product tells people so where it says that only they can open something.
+
 ## When a change isn't shown
 
-"What changed isn't shown" has two reasons, and the row says which:
-
-- **It is in somebody's Personal area**, or nobody can tell any more which thing it was. Who did something and when is there, but no name and no text, for the owner too.
-- **It can't be masked now.** It is about a silence, and the redaction policy can't be read. Save that policy again, and the change is back.
+- **"The log has nothing more about it":** there is no more to say, or the entry is from before the log told what is done in Personal areas. That can't be added later. The name that the thing has now is there, if it can be told which one it was, and of a board the short facts.
+- **"It can't be masked now":** it is about a silence, and the redaction policy can't be read. Save that policy again, and the change is back.
 
 ## Refused attempts
 

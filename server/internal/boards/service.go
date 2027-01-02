@@ -169,7 +169,7 @@ func (s *Service) GetBoard(ctx context.Context, rc *core.RequestCtx, uid string)
 
 // CreateBoard validates spec, its clock zones included (spec.ParseNewBoard), and writes the board at
 // version 1 in the organisation's root folder, with a board.create audit event whose diff adds the
-// whole spec; in the Personal area it has no diff.
+// whole spec, in the Personal area too.
 func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.Board, error) {
 	return s.CreateBoardIn(ctx, rc, raw, core.RootFolder)
 }
@@ -179,11 +179,10 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 	return s.create(ctx, rc, raw, in, "", nil)
 }
 
-// freedBoard is a deleted board that gave its uid up, its id, and whether it is in a Personal area.
+// freedBoard is a deleted board that gave its uid up, and its id.
 type freedBoard struct {
 	store.FreedBoard
-	id       uuid.UUID
-	personal bool
+	id uuid.UUID
 }
 
 // CreateBoardAs implements core.Folders.
@@ -231,7 +230,7 @@ func (s *Service) insertBoard(ctx context.Context, tx *store.OrgTx, rc *core.Req
 			return "", nil, err
 		}
 		// A page that still shows the deleted board has its ETag, and must not save over the new one.
-		freed, etag = &freedBoard{f, have.ID, have.Personal}, f.ETag+1
+		freed, etag = &freedBoard{f, have.ID}, f.ETag+1
 	}
 	return "", nil, errNoFreeUID
 }
@@ -302,11 +301,15 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 			return err
 		}
 		if freed != nil {
-			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, freed.id, unless(freed.personal, replaced("/uid", uid, freed.UID))...); err != nil {
+			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, freed.id, replaced("/uid", uid, freed.UID)...); err != nil {
 				return err
 			}
 		}
-		ev, err := s.event(rc, "board.create", uid, id, 1, unless(personal, diff))
+		told, err := spec.PatchWith(diff, map[string]any{"op": "add", "path": "/folder", "value": in}) // as board.move has it
+		if err != nil {
+			return err
+		}
+		ev, err := s.event(rc, "board.create", uid, id, 1, told)
 		if err != nil {
 			return err
 		}
@@ -427,7 +430,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
 			return err
 		}
-		ev, err := s.event(rc, action, uid, at.ID, next, unless(at.Personal, diff))
+		ev, err := s.event(rc, action, uid, at.ID, next, diff)
 		if err != nil {
 			return err
 		}
