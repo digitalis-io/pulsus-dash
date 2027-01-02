@@ -9,6 +9,7 @@
 import { bucketOf, type Run } from '../data/buckets';
 import { identityKey, type RangeIdentity, type RangeView } from '../data/rangeStore';
 import { chartGrid, promGrid, sampleWidthPx } from '../data/step';
+import type { TopRequest } from '../api/types';
 import { clampToNow } from '../state/clampToNow';
 import type { TimeWindow } from '../engine/api';
 
@@ -29,6 +30,8 @@ export interface ViewInput {
   readonly rate: boolean;
   /** A line panel: flanks (§4.1) and, Part B, the ladder. */
   readonly line: boolean;
+  /** As `RangeView.most`. */
+  readonly most?: TopRequest;
   /** Drawn as bars over time: at most a step per 4 px of plot (#849), on the ladder too. */
   readonly bars?: boolean;
   /** The panel's least step (ADR-0092): of the view, the ladder and the coarse pass; absent or 0: none. */
@@ -91,6 +94,7 @@ export function planRangeView(a: ViewInput): RangeView | null {
     widthPx: a.widthPx,
     line: a.line,
     ...(a.bars === true ? { bars: true } : {}),
+    ...(a.most === undefined ? {} : { most: a.most }),
     ...(minMs > 0 ? { minMs } : {}),
   };
 }

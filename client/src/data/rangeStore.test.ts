@@ -485,6 +485,28 @@ describe('rangeStore scope (#304 §4.5, ADR-0038)', () => {
 });
 
 describe('rangeStore memory (#304 §4.2, §4.7)', () => {
+  it('a part with more series than a view takes isn’t held, and stops no view that takes them all', async () => {
+    const { api, store } = setup();
+    const board = view(W1);
+    const v = { ...board, most: { k: 2, by: 'mean' } as const };
+    const all = [1, 2, 3].map((i) => fn({ i: String(i) }, () => i));
+    const p = store.load('o', v);
+    await drain();
+    expect(api.calls[0]?.req.top).toEqual(v.most);
+    const top = { k: 2, by: 'mean', series: 3, partial: false } as const;
+    api.calls[0]?.respond({ series: all.slice(1), scope: A1, top });
+    await expect(p).rejects.toBeInstanceOf(StoreBypass);
+    expect(store.bypassed(v)).toBe(true);
+    expect(store.peek(v)).toBeNull();
+    // A board's panel of the same query and step.
+    expect(store.bypassed(board)).toBe(false);
+    const q = store.load('board', board);
+    await drain();
+    expect(api.calls[1]?.req.top).toBeUndefined();
+    api.calls[1]?.respond({ series: all, scope: A1 });
+    expect((await q).visible.series).toHaveLength(3);
+  });
+
   it('oversized view bypasses', async () => {
     const { api, store } = setup(bucketsPerRequest(5));
     const v = view({ fromMs: 10 * B, toMs: 10 * B + 1_200 * STEP });
@@ -1001,6 +1023,36 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
       expect(c.req.toMs < v.grid.startMs || c.req.fromMs > v.grid.endMs).toBe(true);
     }
     expect(ladderCalls(api.calls)).toHaveLength(0);
+  });
+
+  it('R2 behind a whole answer of one request the visible part is read in the background, then the flanks', async () => {
+    const { api, t, store } = setupB('gated', undefined, SIX_RUNS);
+    answerAll(api);
+    store.setForeground(true);
+    const v = view(SIX);
+    store.retain('o', v);
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    // Nothing is held, and nobody says that it shows.
+    expect(api.calls).toHaveLength(0);
+    store.setForeground(true);
+    store.retain('o', { ...v, answered: true });
+    await drain(12);
+    expect(api.calls).toHaveLength(0);
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    expect(store.fresh(v)).toBe(true);
+    expect(new Set(api.calls.map((c) => c.req.priority))).toEqual(new Set(['low']));
+    expect(new Set(api.calls.map((c) => c.req.stepMs))).toEqual(new Set([STEP]));
+    const isBeside = api.calls.map(
+      (c) => c.req.toMs < v.grid.startMs || c.req.fromMs > v.grid.endMs,
+    );
+    expect(isBeside[0]).toBe(false);
+    expect(isBeside.at(-1)).toBe(true);
+    // Each part once.
+    expect(new Set(api.calls.map((c) => c.req.fromMs)).size).toBe(api.calls.length);
   });
 
   it('R3 ladder after 5 s idle', async () => {

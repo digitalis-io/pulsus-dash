@@ -2,13 +2,14 @@
  * The runs of the page's queries (SRF-030), each its own request with its own answer, error and cancellation, and the reads of
  * an earlier time beside them. One that fails leaves the others.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import type { SeriesFrame } from '../../data/frames';
 import { LETTERS, type PromQuery } from '../../state/promParams';
 import {
   useExploreRun,
   type ExploreRun,
+  type ReadAt,
   type RunInput,
   type RunInputs,
   type RunOutcome,
@@ -111,6 +112,9 @@ export function useWhole(
   const rerun = useCallback(() => {
     for (const r of runs) if (r.kind !== null) r.rerun();
   }, [runs]);
+  const stop = useCallback(() => {
+    for (const r of runs) if (r.fetching) r.stop();
+  }, [runs]);
   return useMemo(() => {
     if (!isOfSeveral(queries)) return runs[main] ?? runs[0];
     const live = runs.filter((r) => r.kind !== null);
@@ -122,9 +126,14 @@ export function useWhole(
     const isOld = queries.some((q, i) => {
       const s = runs[i];
       return (
-        s?.kind !== null && s?.fetching === true && s.shown !== null && s.shown.text !== q.text
+        s?.kind !== null &&
+        (s?.fetching === true || s?.stopped === true) &&
+        s.shown !== null &&
+        s.shown.text !== q.text
       );
     });
+    const isStopped = live.some((r) => r.stopped) && !live.some((r) => r.fetching);
+    const withLines = live.filter((r) => r.shown !== null);
     return {
       kind: 'range',
       refusal: null,
@@ -143,8 +152,17 @@ export function useWhole(
       settled: live.length > 0 && live.every((r) => r.settled || r.error !== null),
       answers: live.length > 0 && live.every((r) => r.answers || r.error !== null),
       rerun,
+      stop,
+      stopped: isStopped,
+      old:
+        !isStopped || !withLines.some((r) => r.old !== null)
+          ? null
+          : withLines.every((r) => r.old !== null)
+            ? 'all'
+            : 'some',
+      inParts: live.some((r) => r.inParts),
     };
-  }, [queries, runs, merged, main, rerun]);
+  }, [queries, runs, merged, main, rerun, stop]);
 }
 
 export interface EarlierLines {
@@ -152,10 +170,19 @@ export interface EarlierLines {
   readonly series: readonly SeriesFrame[];
   /** The places of the queries whose earlier lines couldn't be read. */
   readonly failed: readonly number[];
+  /** Those of which the source gave only a part: a line that isn't there may have been. */
+  readonly parts: readonly number[];
   /** Of those that have been read for the present that is shown: the places of the queries, and their lines. */
   readonly read: { readonly of: readonly number[]; readonly series: readonly SeriesFrame[] };
+  /** The places of those that are read now for another question than the lines that show; a refresh of these is none. */
+  readonly out: readonly number[];
+  /** Of those that were stopped. */
+  readonly stopped: readonly number[];
   /** All of it has been read, or failed. */
   readonly settled: boolean;
+  /** Ends the reads that are out. */
+  readonly stop: () => void;
+  /** Reads again what failed or was stopped. */
   readonly retry: () => void;
 }
 
@@ -171,30 +198,57 @@ interface EarlierInput {
   readonly fromMs: number;
   readonly toMs: number;
   readonly agoMs: number | null;
+  /** The range as it is written, which a refresh keeps. */
+  readonly range: string;
 }
+
+type EarlierAnswer = Awaited<ReturnType<ReadAt>> & { readonly range: string };
 
 /** The one read of a query. While the next is out the last one stays, if it is of the same question. */
 function useEarlierOf(
   q: PromQuery | undefined,
   run: ExploreRun | undefined,
-  { tenant, filters, fromMs, toMs, agoMs }: EarlierInput,
+  { tenant, filters, fromMs, toMs, agoMs, range }: EarlierInput,
 ) {
-  const runAt = run?.runAt;
+  const queryClient = useQueryClient();
+  const readAt = run?.readAt;
   const own = [tenant, q?.text ?? '', q?.raw === true, agoMs, filters];
-  return useQuery({
-    // Not under `data`: a refresh has another `runScope`, and would else read it twice.
-    queryKey: ['earlier', ...own, run?.runScope ?? null],
-    enabled: agoMs !== null && runAt !== undefined && run?.current === true,
+  // Not under `data`: a refresh has another `runScope`, and would else read it twice.
+  const queryKey = ['earlier', ...own, run?.runScope ?? null];
+  const id = JSON.stringify(queryKey);
+  const [stoppedAt, setStoppedAt] = useState('');
+  const isStopped = stoppedAt === id;
+  if (stoppedAt !== '' && !isStopped) setStoppedAt('');
+  const read = useQuery({
+    queryKey,
+    enabled: agoMs !== null && readAt !== undefined && run?.current === true && !isStopped,
     retry: false,
     structuralSharing: false,
     gcTime: KEPT_MS,
-    placeholderData: (before: readonly SeriesFrame[] | undefined, of) =>
+    placeholderData: (before: EarlierAnswer | undefined, of) =>
       own.every((x, k) => of?.queryKey[k + 1] === x) ? before : undefined,
-    queryFn: ({ signal }) =>
-      runAt === undefined || agoMs === null
-        ? Promise.resolve(NONE)
-        : runAt({ fromMs: fromMs - agoMs, toMs: toMs - agoMs }, signal),
+    queryFn: async ({ signal }): Promise<EarlierAnswer> => ({
+      range,
+      ...(readAt === undefined || agoMs === null
+        ? { series: NONE, isPart: false }
+        : await readAt({ fromMs: fromMs - agoMs, toMs: toMs - agoMs }, signal)),
+    }),
   });
+  const hasOwn = read.data?.range === range;
+  return {
+    read,
+    isOut: read.isFetching && !hasOwn,
+    isStopped: isStopped && !read.isFetching && !hasOwn,
+    stop: () => {
+      setStoppedAt(id);
+      void queryClient.cancelQueries({ queryKey, exact: true });
+    },
+    again: () => {
+      // What was stopped is read by being wanted again.
+      if (isStopped) setStoppedAt('');
+      else void read.refetch();
+    },
+  };
 }
 
 /**
@@ -215,9 +269,10 @@ export function useEarlier(
   const e = useEarlierOf(queries[at(4)], runs[at(4)], input);
   const f = useEarlierOf(queries[at(5)], runs[at(5)], input);
   // Not of one that is hidden, or has nothing to be read.
-  const read = byLetter(queries, [a, b, c, d, e, f]).map((r, i) =>
+  const each = byLetter(queries, [a, b, c, d, e, f]).map((r, i) =>
     agoMs === null || runs[i]?.runAt === undefined ? null : r,
   );
+  const read = each.map((r) => r?.read ?? null);
   const stamp = read
     .map((r) =>
       r === null ? '' : `${String(r.dataUpdatedAt)} ${r.status} ${String(r.isPlaceholderData)}`,
@@ -227,7 +282,7 @@ export function useEarlier(
     () =>
       read.map((r, i) => {
         const letter = isOfSeveral(queries) ? (queries[i]?.letter ?? '') : '';
-        const series = (r?.data ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
+        const series = (r?.data?.series ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
         return { at: i, series, isRead: r?.isSuccess === true && !r.isPlaceholderData };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is new each time; `stamp` says when an answer is
@@ -243,12 +298,18 @@ export function useEarlier(
   return {
     series,
     read: done,
+    parts: read.flatMap((r, i) => (r?.data?.isPart === true ? [i] : [])),
     failed: read.flatMap((r, i) => (r?.isError === true ? [i] : [])),
+    out: each.flatMap((r, i) => (r?.isOut === true ? [i] : [])),
+    stopped: each.flatMap((r, i) => (r?.isStopped === true ? [i] : [])),
     settled:
       wanted.some((r) => r !== null) &&
       wanted.every((r) => r === null || r.isError || (r.isSuccess && !r.isPlaceholderData)),
+    stop: () => {
+      for (const r of each) if (r?.isOut === true) r.stop();
+    },
     retry: () => {
-      for (const r of read) if (r?.isError === true) void r.refetch();
+      for (const r of each) if (r?.read.isError === true || r?.isStopped === true) r.again();
     },
   };
 }

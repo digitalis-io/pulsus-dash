@@ -8,7 +8,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
-import { TIERS, leg, tierOf } from './engine.ts';
+import { TIERS, leg, tierOf, drawn } from './engine.ts';
 import { open } from './helpers.ts';
 import { SET_3D, button3d, chart } from './view3d.ts';
 
@@ -129,6 +129,7 @@ test.describe('e2e:hover-emphasis (engine 3D keyboard)', () => {
       const dialog = page.getByRole('dialog');
       const ws = dialog.locator('[data-frame-id]');
       await expect(ws).toHaveAttribute('data-frame-ready', 'true', { timeout: 20_000 });
+      await drawn(ws);
       await expect(ws).toHaveAttribute('data-view-p', '1', { timeout: 5_000 });
       const canvas = ws.locator('canvas:not([data-retired])');
       const slider = dialog.getByRole('slider');

@@ -39,7 +39,7 @@ use std::sync::Arc;
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::forms::{Info3d, apply_view};
 use dash_scene::hover::{
-    HoverAt, HoverOut, PickSnap, PickView, crosshair_3d, hover_at, hover_at_3d, key_on,
+    Dots, HoverAt, HoverOut, PickSnap, PickView, crosshair_3d, hover_at, hover_at_3d, key_on,
     overlay_item, pick_item, pick_item_3d,
 };
 use dash_scene::{
@@ -428,6 +428,13 @@ struct Frame {
     /// The host's emphasised series (#535): a legend row under the pointer or the keyboard
     /// crosshair's row; the key as the host sent it. The pointer's own hovered line wins.
     emphasis: Option<String>,
+    /// Only the series the host's tooltip is about has a dot on the crosshair (T27-016 `single`).
+    one_dot: bool,
+    /// Which layer build `layer` is, and the list built last in its two parts under a pointer.
+    layer_build: u64,
+    /// The layer build of the list before.
+    built_before: Option<u64>,
+    kept: Option<dash_scene::Kept>,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
     /// `data` stacked under the spec's style (T27-004), built once per data and stack.
@@ -479,6 +486,10 @@ impl Frame {
             motion_cut: false,
             hover_lane: None,
             emphasis: None,
+            one_dot: false,
+            layer_build: 0,
+            built_before: None,
+            kept: None,
             zone: Arc::default(),
             marks: Arc::from([]),
             stacked: None,
@@ -521,6 +532,8 @@ pub struct Frames {
     events: Vec<String>,
     /// `build_frame` calls (the layer builds).
     layer_builds: u64,
+    /// The renderer keeps pictures under a pointer (T2).
+    keeps: bool,
     /// The worker's clock at the current tick (the crossfade, ADR-0039).
     now_ms: f64,
 }
@@ -535,6 +548,7 @@ impl Default for Frames {
             reported: BTreeMap::new(),
             events: Vec::new(),
             layer_builds: 0,
+            keeps: false,
             now_ms: 0.0,
         }
     }
@@ -1137,6 +1151,24 @@ impl Frames {
         }
     }
 
+    /// Whether lists under a pointer are split for a picture to be kept ([`Self::take_kept`]): on T2.
+    pub fn set_keeps(&mut self, keeps: bool) {
+        self.keeps = keeps;
+    }
+
+    /// The list built last in its two parts, and the layer build they are of: under a pointer in 2D.
+    pub fn take_kept(&mut self, id: u32) -> Option<(u64, dash_scene::Kept)> {
+        let f = self.frames.get_mut(&id)?;
+        f.kept.take().map(|k| (f.layer_build, k))
+    }
+
+    /// One dot on the crosshair, or every row's (T27-016). Not a layer input.
+    pub fn set_one_dot(&mut self, id: u32, one: bool) {
+        if let Some(f) = self.frames.get_mut(&id) {
+            f.one_dot = one;
+        }
+    }
+
     /// Starts a chunk from TS series in the local id space.
     pub fn data_begin(&mut self, id: u32) {
         let next = self.ids.next();
@@ -1353,6 +1385,7 @@ impl Frames {
                 _ => None,
             };
             f.layer = Some(built.list);
+            f.layer_build = self.layer_builds;
             f.placed = None;
             f.layer_3d = three_d;
             f.layer_dirty = f.fade.is_some() || f.compare_fade.is_some() || f.front_move.is_some();
@@ -1390,24 +1423,40 @@ impl Frames {
         let emphasis = f
             .last_hover
             .as_ref()
-            .and_then(|h| h.lane.clone())
+            .and_then(|h| {
+                // With one dot the series the card is about, which may be a little way off.
+                let near = h.nearest.as_ref().filter(|_| f.one_dot);
+                h.lane.as_ref().or(near).cloned()
+            })
             .or_else(|| f.emphasis.clone());
         if let Some(p) = f.pick.as_deref()
             && !three_d
         {
             // In 2D its passes: wider over the others dimmed (a selection wins).
-            if let Some(key) = emphasis
+            let key = emphasis
                 .as_deref()
-                .and_then(|k| u64::from_str_radix(k, 16).ok())
-            {
+                .and_then(|k| u64::from_str_radix(k, 16).ok());
+            // Under a pointer that moves the lines are the same picture in every frame.
+            let pointed = f.last_hover.is_some() || f.overlay.box_x.is_some();
+            // A layer that changes from tick to tick (a glide, a pan) is no picture to keep.
+            let rests = f.built_before == Some(f.layer_build) && !f.layer_dirty;
+            f.kept = if self.keeps && pointed && rests {
+                dash_scene::keep_2d(&list, key, f.theme)
+            } else {
+                None
+            };
+            if let Some(key) = key {
                 dash_scene::emphasise_2d(&mut list, key, f.theme);
             }
-            list.items.push(overlay_item(
-                p,
-                f.last_hover.as_ref(),
-                f.overlay.box_x,
-                f.theme,
-            ));
+            let dots = match f.last_hover.as_ref() {
+                Some(h) if f.one_dot => Dots::one(h, f.emphasis.as_deref()),
+                _ => Dots::All,
+            };
+            let overlay = overlay_item(p, f.last_hover.as_ref(), dots, f.overlay.box_x, f.theme);
+            if let Some(k) = f.kept.as_mut() {
+                k.over.items.push(overlay.clone());
+            }
+            list.items.push(overlay);
         }
         // No emphasised lane (or 3D left): the emphasis clears at once.
         if !three_d || emphasis.is_none() {
@@ -1472,6 +1521,7 @@ impl Frames {
                 });
             }
         }
+        f.built_before = Some(f.layer_build);
         Some((list, changed, hover))
     }
 }

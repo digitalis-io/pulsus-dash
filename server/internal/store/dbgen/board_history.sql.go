@@ -131,7 +131,9 @@ WITH s AS NOT MATERIALIZED (
     (v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND (b.shared_version IS NULL OR v.version > b.shared_version OR EXISTS (
       SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
         AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) AS everybodys,
-    (coalesce(v.version = b.shared_version, false) OR b.deleted_at IS NULL AND v.version = b.head_version OR coalesce((
+    (coalesce(v.version = (SELECT c.shared_version FROM boards c JOIN folders a ON a.org_id = c.org_id AND a.id = c.folder_id WHERE c.org_id = $1 AND c.id = $2
+        AND (c.deleted_at IS NULL OR a.owner_id IS NOT NULL OR c.shared_version < c.head_version
+          OR EXISTS (SELECT 1 FROM board_events d WHERE d.org_id = c.org_id AND d.board_id = c.id AND d.id = c.delete_event AND NOT d.private))), false) OR b.deleted_at IS NULL AND v.version = b.head_version OR coalesce((
       SELECT true FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'personal' AND m.to_area = 'shared'
         AND m.version = v.version LIMIT 1), (
       SELECT true FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
@@ -180,7 +182,8 @@ type BoardVersionsRow struct {
 // audience: viewer
 // The versions of a board that show to the viewer, newest first, without their specs: those older than before, or those of numbers. was_live is one that was
 // live when the board came to Shared, by the number that the board keeps of the last time, by the event of that move or by the number in that of a later move of the live board to Personal (a deleted
-// one may never have been live with the number that the board has), or that is live now: it
+// one may never have been live with the number that the board has), or that is live now. The board's number doesn't count while it lies in Shared and was deleted in private, or without an event that
+// says otherwise: it came there deleted, with the area of somebody who left. That is asked once, not for each version. was_live: it
 // shows to whoever may see the board. others says that somebody else who may see the board sees the version. after_shown says that the version before shows too, so that what changed may be told. It and the event are looked up for each row: by "LIMIT 1" and not EXISTS, which
 // PostgreSQL may turn into a read of all versions and of all events; and by a column of a page that is made first, since under row security an index isn't asked for "version - 1".
 func (q *Queries) BoardVersions(ctx context.Context, arg BoardVersionsParams) ([]BoardVersionsRow, error) {

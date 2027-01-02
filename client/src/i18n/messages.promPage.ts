@@ -276,6 +276,16 @@ export const promPageMessages = {
   'earlier.gone': '{n} that were there {cmp} earlier are gone now, and don’t show.',
   'earlier.gone.one': 'One that was there {cmp} earlier is gone now, and doesn’t show.',
   'earlier.failed': 'The lines of {cmp} earlier couldn’t be read.',
+  'earlier.out': 'The lines of {cmp} earlier are still being read, {n} seconds so far.',
+  'earlier.out.of':
+    'The lines of {cmp} earlier are still being read for query {letters}, {n} seconds so far.',
+  'earlier.stopped': 'The lines of {cmp} earlier weren’t read: it was stopped.',
+  'earlier.stopped.of':
+    'The lines of {cmp} earlier weren’t read for query {letters}: it was stopped.',
+  'earlier.part':
+    'The data source doesn’t give all series of {cmp} earlier: a line with no dashed one may have been there too.',
+  'earlier.part.of':
+    'The data source doesn’t give all series of {cmp} earlier for query {letters}: a line with no dashed one may have been there too.',
   'earlier.failed.of': 'The lines of {cmp} earlier couldn’t be read for query {letters}.',
   limit: 'limit',
   'limit.words': 'a line at a number',
@@ -294,8 +304,15 @@ export const promPageMessages = {
     'The limit isn’t taken along to an alert: it is a number of the axis on the left, and query {letter} isn’t known to stand there.',
   'save.limit.one':
     'The limit isn’t taken along to an alert: the query has no numbers on the chart that it could be about.',
+  'save.top': 'An alert is on all series of the query, not only the {k} highest that show.',
+  'save.top.own':
+    'The query chooses its own top, so a panel shows all lines of it, not only the {k} highest.',
+  'save.top.part':
+    'The data source doesn’t give all series of the query. On a board they are chosen at each moment, so a panel may show other lines, which come and go.',
   'save.reading': 'Query {letter} is still being read.',
   'save.reading.one': 'The query is still being read.',
+  'save.stopped': 'Query {letter} was stopped before it had an answer.',
+  'save.stopped.one': 'The query was stopped before it had an answer.',
   'save.failed':
     'Query {letter} has no answer, so its unit isn’t known. Hide it or take it out to add the others to a board.',
   'save.failed.one': 'The query has no answer, so there is nothing to add to a board.',
@@ -322,6 +339,9 @@ export const promPageMessages = {
   'rank.lowest': 'Lowest {k}{each} {by}',
   'rank.each': ' of each',
   'rank.moment': 'Top at each moment',
+  'slow.parts': 'All at once was too much, so it is read in shorter pieces now.',
+  'rank.moment.most':
+    '{all} lines were among them at some moment. The {k} that were so the most often show.',
   'rank.by.mean': 'by average',
   'rank.by.max': 'by highest value',
   'rank.by.p95': 'by 95th percentile',
@@ -336,6 +356,11 @@ export const promPageMessages = {
   'column.max': 'Highest',
   'series.n': '{n} series',
   'series.one': '1 series',
+  // More series than are shown.
+  'top.sum': 'Add them all up',
+  'top.avg': 'Average of all',
+  'top.le': 'Add them up by le',
+  'top.of': '{words} (query {letter})',
   'series.open': 'All labels',
   'series.shared': 'The same for all',
   'series.metric': 'metric',

@@ -237,6 +237,7 @@ export const startMessages = {
   'explore.error.positionUnknown': ' (position unknown)',
   'chart.grab.title': 'Values as text',
   'chart.grab.format': 'Format',
+  'chart.grab.json': 'JSON',
   'chart.grab.text': 'Text',
   'chart.grab.csv': 'CSV',
   'chart.grab.values': 'Values',

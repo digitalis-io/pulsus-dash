@@ -8,7 +8,7 @@ import type { Unit } from '../../engine/api';
 import type { Merged } from '../../explore/prom/several';
 import { labelCsv, labelLines, labelTable } from '../../explore/labelTable';
 import { TABLE_ROWS, type SeriesRow } from '../../explore/seriesRows';
-import { count, tq } from '../../i18n/messages.promPage';
+import { tq } from '../../i18n/messages.promPage';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -27,6 +27,8 @@ const NAMES = {
 const shownName = (label: string): string => (label === '__name__' ? tq('series.metric') : label);
 
 export interface SeriesLabelsProps {
+  /** How many series there are. */
+  readonly title: string;
   readonly result: ExploreResult;
   readonly rows: readonly SeriesRow[];
   readonly unit: Unit;
@@ -36,7 +38,7 @@ export interface SeriesLabelsProps {
 }
 
 /** The button over the table, and the window that it opens. */
-export function SeriesLabels({ result, ...p }: SeriesLabelsProps): JSX.Element | null {
+export function SeriesLabels({ result, title, ...p }: SeriesLabelsProps): JSX.Element | null {
   const [isOpen, setOpen] = useState(false);
   if (
     result.kind !== 'series' ||
@@ -57,12 +59,7 @@ export function SeriesLabels({ result, ...p }: SeriesLabelsProps): JSX.Element |
         {tq('series.open')}
         <Icon name="maximize-2" />
       </Button>
-      <ModalDialog
-        title={p.rows.length === 1 ? tq('series.one') : tq('series.n', { n: count(p.rows.length) })}
-        size="wide"
-        isOpen={isOpen}
-        onOpenChange={setOpen}
-      >
+      <ModalDialog title={title} size="wide" isOpen={isOpen} onOpenChange={setOpen}>
         <Content {...p} series={result.series} />
       </ModalDialog>
     </>
@@ -70,7 +67,7 @@ export function SeriesLabels({ result, ...p }: SeriesLabelsProps): JSX.Element |
 }
 
 function Content(
-  p: Omit<SeriesLabelsProps, 'result'> & {
+  p: Omit<SeriesLabelsProps, 'result' | 'title'> & {
     readonly series: Extract<ExploreResult, { kind: 'series' }>['series'];
   },
 ): JSX.Element | null {

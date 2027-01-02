@@ -705,6 +705,15 @@ describe('WasmFrame fit and crossfade (#304 §A.3, ADR-0039)', () => {
 });
 
 describe('WasmFrame emphasis (#535)', () => {
+  it('asks for one dot, or every row’s, once each (T27-016)', () => {
+    const { f, p } = frame();
+    f.setOneDot(false);
+    f.setOneDot(true);
+    f.setOneDot(true);
+    const sent = p.sent.map((s) => s.msg).filter((m) => m.t === 'one-dot');
+    expect(sent).toEqual([{ t: 'one-dot', id: 1, one: true }]);
+  });
+
   it('posts the key, null to clear; an equal key posts nothing', () => {
     const { f, p } = frame();
     const sent = (): unknown[] => p.sent.map((s) => s.msg).filter((m) => m.t === 'emphasis');

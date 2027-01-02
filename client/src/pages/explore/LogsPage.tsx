@@ -57,6 +57,7 @@ import type { Refusal as RunRefusal } from '../../explore/useExploreRun';
 import { useLogqlModules } from '../../explore/useLogqlModules';
 import { useLogsVolume } from '../../explore/useLogsVolume';
 import { tl } from '../../i18n/messages.logPage';
+import { tw } from '../../i18n/messages.queryFrame';
 import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
 import { Button } from '../../kit/Button';
@@ -88,7 +89,8 @@ import { LogFieldsRail } from './logs/LogFieldsRail';
 import { LogLinesCard } from './logs/LogLinesCard';
 import { LogAsked, LogText } from './logs/LogQueryBar';
 import type { LogSearchBoxHandle } from './logs/LogSearchBox';
-import { Message, NoLines, Places, SlowRead, Stopped, type Longer } from './logs/LogStates';
+import { Message, NoLines, Places, type Longer } from './logs/LogStates';
+import { SlowRead, Stopped } from './browse/ReadBars';
 import { LogVolumeCard } from './logs/LogVolumeCard';
 import { LogsMetricCard } from './LogsMetricCard';
 import { SavedButton, SaveQueryButton } from './saved/SavedButton';
@@ -716,18 +718,20 @@ function LogsView(): JSX.Element {
     />
   );
   const over = stopped ? (
-    <Stopped old={shown.pager !== null} onAgain={onRerun} />
+    <Stopped old={shown.pager !== null ? tw('stopped.old') : ''} onAgain={onRerun} />
   ) : input !== null && (state === null || state.phase === 'pending') ? (
     <SlowRead
       key={runKey}
-      onShorter={win.toMs - win.fromMs > QUARTER_HOUR ? onShorter : null}
+      onShorter={
+        win.toMs - win.fromMs > QUARTER_HOUR ? { words: tl('time.last15'), on: onShorter } : null
+      }
       onStop={() => {
         setStoppedKey(runKey);
         volume.stop();
       }}
     />
   ) : empty && !isStuck ? (
-    <SlowRead onShorter={null} onStop={null} />
+    <SlowRead onStop={null} />
   ) : null;
   // Values that are too much together with the others, unless the query leaves them out or names its own.
   const big = begin.answer?.without.map((w) => w.value) ?? [];

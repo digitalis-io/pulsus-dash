@@ -51,7 +51,6 @@ export interface Metrics {
   listed(name: string): Metric | null;
   /** The type of any name; `x` and its parts are all `histogram`. */
   typeOf(name: string): MetricKind;
-  seriesOf(name: string): number | null;
 }
 
 export function metricsOf(
@@ -81,9 +80,6 @@ export function metricsOf(
     },
     listed,
     typeOf,
-    // Those of a histogram are its buckets'.
-    seriesOf: (name) =>
-      (/_(?:sum|count)$/.test(name) ? byName.get(name) : listed(name))?.series ?? null,
   };
 }
 

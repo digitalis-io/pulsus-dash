@@ -49,8 +49,33 @@ export function errorView(error: unknown, diagnostics: readonly Diagnostic[]): E
 
 const ms = (v: number): string => formatValue(v, { kind: 'time', base: 'ms' });
 
+const COUNT = new Intl.NumberFormat('en-GB');
+
+/** How many series show: `60 of 412` of an answer that was cut, `60 of at least 5,000` where the source doesn't give all. */
+export function seriesCount(all: readonly RunOutcome[]): string {
+  let [shown, of, isPartial, isCut] = [0, 0, false, false];
+  for (const { result: r, planned } of all) {
+    const n = r.kind === 'series' ? r.series.length : r.kind === 'scalar' ? 1 : 0;
+    shown += n;
+    of += planned.top?.series ?? n;
+    isCut ||= planned.top !== undefined;
+    isPartial ||= planned.top?.partial === true;
+  }
+  const n = COUNT.format(shown);
+  return isCut
+    ? t('explore.status.of', {
+        n,
+        all: isPartial
+          ? of > shown
+            ? t('explore.status.atLeast', { n: COUNT.format(of) })
+            : t('explore.status.many')
+          : COUNT.format(of),
+      })
+    : n;
+}
+
 /** `{count} series · step {step} · {duration}`, and the instant, scalar and string forms. */
-export function outcomeText(o: RunOutcome): string {
+export function outcomeText(o: RunOutcome, count = seriesCount([o])): string {
   const duration = ms(o.durationMs);
   const r = o.result;
   switch (r.kind) {
@@ -60,8 +85,8 @@ export function outcomeText(o: RunOutcome): string {
       return t('explore.status.string', { duration });
     case 'series':
       return r.stepMs === null
-        ? t('explore.status.instant', { count: r.series.length, duration })
-        : t('explore.status.range', { count: r.series.length, step: ms(r.stepMs), duration });
+        ? t('explore.status.instant', { count, duration })
+        : t('explore.status.range', { count, step: ms(r.stepMs), duration });
   }
 }
 

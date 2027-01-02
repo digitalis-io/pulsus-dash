@@ -21,7 +21,7 @@
  * open gate).
  */
 import type { Api } from '../api/Api';
-import { isApiError } from '../api/types';
+import { isApiError, type TopRequest } from '../api/types';
 import { atStep, coarseStep, ladderOf, type LadderLevel } from '../boards/rangeView';
 import type { TimeWindow } from '../engine/api';
 import {
@@ -88,6 +88,10 @@ export interface RangeView {
    * the identity it shares with the chart is not bypassed.
    */
   readonly layer?: () => boolean;
+  /** No part of the range is held with more series than these (T07-043): the server says so, and sends no more. Absent: any. */
+  readonly most?: TopRequest;
+  /** Its answer shows and came in one request (T07-043), so nothing of it is held: it is read as the flanks are, before them. */
+  readonly answered?: boolean;
 }
 
 export interface Assembled {
@@ -132,7 +136,7 @@ export interface RangeStore {
    * `v` takes today's single request: its identity is not admitted (§4.2), or its fixed-length
    * request was refused and is longer than `v` needs (#811).
    */
-  bypassed(v: Pick<RangeView, 'idKey' | 'grid'>): boolean;
+  bypassed(v: Pick<RangeView, 'idKey' | 'grid' | 'most'>): boolean;
   scopeOf(tenant: string): string;
   /** A cached read is allowed: the current epoch was confirmed less than 5 min ago. */
   leaseValid(tenant: string): boolean;
@@ -295,6 +299,8 @@ interface Ident {
   readonly family: string;
   readonly buckets: Map<number, Segment>;
   bypassed: boolean;
+  /** A part had more series than `RangeView.most`: bypassed for such views, and for no others (a board's). */
+  tooMany: boolean;
   /** `REFUSED_MS` after a refusal at the fixed length (#811); 0: none. */
   refusedUntil: number;
   /** A request but a layer's was refused for its cost: no flank, ladder or coarse pass before this time. */
@@ -368,7 +374,8 @@ const abortError = (): DOMException => new DOMException('cancelled', 'AbortError
  * PulsusDB refused the query for its cost or ran out of time on it: its samples, memory and time grow
  * with the request's length.
  */
-const refusedForCost = (e: unknown): boolean =>
+/** A request was too much for the source: shorter ones may not be. */
+export const refusedForCost = (e: unknown): boolean =>
   isApiError(e, 'tooBroad') || (isApiError(e, 'timeout') && !(e instanceof StalledRequest));
 
 const viewKey = (v: RangeView): string =>
@@ -400,8 +407,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     (BUCKET_STEPS * lengths.buckets(stepMs) - 1 + lengths.pad(stepMs)) * stepMs >
     v.grid.endMs - v.grid.startMs;
   /** `v` takes the panel's single request (`RangeStore.bypassed`). */
-  const isBypassed = (i: Ident, v: Pick<RangeView, 'grid'>): boolean =>
-    i.bypassed || (i.refusedUntil !== 0 && longerThan(i.id.stepMs, v));
+  const isBypassed = (i: Ident, v: Pick<RangeView, 'grid' | 'most'>): boolean =>
+    i.bypassed ||
+    (i.tooMany && v.most !== undefined) ||
+    (i.refusedUntil !== 0 && longerThan(i.id.stepMs, v));
   /** The ladder's levels that are prefetched. */
   const shortLadder = (v: RangeView): readonly LadderLevel[] =>
     ladderOf(v, v.widthPx).filter(
@@ -476,6 +485,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         family: familyKey(id),
         buckets: new Map(),
         bypassed: false,
+        tooMany: false,
         refusedUntil: 0,
         heavyUntil: 0,
         refusal: null,
@@ -741,6 +751,11 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       i.flanksStopped = true;
       return { kind: 'discarded' };
     };
+    // Only the highest of it came: what is held is whole.
+    if (r.planned.top !== undefined) {
+      i.tooMany = true;
+      return { kind: 'bypass' };
+    }
     if (
       r.stepMs !== stepMs ||
       r.startMs !== bucketStartMs(j.run.k0, stepMs) ||
@@ -863,7 +878,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   const submit = (
     i: Ident,
     r: Window,
-    v: { epoch: number; anchorMs: number; widthPx: number },
+    v: Pick<RangeView, 'epoch' | 'anchorMs' | 'widthPx' | 'most'>,
     cls: RangeClass,
     purpose: Purpose,
   ): JobState => {
@@ -944,6 +959,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
                     stepMs: id.stepMs,
                     ...(id.scrapeMs === undefined ? {} : { scrapeMs: id.scrapeMs }),
                     ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
+                    ...(v.most === undefined ? {} : { top: v.most }),
                     priority,
                     onHeaders: () => {
                       if (!signal.aborted) j.answering = true;
@@ -1007,20 +1023,25 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   };
 
   /**
-   * The flanks of a line view whose visible run is fresh, then, once armed, its ladder (Part B,
+   * The flanks of a line view whose visible run is fresh (an `answered` view's is read first), then, once armed, its ladder (Part B,
    * #562). A relative refresh does not refetch them: their buckets are kept while
    * `prefetchFresh`, and a job in flight at an anchor up to `PREFETCH_MAX_AGE_MS` older covers its
    * buckets (`prefetchCovering`).
    */
   advance = (v: RangeView): void => {
     if (!v.line || !leaseValid(v.id.tenant) || v.id.scope !== scopeOf(v.id.tenant)) return;
-    const i = idents.get(v.idKey);
-    if (i === undefined || i.bypassed || i.flanksStopped) return;
-    const visibleFresh = bucketsOf(v.visible).every((k) => {
+    const i = v.answered === true ? identOf(v.id, v.idKey) : idents.get(v.idKey);
+    if (i === undefined || isBypassed(i, v) || i.flanksStopped) return;
+    const missing = bucketsOf(v.visible).filter((k) => {
       const s = i.buckets.get(k);
-      return s !== undefined && fresh(k, s, v);
+      return s === undefined || !fresh(k, s, v);
     });
-    if (!visibleFresh) return;
+    if (missing.length > 0) {
+      if (v.answered !== true || now() < i.heavyUntil) return;
+      const need = missing.filter((k) => prefetchCovering(i, k, v) === null);
+      for (const r of requestsFor(need, v.id.stepMs)) submit(i, r, v, 'prefetch', 'flank');
+      return;
+    }
     let flanksDone = true;
     for (const f of v.flanks) {
       const need: number[] = [];
@@ -1373,7 +1394,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     longerThan(j.ident.id.stepMs, v);
 
   const bypass = (i: Ident, v: RangeView): never => {
-    if (v.layer === undefined) {
+    if (v.layer === undefined && !(i.tooMany && v.most !== undefined)) {
       i.bypassed = true;
       emit(i.idKey);
     }

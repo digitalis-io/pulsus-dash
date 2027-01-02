@@ -277,6 +277,7 @@ export class ControlledFrame implements ChartFrame {
       }),
       inner.onStage((s) => {
         if (s === null) this.controller.abortGesture();
+        else this.controller.staged();
       }),
       inner.on('a11y', (ev) => {
         // A summary of a value tween frame (written up to a few frames ago) is an auto axis.
@@ -489,6 +490,13 @@ export class ControlledFrame implements ChartFrame {
     if (this.disposed) return;
     this.flush();
     this.inner.setEmphasis?.(key);
+  }
+
+  /** One dot on the crosshair (T27-016): the same call. */
+  setOneDot(one: boolean): void {
+    if (this.disposed) return;
+    this.flush();
+    this.inner.setOneDot?.(one);
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {

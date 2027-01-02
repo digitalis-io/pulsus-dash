@@ -73,11 +73,11 @@ function draw(w: Work): void {
 }
 
 /** Steps that were set for the person go where they would change what is asked. */
-function strip(w: Work, why?: readonly string[]): void {
+function strip(w: Work): void {
   const s = single(w);
   if (s === null) return;
   const before = w.auto;
-  liftAuto(w, s.index, why);
+  liftAuto(w, s.index);
   for (const a of before) if (!w.auto.some((b) => b.fn === a.fn)) w.say('stepWent', { fn: a.fn });
 }
 
@@ -131,8 +131,6 @@ function combine(w: Work, id: FnId, arg: FnArg): void {
 
 function pick(w: Work, id: FnId, arg: FnArg): void {
   draw(w);
-  // One line has no top.
-  strip(w, ['many']);
   const { root } = w;
   const count = numbersOf(id, arg)[0] ?? '10';
   const each = arg.labels ?? [];

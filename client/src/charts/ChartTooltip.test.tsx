@@ -5,7 +5,7 @@
  */
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { HoverRow, StackStyle, TimeHoverEvent } from '../engine/api';
+import type { FrameData, HoverRow, StackStyle, TimeHoverEvent } from '../engine/api';
 import { formatTime } from '../i18n/format';
 import { ChartTooltip, stackedTotal, type ChartTooltipProps } from './ChartTooltip';
 
@@ -253,6 +253,67 @@ describe('unit:tooltip-options ChartTooltip', () => {
 
   it('single falls back to the nearest row', () => {
     expect(names(card({ hover: pointer({ nearest: 'b' }), mode: 'single' }))).toEqual(['b']);
+  });
+
+  describe('single, with the data', () => {
+    const KEYS = ['a', 'b', 'c', 'e'];
+    const data: FrameData = {
+      kind: 'series',
+      series: KEYS.map((key) => ({
+        key,
+        labels: {
+          pod: `pod-${key}`,
+          ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`l${String(i)}`, 'x'])),
+        },
+        timestamps: new Float64Array([T0]),
+        values: new Float64Array([1]),
+      })),
+    };
+    const one = (
+      p: Omit<Partial<ChartTooltipProps>, 'hover'> & { hover?: TimeHoverEvent } = {},
+      rows = R,
+    ): HTMLElement =>
+      card({ hover: pointer({ lane: 'a', rows }), mode: 'single', data, lines: true, ...p });
+
+    it('its labels in rows, and how many more there are', () => {
+      const el = one();
+      const rows = [...el.querySelectorAll('[data-label-row]')];
+      expect(rows[0]?.textContent).toBe('podpod-a');
+      expect(rows[0]).toHaveAttribute('data-label-row', 'own');
+      expect(rows[1]).toHaveAttribute('data-label-row', 'shared');
+      expect(rows).toHaveLength(14);
+      expect(el.querySelector('[data-labels-more]')?.textContent).toBe('and 7 more');
+      expect(el.querySelectorAll('[data-copy-hint]')).toHaveLength(1);
+    });
+
+    it('its line of another time has a value of its own, both ways', () => {
+      const pairs = { a: 'b', b: 'a' };
+      const named = [row('a', 10), { ...row('b', 30), name: 'b · 1d earlier' }];
+      const pairOf = (lane: string) =>
+        one({ hover: pointer({ lane, rows: named }), pairs }).querySelector('[data-pair]')
+          ?.textContent;
+      expect(pairOf('a')).toBe('1d earlier30');
+      expect(pairOf('b')).toBe('now10');
+      expect(one().querySelector('[data-pair]')).toBeNull();
+    });
+
+    it('says how many lines lie on it, of those on its axis and in no stack', () => {
+      const rows = [row('a', 5), row('b', 5), row('c', 5), row('e', 6)];
+      const same = (p: Omit<Partial<ChartTooltipProps>, 'hover'> = {}) =>
+        one(p, rows).querySelector('[data-same]')?.textContent;
+      expect(same()).toBe('+2 more with this value');
+      expect(same({ lines: false })).toBeUndefined();
+      expect(same({ stacked: true })).toBeUndefined();
+      const unit = { kind: 'none' } as const;
+      const sides = { right: new Set(['c']), units: { left: unit, right: unit } };
+      expect(same({ sides })).toBe('+1 more with this value');
+    });
+
+    it('all stays a list of rows', () => {
+      const el = one({ mode: 'all' });
+      expect(el.querySelector('[data-detail]')).toBeNull();
+      expect(names(el)).toEqual(['b', 'c', 'a', 'd']);
+    });
   });
 
   it('hidden renders no card', () => {

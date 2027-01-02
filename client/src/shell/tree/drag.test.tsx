@@ -325,7 +325,7 @@ describe('unit:area-moves (by drag)', () => {
       'aria-selected',
       'true',
     );
-    expect(d).toHaveTextContent('Everyone in the organisation will see its board.');
+    expect(within(d).getByText('Everyone in the organisation will see its board.')).toHaveFocus();
     await user.click(within(d).getByRole('button', { name: 'Move' }));
     await noDialog();
     expect(sent).toHaveBeenCalledTimes(1);
@@ -338,7 +338,7 @@ describe('unit:area-moves (by drag)', () => {
     await a.updateFolder('demo', 'drafts', { parent: 'root', shares: 0 });
     drag('Mine', line('Drafts'));
     const d = await dialog('Move “Mine”');
-    expect(d).toHaveTextContent('Everyone in the organisation will see it.');
+    expect(within(d).getByText('Everyone in the organisation will see it.')).toHaveFocus();
     expect(await places(a, 'mine')).toBe('personal');
     const go = within(d).getByRole('button', { name: 'Move' });
     await waitFor(() => {

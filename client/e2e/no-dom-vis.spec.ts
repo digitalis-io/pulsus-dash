@@ -16,9 +16,8 @@ const ENGINE_PANELS = ['line-multi', 'line-single', 'line-two-axes', 'axes-3l1r'
 
 /**
  * The four legs (plan §5): T1 (WebGPU) and T2 (WebGL2), each in MT and ST. A T2 leg forces WebGL2
- * (`mode=t2`, `mode=st-t2`); a T1 leg needs a WebGPU adapter, which the engine web image's
- * lavapipe Chromium does not list: such a leg is reported as skipped with "environment missing",
- * never as a pass.
+ * (`mode=t2`, `mode=st-t2`) and runs in `probe`; a T1 leg needs a WebGPU adapter and runs in
+ * `probe-webgpu` and, on a real GPU, in `gpu-probe`. Without its adapter it fails.
  */
 const LEGS = [
   { name: 'T1 MT', query: '&engine=wasm', tier: 't1', st: false },
@@ -28,16 +27,22 @@ const LEGS = [
 ] as const;
 
 test.describe('e2e:no-dom-vis', () => {
-  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
-  test.beforeEach(({}, info) => {
-    test.skip(info.project.name !== 'probe', 'the probe build');
-  });
-
   for (const leg of LEGS) {
-    test(`e2e:no-dom-vis ${leg.name}: GPU contexts only, one device`, async ({ page }) => {
+    test(`e2e:no-dom-vis ${leg.name}: GPU contexts only, one device`, async ({ page }, info) => {
+      const own = leg.tier === 't1' ? ['probe-webgpu', 'gpu-probe'] : ['probe'];
+      test.skip(!own.includes(info.project.name), `a leg of ${own.join(' and ')}`);
       await page.addInitScript(() => {
-        const seen: { el: string; type: string }[] = [];
-        (window as unknown as { __pageContexts: typeof seen }).__pageContexts = seen;
+        const seen: { canvas: HTMLCanvasElement | OffscreenCanvas; el: string; type: string }[] =
+          [];
+        // Of the canvases that charts draw on now: one that stood in while the engine booted is retired.
+        (window as unknown as { __pageContexts: () => unknown }).__pageContexts = () =>
+          seen
+            .filter(
+              ({ canvas }) =>
+                !(canvas instanceof HTMLCanvasElement) ||
+                (canvas.isConnected && !('retired' in canvas.dataset)),
+            )
+            .map(({ el, type }) => ({ el, type }));
         for (const proto of [HTMLCanvasElement.prototype, OffscreenCanvas.prototype]) {
           const orig = Reflect.get(proto, 'getContext') as (
             this: unknown,
@@ -50,7 +55,7 @@ test.describe('e2e:no-dom-vis', () => {
                 this instanceof HTMLCanvasElement
                   ? (this.closest('[data-gallery-id]')?.getAttribute('data-gallery-id') ?? '')
                   : 'offscreen';
-              seen.push({ el: host, type });
+              seen.push({ canvas: this, el: host, type });
               return orig.call(this, type, ...rest);
             },
           });
@@ -62,13 +67,6 @@ test.describe('e2e:no-dom-vis', () => {
       const status = await page.locator('html').getAttribute('data-dash-status');
       // The engine mode the leg asks for.
       await expect(page.locator('html')).toHaveAttribute('data-dash-mode', leg.st ? 'st' : 'mt');
-      if (leg.tier === 't1' && status !== '1') {
-        test.info().annotations.push({
-          type: 'environment missing',
-          description: `${leg.name}: no WebGPU adapter (status ${String(status)}); not a pass`,
-        });
-        test.skip(true, `environment missing: ${leg.name} needs a WebGPU adapter`);
-      }
       expect(status, `${leg.name}: the tier`).toBe(leg.tier === 't1' ? '1' : '2');
       const l = { ...leg, type: leg.tier === 't1' ? 'webgpu' : 'webgl2' };
       for (const id of ENGINE_PANELS) {
@@ -76,9 +74,10 @@ test.describe('e2e:no-dom-vis', () => {
           page.locator(`[data-gallery-id="${id}"] canvas:not([data-retired])`),
         ).toHaveAttribute('data-engine', l.type === 'webgpu' ? 'wasm-webgpu' : 'wasm-webgl2');
       }
-      const pageCtx = await page.evaluate(
-        () =>
-          (window as unknown as { __pageContexts: { el: string; type: string }[] }).__pageContexts,
+      const pageCtx = await page.evaluate(() =>
+        (
+          window as unknown as { __pageContexts: () => { el: string; type: string }[] }
+        ).__pageContexts(),
       );
       expect(pageCtx.filter((c) => ENGINE_PANELS.includes(c.el) && c.type === '2d')).toEqual([]);
       const hooks = await page.evaluate(async () => {

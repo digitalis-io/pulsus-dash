@@ -16,7 +16,6 @@ export interface Shared {
 /** Selectors are named by their place in the text, metrics as the text names them (`x_bucket`). */
 export interface Facts {
   typeOf(metric: string): MetricKind;
-  seriesOf(metric: string): number | null;
   labelsOf(metric: string): readonly string[] | null;
   /** The series with this value, under the selector's matchers of other labels. */
   seriesWith(at: number, label: string, value: string): number | null;
@@ -34,7 +33,7 @@ export type Drawn = 'counter' | 'gauge' | 'bucket' | 'histogram' | 'unknown';
 /** The base name of one part of a histogram. */
 export const baseOf = (metric: string): string => metric.replace(/_(?:bucket|sum|count)$/, '');
 
-export function drawnAs(metric: string | null, facts: Facts): Drawn {
+export function drawnAs(metric: string | null, facts: Pick<Facts, 'typeOf'>): Drawn {
   if (metric === null) return 'unknown';
   const type = facts.typeOf(metric);
   if (type === 'histogram') {

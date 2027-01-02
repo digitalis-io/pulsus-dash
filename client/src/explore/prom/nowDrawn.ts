@@ -18,9 +18,9 @@ export const isOfSeveral = (queries: readonly Pick<PromQuery, 'text'>[]): boolea
 
 /**
  * `unrun`: it has no metric, and nobody asked for it. `reading`: what is asked now, by text, rate, range and filters, has no
- * answer yet. `answered`: it has, also while a refresh is out.
+ * answer yet. `stopped`: nor will it have one, as somebody ended the read. `answered`: it has, also while a refresh is out.
  */
-export type Progress = 'blank' | 'hidden' | 'unrun' | 'reading' | 'failed' | 'answered';
+export type Progress = 'blank' | 'hidden' | 'unrun' | 'reading' | 'stopped' | 'failed' | 'answered';
 
 export interface QueryNow {
   /** Its place among the queries. */
@@ -56,7 +56,8 @@ function stateOf(q: PromQuery, run: ExploreRun, isRun: boolean): Progress {
   if (q.hidden) return 'hidden';
   if (!isRun) return 'unrun';
   if (run.error !== null || run.refusal !== null) return 'failed';
-  return run.answers ? 'answered' : 'reading';
+  if (run.answers) return 'answered';
+  return run.stopped ? 'stopped' : 'reading';
 }
 
 /** Whether what a run shows is an answer to the text and rate of `q`. */
@@ -119,7 +120,7 @@ export function drawnNow(
           : several?.scales.onRight[nth] === true
             ? 'right'
             : 'left';
-    if (q.state === 'reading' && !q.isOwn) isKnown ??= false;
+    if ((q.state === 'reading' || q.state === 'stopped') && !q.isOwn) isKnown ??= false;
     else if (side !== null) isKnown ??= true;
     return {
       ...q,

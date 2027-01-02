@@ -1,7 +1,7 @@
 /**
  * `golden:engine-line` (plan #68 C1 §5; T05-005, VIZ-001): the browser engine against the native
  * renderer (`dash-golden render`) of the same page, theme, CSS size and DPR. Gated in `lavapipe`
- * (WebGL2, `&engine=wasm&mode=t2`, native T2); report-only in `swiftshader` (WebGPU, native T1).
+ * (WebGL2, `&engine=wasm&mode=t2`, native T2); and on WebGPU (`swiftshader`, `gpu`; native T1), where only rounding may differ (`compareNative`).
  * Before any comparison the captured canvas must be on the project's tier, status and adapter;
  * both images are `round(css × dpr)`; `compare --max 0.001 --tile-max 0.05` must pass. A window
  * shifted by 1 % and the `gap` fault must fail it. Plan #68 C2b: `line-50` dark hovered at the
@@ -15,13 +15,15 @@ import { expect, test, type Browser, type TestInfo } from '@playwright/test';
 import { enc, frame, GALLERY, open, plotOf } from './helpers.ts';
 import {
   canvasShot,
-  compareImages,
   framesReady,
   leg,
   liveCanvas,
   nativeRender,
   tierOf,
+  compareNative,
+  expectAdapter,
 } from './engine.ts';
+import { compareWithin, withoutGrid } from './pixels.ts';
 import { decodePng } from './png.ts';
 
 /**
@@ -64,7 +66,6 @@ const PAGES = [
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
-const LIMITS = { max: 0.001, tileMax: 0.05 };
 
 function url(query: string, shiftMs = 0, extra = ''): string {
   const iso = (ms: number): string => enc(new Date(ms).toISOString());
@@ -76,7 +77,7 @@ async function versusNative(
   browser: Browser,
   info: TestInfo,
   o: { id: string; theme: string; scale: number; target: string; act?: 'hover' | 'band' },
-): Promise<{ code: number; out: string }> {
+): Promise<{ code: number; out: string; want: string; got: string }> {
   const tier = tierOf(info);
   const ctx = await browser.newContext({
     deviceScaleFactor: o.scale,
@@ -92,7 +93,7 @@ async function versusNative(
     await expect(liveCanvas(page, o.id)).toHaveAttribute('data-engine', tier.engine);
     const html = page.locator('html');
     await expect(html).toHaveAttribute('data-dash-status', tier.status);
-    await expect(html).toHaveAttribute('data-dash-adapter', tier.adapter);
+    await expectAdapter(page, tier);
     await expect(html).toHaveAttribute('data-dash-mode', tier.mode);
     await liveCanvas(page, o.id).scrollIntoViewIfNeeded();
     const box = await liveCanvas(page, o.id).boundingBox();
@@ -137,7 +138,7 @@ async function versusNative(
     const device = css.map((c) => Math.round(c * o.scale));
     expect(size(got), `${tag}: browser image size`).toEqual(device);
     expect(size(want), `${tag}: native image size`).toEqual(device);
-    return compareImages(want, got, LIMITS);
+    return { ...compareNative(tier, want, got), want, got };
   } finally {
     await ctx.close();
   }
@@ -148,8 +149,9 @@ test.describe('golden:engine-line', () => {
     browser,
   }, info) => {
     // About 5 s a case alone on lavapipe; twice that leaves room for a loaded host as pages grow.
-    test.setTimeout(10_000 * (PAGES.length * 2 + 3));
+    // SwiftShader draws the whole gallery on the CPU for each.
     const tier = tierOf(info);
+    test.setTimeout((tier.isPaced ? 10_000 : 30_000) * (PAGES.length * 2 + 3));
     await leg(info, async () => {
       const cases = [
         ...PAGES.flatMap((id) => ['dark', 'light'].map((theme) => ({ id, theme, scale: 1 }))),
@@ -160,17 +162,17 @@ test.describe('golden:engine-line', () => {
       for (const c of cases) {
         const r = await versusNative(browser, info, { ...c, target: url(tier.query) });
         const what = `${c.id} ${c.theme} ×${String(c.scale)}: ${r.out.trim()}`;
-        if (tier.goldens) expect.soft(r.code, what).toBe(0);
-        else console.log(`golden:engine-line report-only (${info.project.name}): ${what}`);
+        expect.soft(r.code, what).toBe(0);
+        if (!tier.goldens) console.log(`golden:engine-line ${info.project.name}: ${what}`);
       }
     });
   });
 
-  test('negatives: a 1 % shift and the gap fault fail the comparison', async ({
+  test('negatives: a 1 % shift, the gap fault and a missing grid fail the comparison', async ({
     browser,
   }, info) => {
-    test.setTimeout(120_000);
     const tier = tierOf(info);
+    test.setTimeout(tier.isPaced ? 120_000 : 420_000);
     await leg(info, async () => {
       const shift = (TO - FROM) / 100;
       const shifted = await versusNative(browser, info, {
@@ -185,13 +187,23 @@ test.describe('golden:engine-line', () => {
         scale: 1,
         target: url(tier.query, 0, '&fault=gap'),
       });
-      if (tier.goldens) {
-        expect(shifted.code, shifted.out).toBe(1);
-        expect(gap.code, gap.out).toBe(1);
-      } else {
-        console.log(
-          `golden:engine-line negatives report-only (${info.project.name}): shift ${String(shifted.code)}, gap ${String(gap.code)}`,
-        );
+      expect(shifted.code, shifted.out).toBe(1);
+      expect(gap.code, gap.out).toBe(1);
+      if (tier.goldens) return;
+      // Its contrast is less than what an edge may be off by on SwiftShader.
+      for (const theme of ['dark', 'light']) {
+        const whole = await versusNative(browser, info, {
+          id: 'line-1',
+          theme,
+          scale: 1,
+          target: url(tier.query),
+        });
+        expect(whole.code, whole.out).toBe(0);
+        const bare = withoutGrid(decodePng(readFileSync(whole.got)));
+        expect(bare.pixels, 'pixels of the grid').toBeGreaterThan(2_000);
+        const r = compareWithin(decodePng(readFileSync(whole.want)), bare.picture, tier.limits);
+        console.log(`golden:engine-line ${info.project.name}: no grid, ${theme}: ${r.out}`);
+        expect(r.isWithin, r.out).toBe(false);
       }
     });
   });

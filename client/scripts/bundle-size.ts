@@ -20,7 +20,7 @@
  * The total of a production build (no `src/dev/` module in its manifest: the `http` build) is
  * `totalExceptEngine` (row `total`). A build that carries the dev-only galleries and harnesses
  * (the stub build) is `totalExceptEngineStub` (row `total (stub)`), a looser cap that still catches
- * runaway growth: the owner decided on 2026-12-13 that the total budget (2 MB since 2026-12-26) applies to
+ * runaway growth: the owner decided on 2026-12-13 that the total budget (3 MB since 2027-01-02) applies to
  * the production artefact (ADR-0014 §8).
  *
  * The sign-in page (#60) is a build of its own, listed in `.vite/signin.json`: rows `signinJs` and

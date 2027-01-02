@@ -29,7 +29,9 @@ pub use area::{AreaPiece, PieceClass, area_pieces, join_ends};
 pub use build::{Built, StageInfo, build, build_frame};
 pub use camera::{Camera, MorphCamera, OrbitCamera, PlotCamera, Projection, YRange};
 pub use depth::{DepthPlan, MAX_SERIES_3D, lane_alpha, plane_alpha};
-pub use selection::{SelectionIn, emphasis, emphasise_2d, hover_emphasis, matched, selection_band};
+pub use selection::{
+    Kept, SelectionIn, emphasis, emphasise_2d, hover_emphasis, keep_2d, matched, selection_band,
+};
 pub use spec::{
     AlertArea, AlertPaint, AlertTint, AxisPlacement, AxisScale, AxisSide, AxisSpec, ColourBy,
     ColourDomain, ColourSource, LineSpec, MAX_ALERT_LANES, MAX_THRESHOLDS, Placement, RegionBand,

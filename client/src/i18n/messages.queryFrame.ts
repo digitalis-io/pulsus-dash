@@ -16,6 +16,13 @@ export const queryFrameMessages = {
   share: 'Share this query',
   close: 'Close',
   of: '{n} of {all}',
+
+  'slow.text': 'Still reading, {n} seconds so far',
+  'slow.stop': 'Stop',
+  'stopped.text': 'Stopped.',
+  'stopped.old': 'These are the lines from before.',
+  'stopped.old.some': 'Some of these lines are from before.',
+  'stopped.again': 'Read again',
 } as const satisfies Record<string, string>;
 
 export const tw = (

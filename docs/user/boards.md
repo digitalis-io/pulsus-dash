@@ -242,9 +242,21 @@ to read values ([Charts](../client/charts.md#accessibility-t01-007)).
 
 **Copy the values you point at.** While a chart's tooltip shows, press **C**, as its last line says. While the cursor is in a text field, such as a
 query, C is a letter: press **Ctrl+C** (⌘C) there. A window opens with
-its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them. Each series has its
-value in full and as the chart shows it, and every series is there, also those the tooltip has no
-room for. **CSV** gives the same with the time in UTC. The values are those of the moment you
+its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them, just as you see them.
+
+- **JSON**, chosen at the start: the time in UTC, the value in full with its unit, and each label on a line of its own, in the
+  tooltip's order, with the metric's name as `__name__`. Several series are a list under one time. A missing value is `null`, an infinite one
+  `"+Inf"` or `"-Inf"`. A share from 0 to 1 that the chart shows in per cent has the unit `ratio`.
+- **Text**: the value in full and as the chart shows it, and a label on each line. For several series, the labels they all share
+  come once, followed by a table of what tells them apart, or by one block for each series if the table would be too wide.
+- **CSV**: a line for each series, with the time in UTC.
+
+A bar of a bar chart and a wedge of a pie come with their name, without labels. The total of a stack is no series: in JSON it stands
+under `totals`, in Text below the series. A label called `series`, `value`, `shown` or `total` is written `value (label)` in Text, for example. In
+a narrow window, as on a phone, Text has a block for each series in place of the table.
+
+The format you choose last is the one chosen next time. With several series in the tooltip every one is there, also those the tooltip has no
+room for. The values are those of the moment you
 pressed the key. It works on every chart with a tooltip, under Query too, and from the keyboard
 crosshair.
 
@@ -1712,7 +1724,7 @@ The groups:
 | **Points** | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars |
 | **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never) |
 | **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10; an axis whose steps are finer than that shows as many more as it needs) |
-| **Tooltip** | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order |
+| **Tooltip** | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it, with its labels; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order |
 
 Each group's name shows a dot while it holds a change, and its **Reset** returns it to the
 defaults: its fields show the defaults again and lose their messages, while the other groups keep
@@ -1745,7 +1757,8 @@ more there are; **C** opens them all as a list. The list doesn't move while you 
 point at is marked in it, or stands under it when it isn't among those listed. When
 labels tell the series apart, such as `namespace` and `pod`, the card says them once and lists only their values; what is the same for all is left out. The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
 **↓** move through the series in the order the card shows (and **Enter** inspects the selected
-one). **Hidden** hides only the card: the crosshair, the time under it, the highlighted series and
+one). In **Single** the card stands beside the pointer: the value, then the labels in rows, those that tell this series from the others first and up to 14 of them; only this series has
+a dot on the crosshair, and more than about 40 pixels away from every line there is no card. **Hidden** hides only the card: the crosshair, the time under it, the highlighted series and
 its legend row stay, and a screen reader still reads each value as you move. The **Mode** and
 **Sort** choices are presets-proof (a **Shape** never changes them); the group's **Reset** returns
 to All and Descending. A server older than this version refuses a saved tooltip with "This server

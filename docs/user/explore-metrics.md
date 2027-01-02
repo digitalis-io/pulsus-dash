@@ -30,8 +30,8 @@ a metric the page shows the first ones that fit as small charts to press, and mo
 **The type** is what the source says. Many sources call everything a gauge that they know nothing about, so a metric without a description or a unit goes by its name:
 `_total` is a counter, `_bucket` a histogram.
 
-**Set for you.** A counter only goes up, so its rate is shown. A histogram is shown as the time that 95 % stay under. More than 60 series are put together. These steps
-say *set for you* over the page, and × takes each out.
+**Set for you.** A counter only goes up, so its rate is shown. A histogram is shown as the time that 95 % stay under. These steps
+say *set for you* over the page, and × takes each out. Nothing is added up by itself: of many series you see [the highest](#more-series-than-are-shown).
 
 **What a click says.** When a click changes more than it was for, the page says so under the query, with **Undo**: a metric without the label you grouped by, for
 example, is no longer grouped by it. Clicks in quick succession are all made, in their order; one that still looks something up ends when you type, press *Clear* or go
@@ -114,7 +114,7 @@ Up to six queries fit. A heatmap shows one query only, so it isn't offered here.
 
 Both are under **+ Function**, and change nothing in the text of the query.
 
-- **earlier** (under *Time*) draws the same lines of a day ago, dashed and in the same colours. Click `1d` for another time, such as `7d`. The tooltip shows both values. Under the query it says when some lines had no data then, or are gone now; those aren't drawn. It works on a line chart, and with every query. For the change in % choose `/ offset`.
+- **earlier** (under *Time*) draws the same lines of a day ago, dashed and in the same colours. Click `1d` for another time, such as `7d`. The tooltip has the value of both times. If the lines of then take longer than three seconds, the page says so and has a **Stop** for them alone. Under the query it says when some lines had no data then, or are gone now; those aren't drawn. It works on a line chart, and with every query. For the change in % choose `/ offset`.
 - **limit** (under *With a number*) draws a line at a number. It begins at the highest last value on the axis on the left (bars have one axis for all); type over it. The number is as the source has it, so 130000000 for 124 MiB; the line says it in the unit of the axis on the left. It works on lines and bars.
 
 ### In a narrow window, and on a phone
@@ -229,6 +229,29 @@ heatmap or a state timeline. The menu over the chart says which are kept, such a
 **Top at each moment** without a menu means that they can't be kept for this query; point at it for the reason. Pointing at the number of series shows what was sent to the data source. A stat, bar chart or pie runs the
 query as written.
 
+### More series than are shown
+
+The chart and the table show at most 60 series of each query, the highest. The heads of both say of how many, such as *60 of 412 series*.
+
+- **Highest** is over the whole time range, so a line doesn't come and go: by average, as the words over the chart say. A stat, bar chart or pie shows the latest value, and goes by that. A query that chooses a top itself is ranked by what its menu says.
+- **Add them all up** beside the number puts all series together, not only those that show. It is **Average of all** where a sum would mean nothing, such as for a gauge, a percentile or the highest of some rates, and **Add them up by le** for the buckets of a histogram. It is a function like any other: **Undo** and × take it back.
+- **At least 5,000 series**: the data source doesn't give all of them, so it chooses the highest itself. They stay the same until the time range has moved on by a quarter. *Top at each moment* says that it can't even do that: lines may come and go then, and there are more than 60 in all. **Run**, or another time range, asks the data source anew.
+- When the data source refuses the query as too broad, the button stands at the error. Of a query with fewer than 1,000 series the page tries shorter pieces of the time range first, and says so. That can take a minute or more: **Stop** ends it, and nothing more is read until you press **Read again** or **Run**, refresh, or ask for something else. Lines from before stay meanwhile, dimmed, and the page says that they are old.
+- A **heatmap**, also one that *Auto* chose, needs all buckets, so nothing is left out. What limits it is what limits one on a board: the data source, and 5 million points.
+- **Create alert** takes the query as it is, with all its series, and says so. A panel that you **Add to a board** gets the same top, `topk(…)` in its query; of a query that chooses a top itself it shows all lines, and the page says so before. If the data source doesn't give all series, a board can't choose the same lines: a panel then has the highest at each moment.
+
+### What a line is
+
+Point at a line, a bar or a cell of a heatmap: the card beside the pointer is about that one alone. It has
+
+- the **value**, with the line's colour, and the time;
+- the **labels**, one in a row: first those that tell this line from the others on the chart, `pod`, `container`, `namespace` and `instance` before the rest, then, paler, those that all lines share. A long `id`, `image`, `name` or `uid` comes last, without its middle. Up to 14 are listed, fewer where the window has no room for them; under them it says how many more there are. **All labels** over the table has them all;
+- the query's letter and its metric, when there are several;
+- its value at the earlier time, when [the same lines of then](#beside-yesterday-or-a-limit) are drawn;
+- **+2 more with this value**, when other lines lie on this one just there. The table, or **↑** and **↓** on the chart, take you to each of them.
+
+The line in hand stands out, has a dot on the crosshair, and its row in the table is lit; a row under the pointer lights its line the same way. Away from every line, by more than about 40 pixels, there is no card, only the crosshair and its time. With the keyboard, Tab to the chart: **←** and **→** go through the times, **↑** and **↓** through the lines. **C** opens the value as text to copy.
+
 ## The series table
 
 Beside the chart, one row per series shows what tells it from the others, its value now, its average
@@ -245,7 +268,7 @@ in a column of its own, with the values.
 - Choosing a series shows it alone in the chart; the others are dimmed in the table. Choosing it
   again shows all. The choice stays across time changes and refreshes while the result still has
   that series.
-- At most 500 rows are listed ("Showing the first 500 of … series").
+- It lists the series that the chart shows. The head says [of how many](#more-series-than-are-shown).
 
 ## Alerts on the query
 
@@ -372,7 +395,7 @@ notes show under **Notes**. At most five of each are listed.
 |---|---|
 | 128 KB of query text (UTF-8) | Completion pauses and a note says so; Run sends nothing and shows the message |
 | 64 KiB of query **sent** (with any rate applied) | The server refuses it with the same message: "The query to send, with any rate applied, is over 64 KiB, the most the server accepts. Shorten it." |
-| 500 series | The chart and the table show the first 500 |
+| The [most series](#more-series-than-are-shown) of a query | The chart and the table show the highest |
 | 10 000 metric names | Completion and the picker use the first 10 000 names the data source returns |
 | 100 picker options | Keep typing to narrow the list |
 | 6 queries | No other can be added |

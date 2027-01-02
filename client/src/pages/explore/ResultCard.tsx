@@ -4,7 +4,15 @@
  * always mounted, so its width is known before the first run. With `vis=barchart` it holds a `CategoryChart` with its
  * meter and table view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4).
  */
-import { useCallback, useMemo, useState, type JSX, type ReactNode, type RefCallback } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useMemo,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
@@ -36,8 +44,9 @@ import {
 } from '../../explore/seriesRows';
 import { earlierKey, type Merged } from '../../explore/prom/several';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
+import type { PlannedTop } from '../../data/decode';
 import type { ExploreRun } from '../../explore/useExploreRun';
-import { count, tq } from '../../i18n/messages.promPage';
+import { tq } from '../../i18n/messages.promPage';
 import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
@@ -83,6 +92,13 @@ const COLUMN_NAMES = {
 export interface ResultCardProps {
   /** At the end of the chart's tools. */
   readonly tools?: ReactNode;
+  /** Over the chart: that it is read for long, or was stopped. */
+  readonly over?: ReactNode;
+  /** How the answer was cut to its highest series, and the button that puts all of them together. */
+  readonly top?: PlannedTop | undefined;
+  readonly gather?: ReactNode;
+  /** How many series there are, `60 of 412` when it was cut. */
+  readonly counted: string;
   readonly q: string;
   readonly params: ExploreParams;
   readonly run: ExploreRun;
@@ -214,6 +230,9 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && shown !== null;
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
+  // Of the query before, while another one is worked out; once that was stopped, of another time too.
+  const old =
+    p.run.old !== null || (p.run.fetching && shown !== null && shown.text !== p.q) ? '' : undefined;
   const { onRank, onView3d, queryOf } = p;
   const why = shown === null || p.vis === null ? null : noDataOf(p.vis, shown.result);
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
@@ -224,6 +243,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // #535: the chart's emphasised line and the table row under the pointer link both ways.
   const [chartKey, setChartKey] = useState<string | null>(null);
   const [rowKey, setRowKey] = useState<string | null>(null);
+  const onChartKey = useCallback((key: string | null) => {
+    startTransition(() => {
+      setChartKey(key);
+    });
+  }, []);
   // The Inspector's origin (T25 §5): Explore's query is `q`.
   const q = p.q;
   const chartUnit = p.plan?.spec?.unit ?? null;
@@ -304,6 +328,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   );
   const n = p.rows.length;
   const hasTable = n > 0;
+  const countWords =
+    n === 1 && p.counted === '1' ? tq('series.one') : tq('series.n', { n: p.counted });
   return (
     <div
       ref={cssVar('--rows', String(n))}
@@ -331,6 +357,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             )}
           </>
         }
+        undo={p.gather}
         actions={
           <>
             {p.alerts !== undefined && (
@@ -356,6 +383,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               text={p.q}
               value={p.params.rank}
               planned={shown?.text === p.q ? shown.planned.rank : undefined}
+              top={p.top}
               onChange={onRank}
             />
             <KindMenu
@@ -377,11 +405,12 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             ref={chartRef}
             className={cx(styles['chartHost'], own['host'])}
             aria-busy={shimmer}
-            data-old={p.run.fetching && shown !== null && shown.text !== p.q ? '' : undefined}
+            data-old={old}
           >
             {shimmer && (
               <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />
             )}
+            {p.over}
             {why !== null ? (
               <NothingToDraw why={why} settled={p.run.settled} fetching={p.run.fetching} />
             ) : p.vis === 'pie' && pie !== null ? (
@@ -435,7 +464,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
                     onHover={onHover}
                     fill
                     emphasis={rowKey}
-                    onEmphasis={setChartKey}
+                    onEmphasis={onChartKey}
                     {...(onInspect === undefined ? {} : { onInspect })}
                     {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
                   />
@@ -455,10 +484,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           hue={HUES.result}
           isFilled
           isPadded
-          title={n === 1 ? tq('series.one') : tq('series.n', { n: count(n) })}
+          title={countWords}
           actions={
             shown !== null && (
               <SeriesLabels
+                title={countWords}
                 result={shown.result}
                 rows={p.rows}
                 unit={tableUnit}
@@ -470,6 +500,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
         >
           <div
             className={cx(own['filling'], own['tableCard'])}
+            data-old={old}
             data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
           >
             <SeriesTable

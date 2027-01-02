@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.47-rc · 2026-12-31 |
+| **Version** | 1.51-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -49,7 +49,7 @@ histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404
 | ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays`, `unit:alert-under-parity`, `AlertLayer.test.tsx` |
 | VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor`, `e2e:panel-tooltip` |
 | PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
-| VIZ-057, INT-033 | T27-016 (the tooltip's mode and sort on `line`; `hidden` keeps the value text) | `unit:tooltip-options`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`, `e2e:keyboard` (K8), `golden:panel-style-editor` |
+| VIZ-057, INT-033 | T27-016 (the tooltip's mode and sort on `line`; `hidden` keeps the value text) | `unit:tooltip-options`, `unit:tooltip-single`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`, `e2e:keyboard` (K8), `golden:panel-style-editor` |
 | SRF-079 | T27-015 (the ranked set's change on refresh, and the note; the selection is [T07](T07-scene-query-planner.md) T07-032) | `unit:rank-note`, `unit:rank-reducing`, `sameKeys` crossfade (`morph.test.ts`, `Canvas2DEngine.follow.test.ts`), `e2e:board-stable-topk`, `e2e:board-stable-topk-categorical` |
 
 ## 4. Design
@@ -291,7 +291,9 @@ line. The crosshair tooltip in `all` mode (T27-016) lists every series at that t
 marked; the list doesn't move with the pointer. The draw styles that replace the stroke (dashes, dots, bars) and a solid
 line's points are not emphasised. Where series differ in style, the plain ones on the hovered one's
 axis dim; fills, areas, bars and the styled strokes stay. On the engine no data is uploaded or decimated again: the
-emphasis is the Line item's passes and their uniforms, from the cached layer. Brush, zoom and the
+emphasis is the Line item's passes and their uniforms, from the cached layer. Moves between two frames MUST give one
+pick and one draw, the last one's, and on WebGL2 a move MUST NOT draw the other lines again: they are kept as a picture, dimmed, under the
+one in hand, the crosshair and the dot. Brush, zoom and the
 refresh glide are unchanged. In 3D the keyboard crosshair's selected row, stepped with ↑ and ↓,
 emphasises its lane exactly as the pointer hover does (§4.3 (b)), with its marker and label.
 
@@ -313,28 +315,43 @@ shows the set ranked by its reducer (T07-032) and the same note, `Top 3 by last 
 #### T27-016 — Tooltip mode and sort
 **MUST** — #583 (VIZ-057, INT-033). A `line` panel's `vis.options.tooltip` sets its crosshair
 tooltip's **mode** (`single`, `all`, `hidden`; absent = `all`) and **sort** (`none`, `asc`, `desc`;
-absent = `desc`); every other kind keeps `all`, `desc`. The card by mode:
+absent = `desc`); every other kind of panel keeps `all`, `desc`. The metrics page (T09 §4.9) has `single` on its
+lines, bars and heatmap. The card by mode:
 
 | Mode | 2D pointer | 2D keyboard | 3D |
 |---|---|---|---|
 | `all` | the first rows in `sort` order, in up to four columns of 20, no taller than the room over or under the plot, always the same while the pointer moves up or down; "+N more"; the hovered line's row beside it when it isn't among them | the same columns around the selected row | the lane row, the time, up to 5 near lanes in `sort` order, "+N more" |
-| `single` | the time and one row, no stacked total or row range: the hovered line's (`lane`, T27-014), else `nearest`; neither: no card | the time and the selected row | the lane row and the time only |
+| `single` | one series in detail, no stacked total or row range: the hovered line's (`lane`, T27-014), else `nearest`; neither: no card | the selected row's detail | the lane's detail |
 | `hidden` | no card | no card | no card |
+
+In `single` the card MUST be about the one series: its value first and large, the time, then its labels in two aligned
+columns, those that tell it from the chart's other series first, those all share after them and quieter, long ids last and cut
+in the middle, at most 14 and how many more there are. It names the query's letter and the metric where there are several,
+gives the value of the same line at another time where that is drawn, and says how many lines lie on it there. It stands
+beside the pointer, or over or under it in a narrow window, covering neither the pointer nor the dot, and inside the window: it lists as many labels as
+its drawn height has room for there. A value MUST NOT lose its end, which may be all that tells two series apart: it wraps, and a label without room is left out. That series alone has a dot on the crosshair, and it is the one that stands out (T27-014) and whose row is
+lit, `nearest` as well as `lane`; of bars only the row is lit. `all` keeps its place and every dot.
 
 `desc` orders by value descending, `asc` ascending, both with a missing value last and equal values
 by name; `none` keeps the draw order (the legend's). One order serves the card, the keyboard's rows
 (↑/↓, Enter to Inspect), the slider's value text, the colour bar's caret and the 3D near lanes, so the
 keyboard steps every series in the order the card shows. `nearest` is, of the hover's rows with a
-finite drawn value (a stack's top, T27-004), the one drawn nearest the pointer's y, each series on
-its own axis (T27-006), ties to the earlier row; the click picks the same row (T25-005). Both
+finite drawn value (a stack's top, T27-004), the one drawn nearest the pointer's y and at most 40 CSS px from it, each series on
+its own axis (T27-006), ties to the earlier row; the click picks the same row, whatever the distance (T25-005). Of stacked bars it is the
+segment under the pointer, else the nearest one, of a heatmap the bucket. For lines both
 renderers compute it with the same arithmetic (`unit:hover-parity`, T27-010): the engine's 2D pick
 holds the second axis group as drawn, and its 3D hover's rows are every drawn lane's (beyond the 2D
 cap and on a late axis group too) at the picked sample's time, each series at its sample within half
 its own step, the picked lane's always. In every mode the crosshair, the time pill, the emphasis
 (T27-014) and its legend link, the caret and the value text stay; `hidden` hides only the card, so
-the values are still announced (INT-033). The tooltip is the host's: a change of it never reaches
-the renderer and keeps the hover. Board cursor sync's `tooltip` (T27-008) opens each receiving panel's
+the values are still announced (INT-033). The tooltip is the host's: a change of it never changes the layer
+and keeps the hover; the renderer is told only whether the crosshair has one dot. Board cursor sync's `tooltip` (T27-008) opens each receiving panel's
 card in its own mode: none for `hidden`, its first row for `single`.
+
+**C** while a card shows opens its values as text, selected (`unit:value-grab`, `unit:grab-row`, `unit:value-grab-dialog`,
+`e2e:value-grab`): as JSON at the start, as text or as CSV, and the format chosen last from then on. JSON MUST always be valid,
+with each label on a line of its own in the card's order and whole, where the card cuts it, the value as stored with the unit it is stored in, and the time once; what is copied is
+what is seen. A stack's total MUST stand apart from the series. Long values wrap: nothing runs out of the window.
 
 ### 4.2 Pipeline
 
@@ -649,3 +666,7 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.45-rc | 2026-12-28 | #888 part D1: T27-003 an unstacked fill ends at zero, with the same paint above and below; T27-004 a zero of a negated series is on the pile below |
 | 1.46-rc | 2026-12-29 | #883: T27-001 strokes at the axis's edge are whole; T27-004 the first pile on a log axis; T27-006 the automatic log axis counts the left scale's values, a further unit has a percent stack of its own |
 | 1.47-rc | 2026-12-31 | T27-016: the labels that tell the rows apart are said once and each row has its values of them, what all share is left out; the card says how to copy its values, C, and Ctrl+C from a text field |
+| 1.48-rc | 2027-01-02 | T27-016: `single` is one series in detail, its labels in two columns, beside the pointer, with one dot, and nothing beyond 40 px; the metrics page has it on lines, bars and heatmap; T27-014: the lines are kept as a picture under a moving pointer |
+| 1.49-rc | 2027-01-02 | T27-016: what C gives: JSON first, a label a line in the card's order, text and CSV; the format chosen last is kept |
+| 1.50-rc | 2027-01-02 | T27-016: in `single` the nearest line stands out too; the card is fitted to the room there is by its drawn height |
+| 1.51-rc | 2027-01-02 | T27-016: a value in the card keeps its end |

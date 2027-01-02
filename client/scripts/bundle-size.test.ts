@@ -722,25 +722,25 @@ describe('make client-check (#263)', () => {
   });
 });
 
-describe('the total per build (owner decisions 2026-12-13 and 2026-12-26, ADR-0014 §8)', () => {
+describe('the total per build (owner decisions 2026-12-13 and 2027-01-02, ADR-0014 §8)', () => {
   const DEV = 'assets/GalleryPage-x.js';
-  it('a production build is held to 2 MB, a build with dev modules to 2.1 MB', () => {
+  it('a production build is held to 3 MB, a build with dev modules to 3.1 MB', () => {
     expect(budgets).toMatchObject({
-      budgets: { totalExceptEngine: 2_000_000, totalExceptEngineStub: 2_100_000 },
+      budgets: { totalExceptEngine: 3_000_000, totalExceptEngineStub: 3_100_000 },
     });
     const prod = checkBundle(makeDist(), budgets);
     expect(prod.rows.filter((x) => x.file.startsWith('total')).map((x) => x.cls)).toEqual([
       'totalExceptEngine',
     ]);
     const devManifest = { 'src/dev/GalleryPage.tsx': { file: DEV, isDynamicEntry: true } };
-    const big = randomBytes(2_050_000, 11);
+    const big = randomBytes(3_050_000, 11);
     const stub = checkBundle(makeDist({ manifest: devManifest, files: { [DEV]: big } }), budgets);
     const total = stub.rows.filter((x) => x.file.startsWith('total'));
     expect(total.map((x) => [x.cls, x.file, x.budget])).toEqual([
-      ['totalExceptEngineStub', 'total (stub)', 2_100_000],
+      ['totalExceptEngineStub', 'total (stub)', 3_100_000],
     ]);
     expect(stub.findings.map((f) => f.rule)).not.toContain('over-budget:totalExceptEngineStub');
-    // The same bytes in a production build are over its 2 MB.
+    // The same bytes in a production build are over its 3 MB.
     const asProd = checkBundle(
       makeDist({
         manifest: { 'src/pages/x.tsx': { file: DEV, isDynamicEntry: true } },

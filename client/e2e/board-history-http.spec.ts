@@ -194,12 +194,25 @@ test.describe('e2e:board-history-http', () => {
       const at = await go.boundingBox();
       if (at === null) throw new Error('the button has no place');
       const click = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      // What changes now takes a while to come.
+      let release = (): void => undefined;
+      const held = new Promise<void>((done) => {
+        release = done;
+      });
+      await page.route('**/versions/1/restore', async (r) => {
+        if (r.request().method() === 'GET') await held;
+        await r.continue();
+      });
       await click();
       const over = dialog.getByRole('button', { name: 'Restore over version 3' });
       await expect(over).toBeVisible();
       await expect(dialog).toContainText(/saved version 3 meanwhile/);
-      // The second click of a double click, and a key that is held, aren't for what came since.
+      await expect(dialog).toContainText('Looking at what changes');
+      // The second click of a double click, and a key that is held, aren't for what came since, nor for what lies around the dialog.
+      const low = await over.boundingBox();
+      expect(Math.abs((low?.y ?? 0) - at.y)).toBeLessThan(40);
       await click();
+      release();
       await page.keyboard.down('Enter');
       await expect(over).toBeEnabled();
       for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');

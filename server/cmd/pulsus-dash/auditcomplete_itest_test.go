@@ -672,14 +672,50 @@ func (e *auditEnv) cli(x auditCLI) {
 	})
 }
 
+// execBeside runs sql, all of it or nothing, beside servers that work on the same tables. A function or trigger that comes or goes locks its table whole, so
+// it may end in a deadlock with them (40P01) or wait for too long (55P03): then it is tried again, five times in all. Any other error fails the test at once.
+func execBeside(t *testing.T, dsn, sql string) {
+	t.Helper()
+	const tries = 5
+	for try := 1; ; try++ {
+		code, message := storetest.ExecErr(t, dsn, sql)
+		if code == "" {
+			return
+		}
+		if code != "40P01" && code != "55P03" || try == tries {
+			t.Fatalf("%s: SQLSTATE %s %s (try %d of %d)", sql, code, message, try, tries)
+		}
+		t.Logf("SQLSTATE %s %s: once more", code, message)
+		time.Sleep(time.Duration(try) * 200 * time.Millisecond)
+	}
+}
+
+// TestExecBeside: what is refused for a lock is tried again once the lock is gone, whole and once.
+func TestExecBeside(t *testing.T) {
+	db := storetest.NewDB(t, storetest.Clusters(t)[0])
+	storetest.Exec(t, db.SuperURL, "CREATE TABLE beside (n int)")
+	release := storetest.InTx(t, db.SuperURL, "LOCK TABLE beside")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		time.Sleep(300 * time.Millisecond)
+		release()
+	}()
+	execBeside(t, db.SuperURL, "CREATE TABLE beside_too (); SET LOCAL lock_timeout = '100ms'; INSERT INTO beside VALUES (1)")
+	<-done
+	if n := storetest.QueryString(t, db.SuperURL, "SELECT count(*)::text FROM beside"); n != "1" {
+		t.Errorf("%s rows, want 1", n)
+	}
+}
+
 // would says whether the test tells, with these words, of something that is done on purpose behind a step's back, by SQL that is put in and then undone.
 func (e *auditEnv) would(what, tells, sql, undo string, do func()) {
 	e.t.Helper()
 	told, before := "", e.errorf
 	e.errorf = func(format string, args ...any) { told += fmt.Sprintf(format, args...) + "\n" }
-	storetest.Exec(e.t, e.db.SuperURL, sql)
+	execBeside(e.t, e.db.SuperURL, sql)
 	do()
-	storetest.Exec(e.t, e.db.SuperURL, undo)
+	execBeside(e.t, e.db.SuperURL, undo)
 	if e.errorf = before; !strings.Contains(told, e.fill(tells)) {
 		e.t.Errorf("nobody would be told of %s, but:\n%s", what, told)
 	}

@@ -35,7 +35,8 @@ other change morphs: a new range, a step with `[` or `]`, a zoom, a commit. A re
 was hidden for longer than the window morphs as well.
 
 **The user comes first.** While the pointer rests on the plot, the keyboard crosshair is shown or
-a gesture runs, the chart does not glide. The crosshair stays on the time under the cursor and its
+a gesture runs, the chart does not glide. A pointer that has not moved since the chart was
+drawn under it doesn't count: nobody put it there to read, and its tooltip follows what comes under it. The crosshair stays on the time under the cursor and its
 rows are read again from the new data. A state timeline's mark focused by the keyboard holds it the same way, as long as its time is in the new window (#869). The glide starts when the pointer leaves the plot, the
 keyboard crosshair is dismissed or the gesture ends, from the view on screen to the latest window.
 A gesture that moves time (a pan or zoom) drops the follow: its commit sets the window.

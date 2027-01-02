@@ -6,20 +6,28 @@
  * lavapipe is not llvmpipe or does not render, or when SwiftShader does not render and
  * `e2e/engine-legs.json` does not make the WebGPU leg report-only.
  *
- * Usage (in the image): node scripts/engine-gpu-smoke.ts
+ * With `--gpu` it looks at the machine's own GPU alone (`make engine-e2e-gpu`): exit 1, and why, when
+ * there is none that WebGPU can draw with.
+ *
+ * Usage (in the image): node scripts/engine-gpu-smoke.ts [--gpu]
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { decodePng } from '../e2e/png.ts';
-import { LAVAPIPE_ARGS, SWIFTSHADER_ARGS } from '../playwright.engine.config.ts';
+import { GPU_ARGS, gpuEnv, LAVAPIPE_ARGS, SWIFTSHADER_ARGS } from '../playwright.engine.config.ts';
+import { REAL_ADAPTER } from '../e2e/engineLegs.ts';
 
 export interface Smoke {
   readonly adapter: string;
   readonly renders: boolean;
 }
 
-async function page(args: readonly string[]) {
-  const browser = await chromium.launch({ channel: 'chromium', args: [...args] });
+async function page(args: readonly string[], env?: Record<string, string>) {
+  const browser = await chromium.launch({
+    channel: 'chromium',
+    args: [...args],
+    ...(env === undefined ? {} : { env }),
+  });
   const p = await browser.newPage();
   // A secure origin for navigator.gpu, served by the route, not the network.
   await p.route('https://engine-smoke.invalid/', (r) =>
@@ -49,8 +57,11 @@ export async function webgl2(): Promise<Smoke> {
 }
 
 /** WebGPU: the adapter, then a canvas cleared to red, screenshotted (the page's compositing). */
-export async function webgpu(): Promise<Smoke> {
-  const { browser, p } = await page(SWIFTSHADER_ARGS);
+export async function webgpu(
+  args: readonly string[] = SWIFTSHADER_ARGS,
+  env?: Record<string, string>,
+): Promise<Smoke> {
+  const { browser, p } = await page(args, env);
   try {
     const adapter = await p.evaluate(async (): Promise<string> => {
       const gpu = (navigator as { gpu?: GPU }).gpu;
@@ -98,7 +109,19 @@ export async function webgpu(): Promise<Smoke> {
   }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv.includes('--gpu')) {
+  const own = await webgpu(GPU_ARGS, gpuEnv());
+  const isReal = own.adapter !== 'none' && REAL_ADAPTER.test(own.adapter);
+  console.log(`gpu: WebGPU adapter: ${own.adapter}; renders: ${String(own.renders)}`);
+  if (!isReal || !own.renders) {
+    console.error(
+      isReal
+        ? 'error[engine-e2e-gpu] this adapter draws nothing: nothing was tested'
+        : 'error[engine-e2e-gpu] no GPU that WebGPU can use here: nothing was tested. Give the container its device (ENGINE_GPU_DEVICE)',
+    );
+    process.exitCode = 1;
+  }
+} else if (import.meta.main) {
   const gl = await webgl2();
   const wg = await webgpu();
   console.log(`lavapipe: WebGL2 RENDERER: ${gl.adapter}; renders: ${String(gl.renders)}`);

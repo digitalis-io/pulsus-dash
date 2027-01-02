@@ -487,6 +487,93 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* One series (Single): its value first, then its labels in two columns, as wide as there is room beside the pointer. */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: min(
+    calc(var(--size-sidebar-expanded) * 1.75),
+    var(--card-room, 100vw - var(--space-8))
+  );
+}
+
+.detailHead {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: center;
+}
+
+.detailValue {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.detailTime {
+  padding-inline-start: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  text-align: end;
+}
+
+.detailName {
+  grid-column: 2 / -1;
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.detailPair {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.labels {
+  display: grid;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: var(--space-0-5) var(--space-3);
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.labels > div {
+  display: contents;
+}
+
+.labels > div[hidden] {
+  display: none;
+}
+
+/* A value is drawn whole, in as many rows as it needs: `fitLabels` rather leaves labels out than cuts one. */
+.labels span {
+  overflow-wrap: anywhere;
+}
+
+.labels span:first-child,
+.labels [data-label-row='shared'],
+.detailSame,
+.detailFoot {
+  color: var(--text-muted);
+}
+
+.labels [data-label-row='own'] span:last-child {
+  font-weight: var(--font-weight-medium);
+}
+
+.detailFoot {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
+.detailFoot > :last-child {
+  margin-inline-start: auto;
+}
+
 /* A state timeline readout's state glyph (T21-003): the state's text colour, a swatch's width. */
 .glyph {
   flex: none;

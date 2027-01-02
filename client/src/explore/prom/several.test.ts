@@ -17,6 +17,7 @@ import {
   scalesOf,
   withEarlier,
   withLimit,
+  withOneInTooltip,
   type Answer,
 } from './several';
 
@@ -172,6 +173,18 @@ describe('unit:compare-run the lines of an earlier time', () => {
     expect(style?.own?.fill).toBeNull();
     const colour = styles(plan.spec)[x.key]?.colour ?? parseInt(x.key.at(-1) ?? '0', 16) % 8;
     expect(style?.colour).toBe(colour);
+  });
+
+  it('a line and its own of an earlier time are a pair in the tooltip, which is about one line', () => {
+    const tip = (p: typeof plan) => {
+      const { spec } = withOneInTooltip(p);
+      return spec?.kind === 'line' ? spec.tooltip : undefined;
+    };
+    expect(tip(plan)).toEqual({ mode: 'single', sort: 'desc' });
+    expect(tip(withEarlier(plan, e([before(x)]), '1d earlier'))?.pairs).toEqual({
+      [x.key]: earlierKey(x.key),
+      [earlierKey(x.key)]: x.key,
+    });
   });
 
   it('stand on the times of the lines now, also when the step doesn’t go into the time between', () => {

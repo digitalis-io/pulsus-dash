@@ -1,7 +1,7 @@
 /**
  * `e2e:engine-layer` (plan #68 C2c1 §5, L1–L4; T02-009, ADR-0022, ADR-0023, ADR-0030): threshold
  * lines and event lines on engine frames, through `__dashProbe` in the fault build (`?probe=1`).
- * Gated on `lavapipe`; the `swiftshader` leg is report-only while `engine-legs.json` says so. The
+ * Gated on `lavapipe`; the `swiftshader` leg is gated too, but for its times. The
  * expected plots and domains are the `engine/fixtures/layer.json` frames of the same inputs (the
  * Canvas 2D layer at 800×240): `probe-thresholds`, `probe-event`, `events-ends-pinned` and
  * `events-ends-auto`.

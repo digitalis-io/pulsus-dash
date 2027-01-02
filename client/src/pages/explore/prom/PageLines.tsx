@@ -4,6 +4,7 @@
  */
 import type { JSX, ReactNode } from 'react';
 import { tq } from '../../../i18n/messages.promPage';
+import { tw } from '../../../i18n/messages.queryFrame';
 import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import { chipOf } from '../../../kit/FieldChip';
@@ -13,6 +14,7 @@ import type { EarlierLines } from '../../../explore/prom/useSeveral';
 import { agoMs, type PromAsks, type PromQuery } from '../../../state/promParams';
 import type { VisKind } from '../../../vis/autovis';
 import { takesLimit } from '../../../explore/prom/several';
+import { SLOW_MS, useSlow } from '../browse/ReadBars';
 import { SmallButton } from '../browse/TrayRow';
 import { Choice, Typed } from './fields/fields';
 import * as time from './fields/time';
@@ -114,21 +116,52 @@ export function PageLines({ b }: { readonly b: Beside }): JSX.Element {
   );
 }
 
+/** An earlier time that takes long. */
+function SlowEarlier(p: {
+  /** What is out, `n` seconds on. */
+  readonly words: (n: number) => string;
+  readonly onStop: () => void;
+}): JSX.Element | null {
+  const n = useSlow();
+  if (n === 0) return null;
+  return (
+    <p data-earlier-note="">
+      {/* Said once: a count that goes on is no news. */}
+      <span aria-hidden="true">{p.words(n)}</span>
+      <span role="status" className={cx(styles['srOnly'])}>
+        {p.words(SLOW_MS / 1000)}
+      </span>{' '}
+      <button type="button" className={cx(styles['undoWord'])} onClick={p.onStop}>
+        {tw('slow.stop')}
+      </button>
+    </p>
+  );
+}
+
+/** The button that was pressed is gone. */
+const takeFocus = (el: HTMLButtonElement | null): void => {
+  el?.focus();
+};
+
 /** What an earlier time hasn't, or that it couldn't be read. */
 export function EarlierNote(p: {
   readonly cmp: string;
   readonly earlier: EarlierLines;
   readonly missing: Parameters<typeof missedWords>[0] | null;
   readonly queries: readonly PromQuery[];
+  /** The question: the time that it takes is counted for each. */
+  readonly asked: string;
 }): JSX.Element | null {
   const { cmp, earlier, missing } = p;
+  const lettersOf = (at: readonly number[]): string =>
+    at.map((i) => p.queries[i]?.letter).join(', ');
   if (earlier.failed.length > 0)
     return (
       <p role="alert" data-earlier-note="">
         {isOfSeveral(p.queries)
           ? tq('earlier.failed.of', {
               cmp,
-              letters: earlier.failed.map((i) => p.queries[i]?.letter).join(', '),
+              letters: lettersOf(earlier.failed),
             })
           : tq('earlier.failed', { cmp })}{' '}
         <button type="button" className={cx(styles['undoWord'])} onClick={earlier.retry}>
@@ -136,7 +169,48 @@ export function EarlierNote(p: {
         </button>
       </p>
     );
-  const words = missing === null ? '' : missedWords(missing, cmp);
+  if (earlier.stopped.length > 0)
+    return (
+      <p data-earlier-note="">
+        <span role="status">
+          {isOfSeveral(p.queries)
+            ? tq('earlier.stopped.of', { cmp, letters: lettersOf(earlier.stopped) })
+            : tq('earlier.stopped', { cmp })}
+        </span>{' '}
+        <button
+          ref={takeFocus}
+          type="button"
+          className={cx(styles['undoWord'])}
+          onClick={earlier.retry}
+        >
+          {tw('stopped.again')}
+        </button>
+      </p>
+    );
+  if (earlier.out.length > 0)
+    return (
+      <SlowEarlier
+        key={p.asked}
+        words={(n) =>
+          isOfSeveral(p.queries)
+            ? tq('earlier.out.of', { cmp, letters: lettersOf(earlier.out), n })
+            : tq('earlier.out', { cmp, n })
+        }
+        onStop={earlier.stop}
+      />
+    );
+  // What a part of that time lacks isn't known to have been missing.
+  const words =
+    earlier.parts.length > 0
+      ? isOfSeveral(p.queries)
+        ? tq('earlier.part.of', {
+            cmp,
+            letters: lettersOf(earlier.parts),
+          })
+        : tq('earlier.part', { cmp })
+      : missing === null
+        ? ''
+        : missedWords(missing, cmp);
   return words === '' ? null : (
     <p role="status" data-earlier-note="">
       {words}

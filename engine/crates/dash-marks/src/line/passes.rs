@@ -457,30 +457,65 @@ impl Renderer {
         let Some(dim) = self.dim.as_ref() else {
             return;
         };
+        let bg = self.composite_bind(ctx, &dim.view, dimmed);
+        let mut pass = Self::begin_pass(enc, f);
+        pass.set_pipeline(&self.composite.pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// The whole picture `under` onto the cleared frame, in its own submission.
+    pub(super) fn blit(&mut self, ctx: &GpuContext, f: &mut Frame, under: &wgpu::TextureView) {
+        let bg = self.composite_bind(ctx, under, 1.0);
+        let load = Self::load_op(f);
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("still"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &f.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.composite.pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..3, 0..1);
+        drop(pass);
+        ctx.queue.submit([enc.finish()]);
+    }
+
+    /// `view` and the opacity it is composited at.
+    fn composite_bind(
+        &self,
+        ctx: &GpuContext,
+        view: &wgpu::TextureView,
+        dimmed: f32,
+    ) -> wgpu::BindGroup {
         let u = CompositeU {
             dimmed,
             pad: [0.0; 3],
         };
         ctx.queue
             .write_buffer(&self.composite.uniform, 0, bytemuck::bytes_of(&u));
-        let bg = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("dim"),
             layout: &self.composite.bgl,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&dim.view),
+                    resource: wgpu::BindingResource::TextureView(view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: self.composite.uniform.as_entire_binding(),
                 },
             ],
-        });
-        let mut pass = Self::begin_pass(enc, f);
-        pass.set_pipeline(&self.composite.pipeline);
-        pass.set_bind_group(0, &bg, &[]);
-        pass.draw(0..3, 0..1);
+        })
     }
 
     /// T2 and far items: `dash-scales::decimate` per batch, then `write_buffer` and the passes.

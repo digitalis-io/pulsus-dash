@@ -390,8 +390,9 @@
   min-height: 0;
 }
 
-/* The chart of the query before, while another one is worked out. */
-.host[data-old] > :not([data-shimmer]) {
+/* The lines of the query before, while another one is worked out, or since that was stopped. */
+.tableCard[data-old],
+.host[data-old] > :not([data-shimmer], [data-slow-read], [data-stopped-read]) {
   opacity: 0.5;
   transition: opacity var(--motion-hover) linear;
 }

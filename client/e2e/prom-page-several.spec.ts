@@ -148,21 +148,31 @@ test.describe('e2e:prom-page-several (server)', () => {
   test.use({ baseURL: HTTP_BFF });
 
   test('a query with a day earlier is two reads, and stays two at a refresh', async ({ page }) => {
-    const reads: { query: string; from: number }[] = [];
+    interface Read {
+      readonly query: string;
+      readonly from: number;
+      readonly to: number;
+      readonly step_ms: number;
+    }
+    const reads: Read[] = [];
     page.on('request', (r) => {
-      if (!r.url().includes('/query/promql/range')) return;
-      const body = r.postDataJSON() as { query: string; from: number };
-      reads.push({ query: body.query, from: body.from });
+      if (r.url().includes('/query/promql/range')) reads.push(r.postDataJSON() as Read);
     });
-    const WIN = 'from=2026-01-01T00:00:00.000Z&to=2026-01-01T01:00:00.000Z&refresh=off';
-    await open(page, `/t/demo/query/promql?${WIN}&q=pods_cpu&cmp=1d`);
-    // What is fetched ahead of the time shown is of another time than these two.
+    const [FROM, TO] = ['2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z'];
+    await open(page, `/t/demo/query/promql?from=${FROM}&to=${TO}&refresh=off&q=pods_cpu&cmp=1d`);
     const DAY = 24 * 3_600_000;
-    const pair = () => {
-      const now = reads.find((r) => reads.some((x) => r.from - x.from > DAY / 2))?.from;
-      const then = reads.find((r) => (now ?? 0) - r.from > DAY / 2)?.from;
-      return [now, then].map((from) => reads.filter((r) => r.from === from).length);
-    };
+    // Those of the time shown and of a day before. The store, which reads from the first refresh on, asks for a little more than
+    // the window; what it fetches ahead is beside it, and the first coarse pass has other steps.
+    const pair = () =>
+      [0, DAY].map(
+        (ago) =>
+          reads.filter(
+            (r) =>
+              r.from <= Date.parse(FROM) - ago &&
+              r.to >= Date.parse(TO) - ago &&
+              r.step_ms === reads[0]?.step_ms,
+          ).length,
+      );
     await expect.poll(pair).toEqual([1, 1]);
     await page.waitForTimeout(800);
     expect(pair()).toEqual([1, 1]);
@@ -171,5 +181,80 @@ test.describe('e2e:prom-page-several (server)', () => {
     await page.waitForTimeout(800);
     expect(pair()).toEqual([2, 2]);
     expect(new Set(reads.map((r) => r.query)).size).toBe(1);
+  });
+
+  test('a long read says that it goes on in shorter pieces, and stops by keys', async ({
+    page,
+  }) => {
+    let isHeld = true;
+    await page.route('**/query/promql/range?*', async (r) => {
+      const { top } = r.request().postDataJSON() as { top?: { k: number } };
+      if (!isHeld) return r.continue();
+      if (top?.k !== 60) return undefined; // no answer
+      return r.fulfill({
+        status: 422,
+        json: { error: { code: 'too_broad', message: 'too many samples' } },
+      });
+    });
+    await page.goto(
+      '/t/demo/query/promql?from=2026-01-01T00:00:00.000Z&to=2026-01-01T01:00:00.000Z&refresh=off&q=pods_cpu',
+    );
+    const bar = page.locator('[data-slow-read]');
+    // After three seconds.
+    await expect(bar).toContainText(
+      'All at once was too much, so it is read in shorter pieces now.',
+      { timeout: 15_000 },
+    );
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('slow.png') });
+    await bar.getByRole('button', { name: 'Stop' }).focus();
+    await page.keyboard.press('Enter');
+    const again = page.getByRole('button', { name: 'Read again' });
+    await expect(again).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath('stopped.png') });
+    isHeld = false;
+    await page.keyboard.press('Enter');
+    await expect(drawn(page)).toBeVisible();
+    await expect(again).toHaveCount(0);
+  });
+
+  test('after Stop no request goes out, whichever way it was read', async ({ page }) => {
+    let isHeld = false;
+    let asked = 0;
+    const ended: string[] = [];
+    await page.route('**/query/promql/range?*', async (r) => {
+      if (!isHeld) return r.continue();
+      asked += 1;
+      return undefined; // no answer
+    });
+    page.on('requestfailed', (r) => {
+      if (isHeld && r.url().includes('/query/promql/range')) ended.push(r.url());
+    });
+    const at = (from: string, to: string) =>
+      `/t/demo/query/promql?from=${from}&to=${to}&refresh=off&q=pods_cpu`;
+    await open(page, at('2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z'));
+    await expect(drawn(page)).toBeVisible();
+    isHeld = true;
+    // In the page, which has had a whole answer: the store reads this one in parts.
+    await page.evaluate(
+      (to) => {
+        window.history.pushState({}, '', to);
+        window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      },
+      at('2025-12-20T00:00:00.000Z', '2025-12-24T00:00:00.000Z'),
+    );
+    await page.locator('[data-slow-read]').getByRole('button', { name: 'Stop' }).click({
+      timeout: 15_000,
+    });
+    await expect(page.locator('[data-stopped-read]')).toContainText(
+      'Stopped. These are the lines from before.',
+    );
+    const n = asked;
+    expect(n).toBeGreaterThan(0);
+    // Each that was out is ended, and none follows.
+    await expect.poll(() => ended.length).toBe(n);
+    await page.waitForTimeout(1500);
+    expect(asked).toBe(n);
+    await page.screenshot({ path: test.info().outputPath('stopped-store.png') });
   });
 });

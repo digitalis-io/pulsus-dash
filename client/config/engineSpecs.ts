@@ -51,6 +51,8 @@ export const ENGINE_SHARED_SPECS = [
   'hover-emphasis.spec.ts',
   // #583: the tooltip's mode and sort on a board (Canvas 2D) and the engine's card (engine).
   'panel-tooltip.spec.ts',
+  // The tooltip of a pointer that doesn't move, on a board under its loading cover (both suites).
+  'pointer-at-rest.spec.ts',
   'engine-text.spec.ts',
   // #565: a style per series on a board, on Canvas 2D (both suites) and the engine.
   'board-field-overrides.spec.ts',

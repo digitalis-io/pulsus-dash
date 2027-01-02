@@ -151,17 +151,19 @@ export function sortedRows(rows: readonly HoverRow[], sort: TooltipSort = 'desc'
 
 /**
  * The series a time chart's own hover emphasises (#535): the keyboard crosshair's selected row of
- * `sortedRows` in the tooltip's `sort`, else the line under the pointer (`lane`); null for none,
- * no hover or no rows.
+ * `sortedRows` in the tooltip's `sort`, else the line under the pointer (`lane`), in `single` else the one
+ * that the card is about (`nearest`); null for none, no hover or no rows.
  */
 export function emphasisKey(
   h: HoverEvent | null,
   selected: number,
   sort: TooltipSort = 'desc',
+  mode: TooltipMode = 'all',
 ): string | null {
   if (h === null || h.tMs === null) return null;
   if (h.source === 'keyboard') return sortedRows(h.rows, sort)[selected]?.key ?? null;
-  return 'lane' in h ? h.lane : null;
+  if ('item' in h) return null;
+  return h.lane ?? (mode === 'single' ? h.nearest : undefined) ?? null;
 }
 
 /**

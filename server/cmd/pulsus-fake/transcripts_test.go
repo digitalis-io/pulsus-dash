@@ -78,6 +78,8 @@ func TestE2ETranscripts(t *testing.T) {
 		// The JSON tree on a board Logs panel (#369).
 		"logs-json-1h",
 		"logs-label-values-app", "logs-labels", "logs-metric-checkout",
+		// Lines with a time of their own (T26-012 e2e:board-logql-own-time).
+		"logs-own-time-1h",
 		"logs-paging-1", "logs-paging-2", "logs-paging-volume", "logs-parse-error",
 		// The patterns route of e2e:log-patterns (#375, #376): copies of the fake's testdata.
 		"logs-patterns-baseline-7d", "logs-patterns-baseline-prev",

@@ -80,6 +80,9 @@ type Planned struct {
 	Rank          *Rank
 	Decline       RankDecline
 	DeclineSeries int
+	// Top is how the answer was cut to its highest series (T07-043), nil when it is whole. The route
+	// sets it: the text doesn't change with it.
+	Top *TopWire
 	// rankBy is the request's statistic, and ranked whether the text has a topk or bottomk: the
 	// wire rank is present iff both.
 	rankBy RankBy
@@ -103,13 +106,15 @@ type PlannedWire struct {
 	RateWindowMs  int64  `json:"rate_window_ms,omitempty"`
 	// Rank is present iff the request ranked and the text has a topk or bottomk (T07-032).
 	Rank *RankWire `json:"rank,omitempty"`
+	// Top is present iff the answer was cut to its highest series (T07-043).
+	Top *TopWire `json:"top,omitempty"`
 }
 
 // Wire is the plan's wire form.
 func (p Planned) Wire() PlannedWire {
 	return PlannedWire{Query: p.Query, Expanded: p.Expanded, Bytes: p.Bytes, ValueType: string(p.ValueType),
 		RateCandidate: p.RateCandidate, RateApplied: p.RateApplied, Histogram: p.Histogram,
-		Partition: p.Partition, StepMs: p.StepMs, RateWindowMs: p.RateWindowMs, Rank: p.rankWire()}
+		Partition: p.Partition, StepMs: p.StepMs, RateWindowMs: p.RateWindowMs, Rank: p.rankWire(), Top: p.Top}
 }
 
 // ToSource maps a byte offset of the sent text to the raw text (plan #112 §4.2): none inside a

@@ -31,6 +31,7 @@ import {
   seriesOf,
   withEarlier,
   withLimit,
+  withOneInTooltip,
   type Merged,
 } from './several';
 import { useEarlier, useMerged, useWhole, type EarlierLines, type Runs } from './useSeveral';
@@ -50,6 +51,8 @@ export interface DrawingInput extends PromAsks {
   readonly saidUnit: (metric: string) => string;
   readonly isolatedKey: string | null;
   readonly window: TimeWindow;
+  /** The range as it is written, which a refresh keeps. */
+  readonly range: string;
   /** The label filters of the page. */
   readonly filters: readonly LabelFilter[];
 }
@@ -94,7 +97,8 @@ export function useDrawing(p: DrawingInput): Drawing {
         ? { vis: 'stat', rule: 7 }
         : { vis: 'line', rule: 14 };
     return autoVis({
-      histogram: shown.planned.histogram,
+      // Some of its buckets are no picture of a histogram.
+      histogram: shown.planned.histogram && shown.planned.top === undefined,
       rateApplied: shown.planned.rateApplied,
       result: shown.result,
       // Row 11 can fire here: Explore stores nothing (#173 Part 3b §4.4); a partition is a
@@ -161,7 +165,13 @@ export function useDrawing(p: DrawingInput): Drawing {
 
   const ago = cmp === null || vis !== 'line' ? null : agoMs(cmp);
   const filters = useMemo(() => JSON.stringify(p.filters), [p.filters]);
-  const earlier = useEarlier(queries, each, { tenant, filters, ...p.window, agoMs: ago });
+  const earlier = useEarlier(queries, each, {
+    tenant,
+    filters,
+    ...p.window,
+    range: p.range,
+    agoMs: ago,
+  });
   const present = shown?.result.kind === 'series' ? shown.result.series : null;
   const plan = useMemo(() => {
     if (drawing === null) return null;
@@ -176,7 +186,7 @@ export function useDrawing(p: DrawingInput): Drawing {
       const at = formatValue(line, axisUnit(out.spec, drawing.units.value));
       out = withLimit(out, line, tq('limit.label', { value: at }));
     }
-    return out;
+    return withOneInTooltip(out);
   }, [drawing, cmp, ago, earlier.series, line]);
   const missing = useMemo(() => {
     const { of, series } = earlier.read;

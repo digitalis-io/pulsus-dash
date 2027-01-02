@@ -105,11 +105,6 @@ describe('unit:prom-lists metrics', () => {
       'counter',
       'unknown',
     ]);
-    expect([m.seriesOf('h_count'), m.seriesOf('h_bucket'), m.seriesOf('new')]).toEqual([
-      null,
-      90,
-      null,
-    ]);
   });
 });
 

@@ -225,6 +225,13 @@
   height: min(var(--size-dialog-editor-height), calc(100vh - var(--space-12)));
 }
 
+/* `text`: as wide as `editor`, as high as what it holds, and no higher than `editor`. */
+.textModal {
+  display: flex;
+  width: min(var(--size-dialog-editor-width), calc(100vw - var(--space-12)));
+  max-height: min(var(--size-dialog-editor-height), calc(100dvh - var(--space-12)));
+}
+
 /* `sheet` (#888): a list beside its detail, 1080 × 720 px. */
 .sheetModal {
   display: flex;

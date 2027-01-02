@@ -6,7 +6,7 @@
  * slower than the boot timeout still boots: the timeout starts when the worker has loaded.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { leg, tierOf, type Tier } from './engine.ts';
+import { leg, tierOf, TIERS, type Tier } from './engine.ts';
 import { open } from './helpers.ts';
 import { SET_3D, button3d, chart, entry } from './view3d.ts';
 
@@ -118,10 +118,10 @@ const LOW_ADAPTER = `(() => {
   };
 })();`;
 
-test.describe('e2e:engine-boot-slow WebGPU failures (swiftshader)', () => {
+test.describe('e2e:engine-boot-slow WebGPU failures', () => {
   // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
   test.beforeEach(({}, info) => {
-    test.skip(info.project.name !== 'swiftshader', 'the WebGPU project only');
+    test.skip(TIERS[info.project.name]?.engine !== 'wasm-webgpu', 'the WebGPU projects only');
   });
 
   test('e2e:engine-boot-slow: requestDevice rejecting lands on WebGL2, logged, no notice', async ({

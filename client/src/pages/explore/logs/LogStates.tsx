@@ -406,58 +406,6 @@ export function NoLines({
   );
 }
 
-/** From here on a read is slow. */
-export const SLOW_MS = 3_000;
-
-/** A slow read says so, how long it takes, and offers less to read or to stop. Give it the read's key. */
-export function SlowRead({
-  onShorter,
-  onStop,
-}: {
-  /** Null when the time is short already. */
-  readonly onShorter: (() => void) | null;
-  /** Null: nothing that could be stopped. */
-  readonly onStop: (() => void) | null;
-}): JSX.Element | null {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const start = performance.now();
-    const id = setInterval(() => {
-      setSeconds(Math.floor((performance.now() - start) / 1000));
-    }, 1000);
-    return () => {
-      clearInterval(id);
-    };
-  }, []);
-  if (seconds * 1000 < SLOW_MS) return null;
-  return (
-    <div className={cx(styles['bar'])} data-log-slow="">
-      {/* Said once: a count that goes on is no news. */}
-      <span aria-hidden="true">{tl('slow.text', { n: seconds })}</span>
-      <span role="status" className={cx(styles['srOnly'])}>
-        {tl('slow.text', { n: SLOW_MS / 1000 })}
-      </span>
-      {onShorter !== null && <Button onPress={onShorter}>{tl('time.last15')}</Button>}
-      {onStop !== null && <Button onPress={onStop}>{tl('slow.stop')}</Button>}
-    </div>
-  );
-}
-
-export function Stopped({
-  old,
-  onAgain,
-}: {
-  readonly old: boolean;
-  readonly onAgain: () => void;
-}): JSX.Element {
-  return (
-    <div className={cx(styles['bar'])} data-log-stopped="">
-      <span role="status">{tl(old ? 'stopped.old' : 'stopped.text')}</span>
-      <Button onPress={onAgain}>{tl('stopped.again')}</Button>
-    </div>
-  );
-}
-
 const ROWS = [62, 48, 71, 55, 80, 44, 66, 58, 74, 50, 69, 41] as const;
 
 /** Grey lines where the log lines will be. */

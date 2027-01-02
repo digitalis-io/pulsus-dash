@@ -1161,6 +1161,8 @@ export function drawOverlay(
   colours: ThemeColours,
   hover: HoverEvent | null,
   brush: { x0: number; x: number } | null,
+  /** The one series with a dot (T27-016; null: none); absent: every row has one. */
+  dot?: string | null,
 ): void {
   const { plot } = model.summary;
   if (model.pick?.kind === 'stateTimeline') {
@@ -1173,6 +1175,7 @@ export function drawOverlay(
     const pick = model.pick;
     if (pick?.kind === 'line') {
       for (const r of hover.rows) {
+        if (dot !== undefined && r.key !== dot) continue;
         const y = pick.y(r.drawn ?? r.value);
         // A manual value axis can leave a value outside the plot (#93): no dot there.
         if (!(y >= plot.y && y <= plot.y + plot.height)) continue;
@@ -1187,6 +1190,15 @@ export function drawOverlay(
     ctx.fillStyle = colours.brush;
     ctx.fillRect(Math.min(brush.x0, brush.x), plot.y, Math.abs(brush.x - brush.x0), plot.height);
   }
+}
+
+/**
+ * The series whose dot is drawn when only one is (T27-016; the engine's `Dots::one`): the hovered line, else the nearest
+ * row; of the keyboard the host's emphasised series, its selected row.
+ */
+export function dotOf(h: HoverEvent | null, host: string | null): string | null {
+  if (h === null || h.tMs === null || 'item' in h) return null;
+  return h.source === 'keyboard' ? host : (h.lane ?? h.nearest ?? null);
 }
 
 /** `h` when it is a state timeline's hover (it carries a `segment` item), else null. */

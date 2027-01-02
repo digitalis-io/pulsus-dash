@@ -82,6 +82,10 @@ function setup() {
   /** Moves the clock and runs one animation frame. */
   const step = (ms: number): void => {
     clock += ms;
+    for (const t of timers.splice(0)) {
+      if (t.due <= clock) t.cb();
+      else timers.push(t);
+    }
     for (const cb of frames.splice(0)) cb();
   };
   return { f, inner, canvas, step };
@@ -128,6 +132,38 @@ describe('refresh follow, engine frame', () => {
     expect(view(inner)?.lo).toBeGreaterThan(W0.fromMs);
     step(FOLLOW_MS);
     expect(view(inner)).toEqual({ lo: WF.fromMs, hi: WF.toMs });
+  });
+
+  it('follow goes on over a pointer that has not moved, and holds once it does', () => {
+    const { f, inner, canvas, step } = setup();
+    pointer(canvas, 'pointerenter', 400, 100);
+    // The browser may tell of it again, where it is.
+    step(1);
+    pointer(canvas, 'pointermove', 400, 100);
+    f.setTimeWindow(WF, 'follow');
+    f.setData(lineData(0, 30, 61, WF.fromMs, WF.toMs));
+    step(16);
+    step(FOLLOW_MS * 2);
+    expect(view(inner)).toEqual({ lo: WF.fromMs, hi: WF.toMs });
+    expect(inner.overlays.at(-1)?.hover).toEqual({ kind: 'pointer', x: 400, y: 100 });
+    pointer(canvas, 'pointermove', 402, 100);
+    const next = { fromMs: WF.fromMs + M, toMs: WF.toMs + M };
+    f.setTimeWindow(next, 'follow');
+    f.setData(lineData(0, 30, 61, next.fromMs, next.toMs));
+    step(16);
+    step(FOLLOW_MS * 2);
+    expect(view(inner)).toEqual({ lo: WF.fromMs, hi: WF.toMs });
+  });
+
+  it('follow holds for a pointer that came onto the chart in one step', () => {
+    const { f, inner, canvas, step } = setup();
+    pointer(canvas, 'pointerenter', 400, 100);
+    pointer(canvas, 'pointermove', 400, 100);
+    f.setTimeWindow(WF, 'follow');
+    f.setData(lineData(0, 30, 61, WF.fromMs, WF.toMs));
+    step(16);
+    step(FOLLOW_MS * 2);
+    expect(view(inner)).toEqual({ lo: W0.fromMs, hi: W0.toMs });
   });
 
   it('follow in place', () => {

@@ -102,6 +102,128 @@ test.describe('e2e:prom-page', () => {
     await expect(page.getByRole('dialog', { name: 'Values as text' })).toBeVisible();
   });
 
+  test('the tooltip is about the one line under the pointer, beside it, and not there away from the lines', async ({
+    page,
+  }) => {
+    await open(page, PAGE('demo', 'stub_wide'));
+    const frame = ready(page);
+    await expect(frame).toBeVisible();
+    const box = await frame.boundingBox();
+    if (box === null) throw new Error('no chart');
+    const x = box.x + box.width / 2;
+    const card = frame.locator('[data-detail]');
+    await page.mouse.move(x, box.y + box.height / 4);
+    await expect(card).toHaveCount(1);
+    await expect(card.locator('[data-row]')).toHaveCount(1);
+    await expect(card.locator('[data-label-row="own"]')).toHaveText([/^podpod-\d+$/]);
+    // The line that the card is about stands out, and its row in the table is lit.
+    const pod = (await card.locator('[data-label-row="own"] span').last().textContent()) ?? '';
+    await expect(frame).toHaveAttribute('data-emphasis', /^[0-9a-f]{16}$/);
+    await expect(page.locator('tr[data-hovered]')).toContainText(pod);
+    await expect
+      .poll(async () => {
+        const at = await page.locator('[data-chart-tooltip]').first().boundingBox();
+        return at === null ? Infinity : at.x - x;
+      })
+      .toBeLessThan(40);
+    // The lines are between 400 and 600 of 700.
+    await page.mouse.move(x, box.y + box.height * 0.75);
+    await expect(card).toHaveCount(0);
+    await expect(frame.locator('[data-hover-time]')).toBeVisible();
+  });
+
+  for (const [width, height] of [
+    [1280, 600],
+    [640, 360],
+    [360, 640],
+  ] as const)
+    test(`the tooltip of many long labels is in the window and off the pointer and the point, ${String(width)} × ${String(height)}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, PAGE('demo', 'stub_labels'));
+      const frame = ready(page);
+      await expect(frame).toBeVisible();
+      await frame.evaluate((el) => {
+        el.scrollIntoView({ block: 'center' });
+      });
+      const box = await frame.boundingBox();
+      const [px = 0, py = 0, pw = 0, ph = 0] =
+        (await frame.getAttribute('data-plot'))?.split(',').map(Number) ?? [];
+      if (box === null) throw new Error('no chart');
+      const tip = page.locator('[data-chart-tooltip]').first();
+      let seen = 0;
+      for (const fx of [0.05, 0.3, 0.5, 0.7, 0.95])
+        for (const fy of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+          const [x, y] = [box.x + px + fx * pw, box.y + py + fy * ph];
+          if (y < 1 || y > height - 1) continue;
+          await page.mouse.move(x, y);
+          // Two frames for the answer, and the card at rest.
+          await page.waitForTimeout(150);
+          if (!(await tip.isVisible())) continue;
+          const at = await tip.boundingBox();
+          if (at === null) continue;
+          seen++;
+          const where = `${String(fx)}, ${String(fy)}: ${JSON.stringify(at)}`;
+          expect(at.x, where).toBeGreaterThanOrEqual(0);
+          expect(at.y, where).toBeGreaterThanOrEqual(0);
+          expect(at.x + at.width, where).toBeLessThanOrEqual(width);
+          expect(at.y + at.height, where).toBeLessThanOrEqual(height);
+          const isOver = x >= at.x && x <= at.x + at.width && y >= at.y && y <= at.y + at.height;
+          expect(isOver, `over the pointer at ${where}`).toBe(false);
+          await expect(tip.locator('[data-labels-more]')).toHaveText(/^and \d+ more$/);
+          await expect(frame).toHaveAttribute('data-emphasis', /^[0-9a-f]{16}$/);
+        }
+      expect(seen).toBeGreaterThan(4);
+    });
+
+  for (const [width, height] of [
+    [1440, 900],
+    [360, 640],
+  ] as const)
+    test(`pods that differ in their last letter only are told apart in the tooltip, ${String(width)} × ${String(height)}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, PAGE('demo', 'stub_labels'));
+      const frame = ready(page);
+      await expect(frame).toBeVisible();
+      await frame.evaluate((el) => {
+        el.scrollIntoView({ block: 'center' });
+      });
+      const box = await frame.boundingBox();
+      if (box === null) throw new Error('no chart');
+      const pod = page.locator('[data-chart-tooltip] [data-label-row="own"]:not([hidden])').first();
+      /** The value where all rows that it needs are drawn, as a copy of it has them; else that it was cut. */
+      const visible = () =>
+        pod
+          .locator('span')
+          .last()
+          .evaluate((cell) => {
+            const { width, height } = cell.getBoundingClientRect();
+            const copy = document.createElement('div');
+            copy.textContent = cell.textContent;
+            copy.style.cssText = `position: absolute; overflow-wrap: anywhere; width: ${String(width)}px`;
+            copy.style.font = getComputedStyle(cell).font;
+            cell.parentElement?.append(copy);
+            const needs = copy.getBoundingClientRect().height;
+            copy.remove();
+            return Math.abs(height - needs) < 1 ? cell.textContent : 'cut';
+          });
+      const whole = new Set<string>();
+      const seen = new Set<string>();
+      for (let fy = 0.05; fy < 0.95; fy += 0.05) {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height * fy);
+        await page.waitForTimeout(100);
+        if (!(await pod.isVisible())) continue;
+        whole.add((await pod.locator('span').last().textContent()) ?? '');
+        seen.add(await visible());
+      }
+      expect(whole.size).toBeGreaterThan(1);
+      expect([...seen].sort()).toEqual([...whole].sort());
+      for (const text of seen) expect(text).toMatch(/^payments-[^…]*-x2k9\d$/);
+    });
+
   test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({
     page,
   }) => {
@@ -271,4 +393,43 @@ test('e2e:prom-page-charts: each chart ends where the others do, and rows keep t
   expect(after[0]?.[2]).toBeGreaterThanOrEqual(8);
   await rows.first().locator('[data-mini]').hover();
   await expect(page.getByRole('tooltip')).toContainText('series. The chart is');
+});
+
+for (const at of [
+  { name: 'by keys', width: 1440, height: 900, keys: true },
+  { name: 'on a phone', width: 390, height: 844, keys: false },
+])
+  test(`e2e:prom-page-top: 60 of many series, added up ${at.name}, and Undo`, async ({ page }) => {
+    await page.setViewportSize(at);
+    await open(page, PAGE('demo', 'stub_wide'));
+    await expect(ready(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: '60 of 412 series' })).toBeVisible();
+    const button = page.getByRole('button', { name: 'Average of all' });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    // All of it can be pressed: nothing lies over it.
+    await button.click({ trial: true });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+    if (at.keys) {
+      await button.focus();
+      await page.keyboard.press('Enter');
+    } else await button.click();
+    await query(page).toBe('avg(stub_wide)');
+    await expect(button).toHaveCount(0);
+    // The button is gone: the focus is on what takes its press back.
+    const undo = page.getByRole('button', { name: 'Undo' }).first();
+    await expect(undo).toBeFocused();
+    if (at.keys) await page.keyboard.press('Enter');
+    else await undo.click();
+    await query(page).toBe('stub_wide');
+    await expect(button).toBeVisible();
+  });
+
+test('e2e:prom-page-top: what isn’t an amount has an average, by keys', async ({ page }) => {
+  await open(page, PAGE('demo', 'max by (pod) (rate(stub_wide[5m]))'));
+  await expect(ready(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Average of all' }).focus();
+  await page.keyboard.press('Enter');
+  await query(page).toBe('avg(max by (pod) (rate(stub_wide[5m])))');
 });
