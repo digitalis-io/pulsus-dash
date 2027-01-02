@@ -6,7 +6,7 @@
  * `follow` to the same window) sends its changed data as a crossfade and eases the value range
  * through Camera records; the same answer again is sent as a cut.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { TimeWindow } from './api';
 import { ControlledFrame } from './controlled';
 import { FOLLOW_MS } from './controller/morph';
@@ -134,7 +134,9 @@ describe('refresh follow, engine frame', () => {
     const { f, inner, canvas, step } = setup();
     pointer(canvas, 'pointerenter', 400, 100);
     // The browser may tell of it again, where it is.
+    const later = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1e9);
     pointer(canvas, 'pointermove', 400, 100);
+    later.mockRestore();
     f.setTimeWindow(WF, 'follow');
     f.setData(lineData(0, 30, 61, WF.fromMs, WF.toMs));
     step(16);
@@ -152,8 +154,10 @@ describe('refresh follow, engine frame', () => {
 
   it('follow holds for a pointer that came onto the chart in one step', () => {
     const { f, inner, canvas, step } = setup();
+    const at = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(48.6);
     pointer(canvas, 'pointerenter', 400, 100);
-    pointer(canvas, 'pointermove', 400, 100, { movementX: 400 });
+    pointer(canvas, 'pointermove', 400, 100);
+    at.mockRestore();
     f.setTimeWindow(WF, 'follow');
     f.setData(lineData(0, 30, 61, WF.fromMs, WF.toMs));
     step(16);

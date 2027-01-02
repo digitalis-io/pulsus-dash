@@ -104,6 +104,8 @@ export class FrameController {
   private pointerAt: Point | null = null;
   /** The pointer has moved over the drawn chart since it came: the user works it (`interacting`). */
   private moved = false;
+  /** The time of the last `pointerenter`. */
+  private enteredAt = -1;
   /** The next frame on screen looks for a pointer that rests over it (`staged`). */
   private looks = true;
   private keyAt: number | null = null;
@@ -788,6 +790,7 @@ export class FrameController {
 
   /** The chart came under a pointer that may not move again, as its cover went. A finger only presses. */
   private onPointerEnter(e: PointerEvent): void {
+    this.enteredAt = e.timeStamp;
     if (e.pointerType !== 'touch') this.restAt(this.local(e));
   }
 
@@ -824,9 +827,15 @@ export class FrameController {
       if (e.pointerId === g.pointerId) this.pressMove(g, p);
       return;
     }
-    // A browser may tell of a pointer again where it is, with no movement.
+    // A browser may tell of a pointer again where it is. One that moved onto the chart enters and moves in one
+    // event, and the page's first has no movement either.
     const rest = this.pointerAt;
-    const isStill = e.movementX === 0 && e.movementY === 0 && rest?.x === p.x && rest.y === p.y;
+    const isStill =
+      e.movementX === 0 &&
+      e.movementY === 0 &&
+      e.timeStamp !== this.enteredAt &&
+      rest?.x === p.x &&
+      rest.y === p.y;
     if (this.stage() !== null && !isStill) this.moved = true;
     const zone = this.zoneAt(p);
     if (zone !== this.zone) this.setZone(zone);
