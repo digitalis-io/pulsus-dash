@@ -323,12 +323,12 @@ export function WeekCalendar(p: {
                 : { 'aria-hidden': true })}
             >
               {!piece.goesOn && (
-                <>
+                <span className={cx(styles['words'])}>
                   <b>
                     {width * col > 120 ? timesText(x, now, zone) : formatHourMinute(x.start, zone)}
                   </b>
                   <small>{p.reason}</small>
-                </>
+                </span>
               )}
               <span className={cx(styles['grip'])} data-edge="end" />
             </Placed>

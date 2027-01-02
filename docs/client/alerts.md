@@ -1631,6 +1631,7 @@ again.
 
 **Time.** All that the forms draw is worked out in the zone of the form: the person's (the header's), or that of the repeat being changed, which the page then says. `when.test.ts` holds the windows against the cases of the server's own
 test. "Now" and lengths go out as `minutes`, so the server's clock counts. A time that repeats is moved from the one that was taken hold of, or the next one, never from the first of the series, which can be long over (`heldStart`, `moved`); all its weekdays move with
+A block of the week is drawn as high as its time is, and is taken hold of in no less than 24 px around it, within the day (`--hold`). The grip of its end counts in the lower third alone, also where a finger only comes near it (`edgeAt`).
 it, also by a press on a free place (`placed`). After every change its next time is in sight, which can be earlier than the one that was moved, and the form says above Save when it would hold at once
 (`atOnceText`), and until when: over all times that follow within a quarter of an hour, which the server joins (`holdsUntil`). Nothing is said, and nothing drawn, before the end that a time would have had which somebody ended:
 the server starts no other before it.
