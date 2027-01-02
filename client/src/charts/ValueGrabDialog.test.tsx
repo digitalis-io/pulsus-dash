@@ -87,6 +87,15 @@ describe('unit:value-grab-dialog', () => {
     expect(area().value).toContain('shown   1.25 cores');
   });
 
+  it('a press on the format chosen already selects the text again', async () => {
+    const user = userEvent.setup();
+    render(page(true));
+    fireEvent.keyDown(document.body, { key: 'c' });
+    await user.click(await screen.findByRole('radio', { name: 'JSON' }));
+    expect(document.activeElement).toBe(area());
+    expect(area().selectionEnd - area().selectionStart).toBe(area().value.length);
+  });
+
   it('Copy writes the format shown; without a clipboard it says how to copy by hand', async () => {
     const user = userEvent.setup();
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValueOnce();

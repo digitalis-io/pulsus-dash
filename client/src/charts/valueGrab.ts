@@ -18,6 +18,8 @@ export interface GrabRow {
   readonly labels?: readonly (readonly [name: string, value: string])[];
   /** What `name` says beside `labels`: a query's letter, how much earlier, the legend's name. */
   readonly own?: string;
+  /** A sum of other rows, which is no series. */
+  readonly isTotal?: true;
 }
 
 export interface Grab {
@@ -119,8 +121,8 @@ const pairs = (rows: readonly Row[]): string[] => columns(rows, new Set());
 /** The name to say beside the labels; a row without labels has only its name. */
 const ownName = (r: GrabRow): string => (r.labels === undefined ? r.name : (r.own ?? ''));
 
-/** As wide a table as the window has room for; a wider one is told series by series. */
-const TABLE_MAX = 88;
+/** The letters in a line of the window at its widest. */
+export const LINE_MAX = 88;
 
 /** Several series: what all share once, then a table of what tells them apart, or a block for each. */
 function severalText(rows: readonly GrabRow[]): string[][] {
@@ -141,7 +143,7 @@ function severalText(rows: readonly GrabRow[]): string[][] {
   ]);
   const table = columns([head, ...body], new Set([head.length - 2, head.length - 1]));
   const once = pairs(shared.map((n) => [n, labelled[0]?.get(n) ?? '']));
-  if (differ.length === 0 || table.every((l) => widthOf(l) <= TABLE_MAX)) return [once, table];
+  if (differ.length === 0 || table.every((l) => widthOf(l) <= LINE_MAX)) return [once, table];
   return [once, ...body.map((b) => pairs(head.flatMap((h, c) => (b[c] ? [[h, b[c]]] : []))))];
 }
 
@@ -212,7 +214,7 @@ const isoTime = (ms: number): string => new Date(ms).toISOString();
  * `g` as JSON, as text under its title and time, or as CSV; JSON and CSV have the time in
  * ISO 8601 (UTC). Without rows it is its lines, whatever the format.
  */
-export function grabText(g: Grab, format: GrabFormat): string {
+export function grabText(g: Grab, format: GrabFormat, _across = LINE_MAX): string {
   const [one] = g.rows;
   if (format === 'json' && one !== undefined) return grabJson(g);
   if (format === 'csv' && one !== undefined) {
