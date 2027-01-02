@@ -197,9 +197,10 @@ describe('unit:audit-keep: a shorter time', () => {
       new ApiError('conflict', 'x', {
         detail: { hint: { reason: 'retention.audit.changed', class: 13 } },
       }),
+      /^It has changed meanwhile: it is kept for \d+ months now\.$/,
     ],
-    ['failed', new ApiError('unavailable', 'x')],
-  ])('gives the focus to what is said when it is %s, and never to a button', async (_, e) => {
+    ['failed', new ApiError('unavailable', 'x'), 'It can’t be changed now.'],
+  ])('gives the focus to what is said when it is %s, and never to a button', async (_, e, text) => {
     const { user, keep } = await open();
     await begin(user, 25);
     await press(user, 'Keep for 25 months');
@@ -208,9 +209,9 @@ describe('unit:audit-keep: a shorter time', () => {
     await press(user, 'Hide these entries');
     // The second press of a double one would be for a button that says something else now.
     await waitFor(() => {
-      expect(within(dialog()).getByRole('alert')).toHaveFocus();
+      expect(document.activeElement).toHaveTextContent(text);
     });
-    expect(within(dialog()).getByRole('alert')).not.toBeEmptyDOMElement();
+    expect(document.activeElement).not.toHaveRole('button');
   });
 
   it('says that it has changed when that happens between the question and the reading after it', async () => {

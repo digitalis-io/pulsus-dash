@@ -98,6 +98,22 @@ describe('unit:change-dialog', () => {
     expect(where()).toHaveFocus();
   });
 
+  it('what is said is read once: by the focus, or as news when something else has that', async () => {
+    const { user, refuse } = open();
+    await user.click(await button('Save'));
+    await refuse({ text: 'Failed' });
+    const said = screen.getByText('Failed');
+    expect(said).toHaveFocus();
+    expect(said).not.toHaveRole('alert');
+    expect(said).toHaveAttribute('aria-live', 'off');
+    expect(said).toHaveAccessibleName('Failed');
+    await user.click(screen.getByRole('textbox', { name: 'Name' }));
+    await user.keyboard('{Enter}');
+    await refuse({ text: 'Failed again' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed again');
+    expect(screen.getByRole('alert')).not.toHaveAttribute('aria-live');
+  });
+
   it('who sent it by Enter stays in the field, unless another one is refused', async () => {
     const { user, refuse } = open();
     const name = await screen.findByRole('textbox', { name: 'Name' });

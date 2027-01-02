@@ -146,11 +146,11 @@ describe('unit:area-moves', () => {
 
     await move(user, 'Overview', 'Personal');
     const again = await dialog('Move “Overview” to Personal?');
-    const go = within(again).getByRole('button', { name: 'Move to Personal' });
+    const go = () => within(again).getByRole('button', { name: 'Move to Personal' });
     await waitFor(() => {
-      expect(go).toBeEnabled();
+      expect(go()).toBeEnabled();
     });
-    await user.dblClick(go);
+    await user.dblClick(go());
     await noDialog();
     expect(sent.mock.calls.map((c) => c[3])).toEqual([false, false, true]);
     expect(await places(a, 'over')).toBe('personal');
@@ -196,11 +196,11 @@ describe('unit:area-moves', () => {
     const d = await dialog('Move “Mine” to Personal?');
     expect(d).toHaveTextContent('Other people can no longer open it.');
     expect(await places(a, 'mine')).toBe('root');
-    const go = within(d).getByRole('button', { name: 'Move to Personal' });
+    const go = () => within(d).getByRole('button', { name: 'Move to Personal' });
     await waitFor(() => {
-      expect(go).toBeEnabled();
+      expect(go()).toBeEnabled();
     });
-    await user.click(go);
+    await user.click(go());
     await noDialog();
     expect(sent.mock.calls.map((c) => c[3])).toEqual([false, true]);
     expect(status()).toBe('Moved “Mine” back to Personal');
@@ -213,11 +213,11 @@ describe('unit:area-moves', () => {
     const { user } = await show('/t/demo/admin', [], a);
     await move(user, 'Overview', 'Personal');
     const ask = await dialog('Move “Overview” to Personal?');
-    const go = within(ask).getByRole('button', { name: 'Move to Personal' });
+    const go = () => within(ask).getByRole('button', { name: 'Move to Personal' });
     await waitFor(() => {
-      expect(go).toBeEnabled();
+      expect(go()).toBeEnabled();
     });
-    await user.click(go);
+    await user.click(go());
     await noDialog();
     await user.click(undo());
     const d = await dialog('Move “Overview”');
@@ -496,11 +496,11 @@ describe('unit:area-share', () => {
     await a.moveBoard('demo', 'over', 'personal', true);
     await a.updateFolder('demo', 'drafts', { parent: 'root', shares: 0 });
     sent.mockClear();
-    const lose = within(d).getByRole('button', { name: 'Move to Personal' });
+    const lose = () => within(d).getByRole('button', { name: 'Move to Personal' });
     await waitFor(() => {
-      expect(lose).toBeEnabled();
+      expect(lose()).toBeEnabled();
     });
-    await user.click(lose);
+    await user.click(lose());
     const then = await dialog('Move “Overview”');
     expect(then).toHaveTextContent('Everyone in the organisation will see it.');
     expect(then).not.toHaveTextContent('Other people can no longer open');
@@ -534,12 +534,12 @@ describe('unit:area-share', () => {
     const then = await dialog(/^Move “Mine” to .*Shop\?$/);
     expect(then).toHaveTextContent('Other people can no longer open it.');
     expect(then).not.toHaveTextContent('Everyone');
-    const go = within(then).getByRole('button', { name: 'Move to Personal' });
+    const go = () => within(then).getByRole('button', { name: 'Move to Personal' });
     await waitFor(() => {
-      expect(go).toBeEnabled();
+      expect(go()).toBeEnabled();
     });
     act(() => {
-      go.focus();
+      go().focus();
     });
     await user.keyboard('{Enter}');
     await noDialog();
@@ -558,15 +558,44 @@ describe('unit:area-share', () => {
       .mockRejectedValueOnce(new ApiError('network', 'x'));
     await move(user, 'Overview', 'Personal');
     const d = await dialog('Move “Overview” to Personal?');
-    const go = within(d).getByRole('button', { name: 'Move to Personal' });
+    const go = () => within(d).getByRole('button', { name: 'Move to Personal' });
     await waitFor(() => {
-      expect(go).toBeEnabled();
+      expect(go()).toBeEnabled();
     });
-    await user.click(go);
+    await user.click(go());
     await waitFor(() => {
       expect(d).toHaveTextContent('The change could not be saved. Try again.');
     });
-    expect(go).toBeEnabled();
+    await waitFor(() => {
+      expect(go()).toBeEnabled();
+    });
+  });
+
+  it.each([
+    ['in the dialog', true],
+    ['by a move without one', false],
+  ])('what others lose has the focus, and keeps it, when the server asks: %s', async (_, isIn) => {
+    const a = personalApi();
+    const { user } = await show('/t/demo/admin', [], a);
+    if (isIn) {
+      vi.spyOn(a, 'moveBoard').mockRejectedValueOnce(
+        confirm({ links: { count: 1, hidden: false } }),
+      );
+      await move(user, 'Overview', 'Personal');
+    } else {
+      await move(user, 'Mine', 'Shared');
+      await noDialog();
+      vi.spyOn(a, 'moveBoard').mockRejectedValueOnce(
+        confirm({ links: { count: 1, hidden: false } }),
+      );
+      await user.click(undo());
+    }
+    await dialog(`Move “${isIn ? 'Overview' : 'Mine'}” to Personal?`);
+    await act(async () => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    });
+    expect(document.activeElement).toHaveTextContent(/1 alert rule loses its link/);
+    expect(document.activeElement).not.toHaveRole('dialog');
   });
 
   it('only a share answer is that question', () => {

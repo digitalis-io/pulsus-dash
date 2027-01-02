@@ -196,9 +196,11 @@ describe('unit:board-restore', () => {
     await ready(go, 'Restore and show it');
     await user.click(go('Restore and show it'));
     expect(api.restore).toHaveBeenLastCalledWith('b-1', 13, '1', { showPrivate: true });
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'The version could not be restored. Try again.',
-    );
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent(
+        'The version could not be restored. Try again.',
+      );
+    });
   });
 
   const refusals = async (api: StubApi) => {
@@ -267,7 +269,7 @@ describe('unit:board-restore', () => {
 
   it('says that it isn’t known when the answer was lost, and reads the list again', async () => {
     const api = new Restoring();
-    const { user, dialog, go } = await ask(api);
+    const { user, go } = await ask(api);
     await ready(go);
     api.restore.mockImplementationOnce(async () => {
       const b = await api.getBoard('demo', 'b-1');
@@ -275,9 +277,11 @@ describe('unit:board-restore', () => {
       throw new ApiError('network', 'lost');
     });
     await user.click(go());
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'No answer came: the version may be restored or not. The list shows it. You can also press again: it is restored once at most.',
-    );
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent(
+        'No answer came: the version may be restored or not. The list shows it. You can also press again: it is restored once at most.',
+      );
+    });
     expect(await row(15)).toHaveTextContent('Live');
   });
 
@@ -288,11 +292,13 @@ describe('unit:board-restore', () => {
     ['badResponse', /^No answer came/],
   ] as const)('tells a clear refusal from an answer that didn’t come: %s', async (kind, text) => {
     const api = new Restoring();
-    const { user, dialog, go } = await ask(api);
+    const { user, go } = await ask(api);
     await ready(go);
     api.restore.mockRejectedValueOnce(new ApiError(kind, 'x'));
     await user.click(go());
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(text);
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent(text);
+    });
   });
 
   it('gives the focus to the list when the restored row goes into a fold', async () => {

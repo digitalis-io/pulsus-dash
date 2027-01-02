@@ -3,6 +3,8 @@
  * server asks something first, the question stands in the dialog and only a press begun after it was there answers it.
  */
 import {
+  createContext,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -48,8 +50,11 @@ function toRefusal(line: HTMLElement | null): void {
   const now = document.activeElement;
   if (field != null) field.focus();
   else if (now !== line && !(now instanceof HTMLInputElement && form?.contains(now) === true))
-    (find('[role="alert"]:not(:empty)') ?? form?.closest<HTMLElement>('[role="dialog"]'))?.focus();
+    (find('[data-failure]:not(:empty)') ?? form?.closest<HTMLElement>('[role="dialog"]'))?.focus();
 }
+
+/** What goes wrong now gets the focus: it is no news besides. */
+const GetsFocus = createContext(false);
 
 /** A dialog that sends one change; `send` rejects with the server's refusal. */
 export function ChangeDialog({
@@ -57,7 +62,8 @@ export function ChangeDialog({
   icon,
   primary,
   disabled = false,
-  question = null,
+  question: asks = null,
+  isAsked = false,
   send,
   onSent,
   onClose,
@@ -70,7 +76,9 @@ export function ChangeDialog({
   primary: string;
   disabled?: boolean;
   /** What the press agrees to, when that isn't what the dialog opened with; null: nothing. Its texts come before the press. */
-  question?: string | null;
+  question?: string | readonly string[] | null;
+  /** The server has asked it before the dialog was there: it has the focus from the start. */
+  isAsked?: boolean;
   send: () => Promise<void>;
   onSent: () => void;
   onClose: () => void;
@@ -78,6 +86,8 @@ export function ChangeDialog({
   body?: { readonly label: string; readonly content: ReactNode };
   children: ReactNode;
 }) {
+  const texts = asks === null ? [] : typeof asks === 'string' ? [asks] : asks;
+  const question = asks === null ? null : texts.join('\n');
   /** At once: what is rendered follows a moment later. */
   const sent = useRef(false);
   /** The button that sent it, while that is under way. */
@@ -93,18 +103,21 @@ export function ChangeDialog({
     };
   }, []);
   /** From the first press on, a question is the answer to one. */
-  const [isAnswer, setAnswer] = useState(false);
+  const [isAnswer, setAnswer] = useState(isAsked);
   // The question takes the focus from the button that is gone, and is read.
   useLayoutEffect(() => {
     if (question !== null && isAnswer) line.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the press itself asks nothing
   }, [question]);
+  /** It was sent by the button, not by Enter in a field that keeps the focus. */
+  const [byButton, setByButton] = useState(false);
   /** How often it was refused. */
   const [refusals, setRefusals] = useState(0);
   useLayoutEffect(() => {
     if (refusals === 0) return;
     // Once this render is done: a field that gets the focus renders anew itself.
     queueMicrotask(() => {
+      setByButton(false);
       toRefusal(line.current);
     });
   }, [refusals]);
@@ -115,6 +128,7 @@ export function ChangeDialog({
     sent.current = true;
     setPressed(button);
     setAnswer(true);
+    setByButton(!(document.activeElement instanceof HTMLInputElement));
     // Who has closed the dialog meanwhile isn't told here.
     send().then(
       () => {
@@ -161,17 +175,20 @@ export function ChangeDialog({
           tabIndex={-1}
           // With the focus it is read by its name, and isn't news besides.
           {...(isAnswer && question !== null
-            ? { 'aria-live': 'off', 'aria-labelledby': asked }
+            ? {
+                'aria-live': 'off',
+                'aria-labelledby': texts.map((_, i) => `${asked}-${String(i)}`).join(' '),
+              }
             : {})}
           className={cx(question === null ? tree['unseen'] : styles['question'])}
         >
-          {question !== null && (
-            <p id={asked} className={cx(styles['body'])}>
-              {question}
+          {texts.map((text, i) => (
+            <p key={text} id={`${asked}-${String(i)}`} className={cx(styles['body'])}>
+              {text}
             </p>
-          )}
+          ))}
         </div>
-        {children}
+        <GetsFocus value={byButton}>{children}</GetsFocus>
         <div className={cx(styles['actions'])}>
           <Button onPress={onClose}>{tt('cancel')}</Button>
           <Button
@@ -191,8 +208,22 @@ export function ChangeDialog({
 }
 
 export function Failure({ text }: { text: string }) {
+  const getsFocus = useContext(GetsFocus);
+  const id = useId();
+  // As it was when this was said.
+  const [said, setSaid] = useState({ text, getsFocus });
+  if (said.text !== text) setSaid({ text, getsFocus });
+  const isNews = text === '' || !said.getsFocus;
   return (
-    <p role="alert" tabIndex={-1} className={cx(styles['failure'])}>
+    <p
+      id={id}
+      tabIndex={-1}
+      data-failure=""
+      {...(isNews
+        ? { role: 'alert' }
+        : { role: 'status', 'aria-live': 'off', 'aria-labelledby': id })}
+      className={cx(styles['failure'])}
+    >
       {text}
     </p>
   );

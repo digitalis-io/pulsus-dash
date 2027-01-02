@@ -4,7 +4,7 @@
  * dialogs are the Boards page's.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
 import { isApiError, PERSONAL_FOLDER, ROOT_FOLDER, type Board, type Folder } from '../../api/types';
@@ -222,22 +222,6 @@ function DeleteFolderDialog({ node, p }: { node: FolderNode; p: TreeDialogsProps
   );
 }
 
-/** What others lose by the move, once the server has asked. It takes the focus: a second Enter sends nothing. */
-function Question({ texts }: { texts: readonly string[] }) {
-  const focus = useCallback((el: HTMLDivElement | null): void => {
-    el?.focus();
-  }, []);
-  return (
-    <div ref={focus} tabIndex={-1} className={cx(styles['question'])} data-move-question="">
-      {texts.map((text) => (
-        <p key={text} className={cx(styles['body'])}>
-          {text}
-        </p>
-      ))}
-    </div>
-  );
-}
-
 /** The server's question: what others lose, or how many boards everyone would see. `by`: the tree of then. */
 type Asked = { readonly by: TreeModel } & ({ readonly loss: Loss } | { readonly shares: number });
 
@@ -312,7 +296,7 @@ function MoveDialog({
   const disabled =
     to === null ||
     (asked === null && moveBlock(node, to) !== null) ||
-    (asked !== null && !ready) ||
+    (shares !== null && !ready) ||
     (shows && p.waiting === true);
   const send = async (): Promise<void> => {
     if (to === null) return;
@@ -346,12 +330,13 @@ function MoveDialog({
         title={tt('move.ask', { title: node.title, to: pathText(to) })}
         icon="move"
         primary={tt('move.confirm')}
+        question={lossTexts(loss, node, model.private)}
+        isAsked
         disabled={disabled}
         send={send}
         onSent={p.onClose}
         onClose={p.onClose}
       >
-        <Question texts={lossTexts(loss, node, model.private)} />
         {warns(p, to) && <NotPrivate />}
         <Failure text={error} />
       </ChangeDialog>
@@ -379,7 +364,12 @@ function MoveDialog({
       />
       {warns(p, to) && <NotPrivate />}
       {shows && (
-        <p role="status" className={cx(styles['body'])}>
+        <p
+          role="status"
+          className={cx(styles['body'])}
+          // The answer to a press: it gets the focus, as what goes wrong does, and is no news besides.
+          {...(again ? { tabIndex: -1, 'data-failure': '', 'aria-live': 'off' } : {})}
+        >
           {again ? `${tt('share.notYet')} ` : ''}
           {publishText(node, count)}
         </p>
