@@ -633,7 +633,7 @@ window, and `planned.top` says of how many. Unlike `rank` it reads nothing in th
 | `{k, by, series: 412}` | the highest `k` of 412 |
 | `{…, partial: true, as_of}` | The source doesn't give all series: `series` is how many it gave, so there are more. It chose the highest itself, over a time as long as the window that ends at `as_of` (ms) |
 | `{…, partial: true}` | It refuses that too. These are the highest of each moment: they come and go, and in all there are more than `k` |
-| `{…, chosen: 702}` | A top for each moment took 702 series in all, the source's or one that the text has itself (`topk` that isn't ranked). Cut to `k` by an average, most moments would have no line. Up to 500 (`MaxAtEach`) are given, those that were in it the most often |
+| `{…, chosen: 702}` | A top for each moment took 702 series in all, the source's or one that the text has itself (`topk` that isn't ranked). Cut to `k` by an average, most moments would have no line. Up to 500 (`MaxAtEach`) are given, those that were in it the most often. When the source cuts even that, what it gave is given as `partial`, and no choice is asked for |
 
 A source doesn't give all when its answer is cut (its own limit, or `MaxPoints`, 5 million) or is larger than `DataBody` (256 MB). It is then asked, where X is the text as planned:
 

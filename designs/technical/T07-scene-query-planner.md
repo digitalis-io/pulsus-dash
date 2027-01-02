@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.53-rc · 2027-01-02 |
+| **Version** | 1.54-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1311,7 +1311,7 @@ Tests: `itest:log-begin`, `itest:logs-opened`.
 
 #### T07-043 — An answer with too many series has its highest, and says of how many
 **MUST** — A range request MAY say how many series it wants at most, and by which statistic of T07-032. The server MUST then give the highest over the whole range, the same at each step, and say how many there were; the query's text MUST NOT change by it, and nothing MUST be added up that
-nobody asked for. All series MUST NOT be sent to the browser for this. An answer that is whole says nothing. A request MAY name the series to keep instead, so that another time is that of the same lines.
+nobody asked for. All series MUST NOT be sent to the browser for this. An answer that is whole says nothing. A request MAY name the series to keep instead, so that another time is that of the same lines; beside an answer that is whole it MUST NOT, or lines that are gone now would be missed.
 
 Where the source doesn't give all series, the highest MUST NOT be taken from those it gives. It is asked to choose them itself, over the range before one moment, `(X) and topk(k, avg_over_time(((X) <= +Inf)[range:step] @ moment))`, with time of its own; the answer says that there are at least so many, and which moment it was.
 A client MUST ask for the same moment again until its range has moved on by a good part, so that no line comes or goes meanwhile, and a source that is known not to give all series MUST NOT be asked for them at each refresh. That is for as long as the same range moves on; asked by hand, or for another time, it is asked anew. Where it refuses that choice, those of each moment are given and called so: all of them, or those that were chosen the most often, and then of how many. They MUST NOT be cut by an average over the range, and neither a top of the text that is chosen at each moment.
@@ -1319,7 +1319,7 @@ A moment without a number doesn't count in the average, and a bottom of the text
 
 A histogram sent as its rate, and a heatmap, also one that is drawn by itself, MUST NOT be cut: some of its buckets are no picture of it. Its bounds are those of any range read (§4.2, the limits of the answer).
 
-Tests: `unit:top-select`, `unit:top-texts`, `unit:cut`, `itest:top`, `itest:top-many`, `itest:top-each`, `itest:top-own`, `itest:top-buckets`, `itest:top-time`, `unit:prom-top`.
+Tests: `unit:top-select`, `unit:top-texts`, `unit:cut`, `unit:top-cases`, `itest:top`, `itest:top-many`, `itest:top-each`, `itest:top-own`, `itest:top-buckets`, `itest:top-time`, `unit:prom-top`.
 
 #### T07-039 — What is worked out from a sample of traces says so
 **MUST** — What the source can count, it counts: requests by duration, numbers by attribute. What it can't is worked out from traces that are read: which attribute splits them (200 traces), what tells the selected from the others (200 requests of each), who held them over time (20 a slice), and who calls whom (up to 1,000). Each
@@ -1650,3 +1650,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.51-rc | 2027-01-01 | T07-039: a first choice of what splits from fewer traces |
 | 1.52-rc | 2027-01-02 | New T07-043: of too many series the highest, and of how many they are; Satisfies row SRF-030 |
 | 1.53-rc | 2027-01-02 | T07-043: a top for each moment, moments without a number, ranges that grow or are refused, buckets |
+| 1.54-rc | 2027-01-02 | T07-043: the lines of another time beside a whole answer |

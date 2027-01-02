@@ -182,4 +182,39 @@ test.describe('e2e:prom-page-several (server)', () => {
     expect(pair()).toEqual([2, 2]);
     expect(new Set(reads.map((r) => r.query)).size).toBe(1);
   });
+
+  test('a long read says that it goes on in shorter pieces, and stops by keys', async ({
+    page,
+  }) => {
+    let isHeld = true;
+    await page.route('**/query/promql/range?*', async (r) => {
+      const { top } = r.request().postDataJSON() as { top?: { k: number } };
+      if (!isHeld) return r.continue();
+      if (top?.k !== 60) return undefined; // no answer
+      return r.fulfill({
+        status: 422,
+        json: { error: { code: 'too_broad', message: 'too many samples' } },
+      });
+    });
+    await page.goto(
+      '/t/demo/query/promql?from=2026-01-01T00:00:00.000Z&to=2026-01-01T01:00:00.000Z&refresh=off&q=pods_cpu',
+    );
+    const bar = page.locator('[data-slow-read]');
+    // After three seconds.
+    await expect(bar).toContainText(
+      'All at once was too much, so it is read in shorter pieces now.',
+      { timeout: 15_000 },
+    );
+    await expect(bar).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('slow.png') });
+    await bar.getByRole('button', { name: 'Stop' }).focus();
+    await page.keyboard.press('Enter');
+    const again = page.getByRole('button', { name: 'Read again' });
+    await expect(again).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath('stopped.png') });
+    isHeld = false;
+    await page.keyboard.press('Enter');
+    await expect(drawn(page)).toBeVisible();
+    await expect(again).toHaveCount(0);
+  });
 });

@@ -391,7 +391,7 @@
 }
 
 /* The chart of the query before, while another one is worked out. */
-.host[data-old] > :not([data-shimmer]) {
+.host[data-old] > :not([data-shimmer], [data-slow-read], [data-stopped-read]) {
   opacity: 0.5;
   transition: opacity var(--motion-hover) linear;
 }

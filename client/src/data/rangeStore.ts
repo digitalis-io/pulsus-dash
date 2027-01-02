@@ -134,7 +134,7 @@ export interface RangeStore {
    * `v` takes today's single request: its identity is not admitted (§4.2), or its fixed-length
    * request was refused and is longer than `v` needs (#811).
    */
-  bypassed(v: Pick<RangeView, 'idKey' | 'grid'>): boolean;
+  bypassed(v: Pick<RangeView, 'idKey' | 'grid' | 'most'>): boolean;
   scopeOf(tenant: string): string;
   /** A cached read is allowed: the current epoch was confirmed less than 5 min ago. */
   leaseValid(tenant: string): boolean;
@@ -297,6 +297,8 @@ interface Ident {
   readonly family: string;
   readonly buckets: Map<number, Segment>;
   bypassed: boolean;
+  /** A part had more series than `RangeView.most`: bypassed for such views, and for no others (a board's). */
+  tooMany: boolean;
   /** `REFUSED_MS` after a refusal at the fixed length (#811); 0: none. */
   refusedUntil: number;
   /** A request but a layer's was refused for its cost: no flank, ladder or coarse pass before this time. */
@@ -403,8 +405,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     (BUCKET_STEPS * lengths.buckets(stepMs) - 1 + lengths.pad(stepMs)) * stepMs >
     v.grid.endMs - v.grid.startMs;
   /** `v` takes the panel's single request (`RangeStore.bypassed`). */
-  const isBypassed = (i: Ident, v: Pick<RangeView, 'grid'>): boolean =>
-    i.bypassed || (i.refusedUntil !== 0 && longerThan(i.id.stepMs, v));
+  const isBypassed = (i: Ident, v: Pick<RangeView, 'grid' | 'most'>): boolean =>
+    i.bypassed ||
+    (i.tooMany && v.most !== undefined) ||
+    (i.refusedUntil !== 0 && longerThan(i.id.stepMs, v));
   /** The ladder's levels that are prefetched. */
   const shortLadder = (v: RangeView): readonly LadderLevel[] =>
     ladderOf(v, v.widthPx).filter(
@@ -479,6 +483,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         family: familyKey(id),
         buckets: new Map(),
         bypassed: false,
+        tooMany: false,
         refusedUntil: 0,
         heavyUntil: 0,
         refusal: null,
@@ -745,7 +750,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       return { kind: 'discarded' };
     };
     // Only the highest of it came: what is held is whole.
-    if (r.planned.top !== undefined) return refuse();
+    if (r.planned.top !== undefined) {
+      i.tooMany = true;
+      return { kind: 'bypass' };
+    }
     if (
       r.stepMs !== stepMs ||
       r.startMs !== bucketStartMs(j.run.k0, stepMs) ||
@@ -1379,7 +1387,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     longerThan(j.ident.id.stepMs, v);
 
   const bypass = (i: Ident, v: RangeView): never => {
-    if (v.layer === undefined) {
+    if (v.layer === undefined && !(i.tooMany && v.most !== undefined)) {
       i.bypassed = true;
       emit(i.idKey);
     }

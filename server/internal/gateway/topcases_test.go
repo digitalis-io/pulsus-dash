@@ -112,6 +112,24 @@ func TestTopEachMoment(t *testing.T) {
 			t.Errorf("%s: planned.top %s, want %s", name, got, c.want)
 		}
 	}
+	// A top of the text whose lines of all moments are too many for the source: what came, as a part, and no average is asked for.
+	url, asked := topSource(t, func(q string) (int, []topSeries) {
+		if strings.Contains(q, " @ ") {
+			return 200, changing()[2:5]
+		}
+		return 200, changing()
+	})
+	h, _ = queryGateway(t, url, pulsusdb.Options{Limits: pulsusdb.Limits{MaxPoints: 100}})
+	cut := postJSON(h, rangePath, rankBody("topk(3, w)", cappedSpan, `"top":{"k":3,"by":"mean"}`))
+	if got := pods(rankedOf(t, "a part", cut)); len(got) != 10 || got[0] != "a" {
+		t.Errorf("a part: %v, want the 10 that came", got)
+	}
+	if got, want := topOfBody(t, cut.Body.Bytes()), `{"k":3,"by":"mean","series":10,"partial":true}`; got != want {
+		t.Errorf("a part: planned.top %s, want %s", got, want)
+	}
+	if q := asked(); !slices.Equal(q, []string{"topk(3, w)"}) {
+		t.Errorf("a part: asked %q", q)
+	}
 	// More than can be drawn: those that were among them the most often, and it is said of how many.
 	many := changing()[:2]
 	for i := range 700 {

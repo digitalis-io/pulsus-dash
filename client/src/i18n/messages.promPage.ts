@@ -331,6 +331,7 @@ export const promPageMessages = {
   'rank.lowest': 'Lowest {k}{each} {by}',
   'rank.each': ' of each',
   'rank.moment': 'Top at each moment',
+  'slow.parts': 'All at once was too much, so it is read in shorter pieces now.',
   'rank.moment.most':
     '{all} lines were among them at some moment. The {k} that were so the most often show.',
   'rank.by.mean': 'by average',

@@ -84,6 +84,8 @@ const COLUMN_NAMES = {
 export interface ResultCardProps {
   /** At the end of the chart's tools. */
   readonly tools?: ReactNode;
+  /** Over the chart: that it is read for long, or was stopped. */
+  readonly over?: ReactNode;
   /** How the answer was cut to its highest series, and the button that puts all of them together. */
   readonly top?: PlannedTop | undefined;
   readonly gather?: ReactNode;
@@ -392,6 +394,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             {shimmer && (
               <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />
             )}
+            {p.over}
             {why !== null ? (
               <NothingToDraw why={why} settled={p.run.settled} fetching={p.run.fetching} />
             ) : p.vis === 'pie' && pie !== null ? (

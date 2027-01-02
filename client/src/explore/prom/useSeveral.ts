@@ -112,6 +112,9 @@ export function useWhole(
   const rerun = useCallback(() => {
     for (const r of runs) if (r.kind !== null) r.rerun();
   }, [runs]);
+  const stop = useCallback(() => {
+    for (const r of runs) if (r.fetching) r.stop();
+  }, [runs]);
   return useMemo(() => {
     if (!isOfSeveral(queries)) return runs[main] ?? runs[0];
     const live = runs.filter((r) => r.kind !== null);
@@ -144,8 +147,11 @@ export function useWhole(
       settled: live.length > 0 && live.every((r) => r.settled || r.error !== null),
       answers: live.length > 0 && live.every((r) => r.answers || r.error !== null),
       rerun,
+      stop,
+      stopped: live.some((r) => r.stopped) && !live.some((r) => r.fetching),
+      inParts: live.some((r) => r.inParts),
     };
-  }, [queries, runs, merged, main, rerun]);
+  }, [queries, runs, merged, main, rerun, stop]);
 }
 
 export interface EarlierLines {
