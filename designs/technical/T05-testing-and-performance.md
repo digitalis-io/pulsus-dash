@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.320-rc · 2027-01-02 |
+| **Version** | 1.321-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2546,3 +2546,4 @@ Meta-testing:
 | 1.318-rc | 2027-01-01 | §7.1 `ci:dep-audit`: the words and colours of the pages are not in the initial JS |
 | 1.319-rc | 2027-01-02 | §7.1 `e2e:silence-block` |
 | 1.320-rc | 2027-01-01 | §7.1 adds `unit:lists-width`, `unit:width-edge`, `unit:widths`; `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts` and `e2e:query-frame` follow the chips and the width of the lists |
+| 1.321-rc | 2027-01-02 | §7.1 adds `unit:pointer-rest`, `unit:engine-pixels` and `e2e:pointer-at-rest`; on SwiftShader the number of pixels over the grid's contrast is limited as well; `e2e:mode-matrix` is gated on WebGPU |
