@@ -2,9 +2,9 @@
  * The dialog of one change to boards or folders: a form with Cancel and what it does, and the line of what went wrong. If the
  * server asks something first, the question stands in the dialog and only a press begun after it was there answers it.
  */
-import { useMutation } from '@tanstack/react-query';
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -37,6 +37,20 @@ function useAnswerable(question: string | null, ready: boolean): boolean {
   return question === null || read === question;
 }
 
+/**
+ * After a refusal the focus goes to the field that it is about, else to what is said of it: always to something in sight. A new question has it already, and
+ * who sent it by Enter stays in the field.
+ */
+function toRefusal(line: HTMLElement | null): void {
+  const form = line?.closest('form');
+  const find = (what: string): HTMLElement | null | undefined => form?.querySelector(what);
+  const field = find('[aria-invalid="true"], [data-invalid] button');
+  const now = document.activeElement;
+  if (field != null) field.focus();
+  else if (now !== line && !(now instanceof HTMLInputElement && form?.contains(now) === true))
+    (find('[role="alert"]:not(:empty)') ?? form?.closest<HTMLElement>('[role="dialog"]'))?.focus();
+}
+
 /** A dialog that sends one change; `send` rejects with the server's refusal. */
 export function ChangeDialog({
   title,
@@ -64,29 +78,55 @@ export function ChangeDialog({
   body?: { readonly label: string; readonly content: ReactNode };
   children: ReactNode;
 }) {
-  const change = useMutation({ mutationFn: send });
-  /** At once: `isPending` follows a moment later. */
+  /** At once: what is rendered follows a moment later. */
   const sent = useRef(false);
-  const mayAnswer = useAnswerable(question, !disabled && !change.isPending);
+  /** The button that sent it, while that is under way. */
+  const [pressed, setPressed] = useState<string | null>(null);
+  const mayAnswer = useAnswerable(question, !disabled && pressed === null);
   const line = useRef<HTMLDivElement>(null);
-  const isAnswer = useRef(false);
+  const asked = useId();
+  const isHere = useRef(false);
+  useEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+    };
+  }, []);
+  /** From the first press on, a question is the answer to one. */
+  const [isAnswer, setAnswer] = useState(false);
   // The question takes the focus from the button that is gone, and is read.
   useLayoutEffect(() => {
-    if (question !== null && isAnswer.current) line.current?.focus();
+    if (question !== null && isAnswer) line.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the press itself asks nothing
   }, [question]);
+  /** How often it was refused. */
+  const [refusals, setRefusals] = useState(0);
+  useLayoutEffect(() => {
+    if (refusals === 0) return;
+    // Once this render is done: a field that gets the focus renders anew itself.
+    queueMicrotask(() => {
+      toRefusal(line.current);
+    });
+  }, [refusals]);
+  /** Another element once it may be pressed: no press that began before goes on there. While it is sent it is the same, and keeps the focus. */
+  const button = `${primary} ${String(mayAnswer)}`;
   const go = (): void => {
     if (sent.current || disabled || !mayAnswer) return;
     sent.current = true;
-    isAnswer.current = true;
-    // The button is disabled now, and another one may take its place: it would lose the focus, or the dialog would give it to whatever comes first. A field that sent it by Enter keeps it.
-    if (document.activeElement instanceof HTMLButtonElement) line.current?.focus();
-    // These two run only while the dialog is there.
-    change.mutate(undefined, {
-      onSuccess: onSent,
-      onError: () => {
-        sent.current = false;
+    setPressed(button);
+    setAnswer(true);
+    // Who has closed the dialog meanwhile isn't told here.
+    send().then(
+      () => {
+        if (isHere.current) onSent();
       },
-    });
+      () => {
+        if (!isHere.current) return;
+        sent.current = false;
+        setPressed(null);
+        setRefusals((n) => n + 1);
+      },
+    );
   };
   // A key that is held since an earlier question answers none.
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -119,19 +159,25 @@ export function ChangeDialog({
           ref={line}
           role="status"
           tabIndex={-1}
+          // With the focus it is read by its name, and isn't news besides.
+          {...(isAnswer ? { 'aria-live': 'off', 'aria-labelledby': asked } : {})}
           className={cx(question === null ? tree['unseen'] : styles['question'])}
         >
-          {question !== null && <p className={cx(styles['body'])}>{question}</p>}
+          {question !== null && (
+            <p id={asked} className={cx(styles['body'])}>
+              {question}
+            </p>
+          )}
         </div>
         {children}
         <div className={cx(styles['actions'])}>
           <Button onPress={onClose}>{tt('cancel')}</Button>
-          {/* Another element once it may be pressed: no press that began before goes on there. */}
           <Button
-            key={`${primary} ${String(mayAnswer)}`}
+            key={pressed ?? button}
             variant="primary"
             onPress={go}
-            isDisabled={change.isPending || disabled || !mayAnswer}
+            isPending={pressed !== null}
+            isDisabled={pressed === null && (disabled || !mayAnswer)}
           >
             {primary}
           </Button>
@@ -143,7 +189,7 @@ export function ChangeDialog({
 
 export function Failure({ text }: { text: string }) {
   return (
-    <p role="alert" className={cx(styles['failure'])}>
+    <p role="alert" tabIndex={-1} className={cx(styles['failure'])}>
       {text}
     </p>
   );

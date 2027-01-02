@@ -73,6 +73,11 @@ const gone = () =>
   waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+/** A closed dialog gives the focus back in a frame, once it has gone: what is read meanwhile may be there before. */
+const focusBack = (name: string) =>
+  waitFor(() => {
+    expect(screen.getByRole('button', { name })).toHaveFocus();
+  });
 /** As if another administrator had done it, in another window. */
 const elsewhere = async (store: Store, months: number) => {
   const e: unknown = await store.keep(months).catch((x: unknown) => x);
@@ -106,7 +111,7 @@ describe('unit:audit-keep: a shorter time', () => {
     await waitFor(() => {
       expect(list.mock.calls.length).toBeGreaterThan(before);
     });
-    expect(screen.getByRole('button', { name: 'Keep for 13 months…' })).toHaveFocus();
+    await focusBack('Keep for 13 months…');
   });
 
   it('says so when nothing is that old yet', async () => {
@@ -134,7 +139,7 @@ describe('unit:audit-keep: a shorter time', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     await gone();
     expect(keep).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('button', { name: 'Keep for 37 months…' })).toHaveFocus();
+    await focusBack('Keep for 37 months…');
   });
 
   it('is asked about once more when somebody has changed it since', async () => {
@@ -186,7 +191,6 @@ describe('unit:audit-keep: a shorter time', () => {
     expect(keep.mock.calls.length - n).toBe(isRead ? 1 : 2);
   });
 
-  // The pressed button is taken away while it is sent. Who had the focus then, and whether anybody, went by which came first: the next render or the browser's word that the button is disabled.
   it.each([
     [
       'refused',
@@ -195,33 +199,18 @@ describe('unit:audit-keep: a shorter time', () => {
       }),
     ],
     ['failed', new ApiError('unavailable', 'x')],
-  ])('keeps the focus while it is sent and when it is %s, and never on a button', async (_, e) => {
+  ])('gives the focus to what is said when it is %s, and never to a button', async (_, e) => {
     const { user, keep } = await open();
     await begin(user, 25);
     await press(user, 'Keep for 25 months');
-    const question = await within(dialog()).findByText(/^All entries from before 19 Oct 2024/);
-    const line = question.parentElement;
-    let answer = (): void => undefined;
-    keep.mockImplementationOnce(
-      () =>
-        new Promise((_done, fail) => {
-          answer = () => {
-            fail(e);
-          };
-        }),
-    );
+    await within(dialog()).findByText(/^All entries from before 19 Oct 2024/);
+    keep.mockRejectedValueOnce(e);
     await press(user, 'Hide these entries');
-    expect(line).toHaveFocus();
-    // The dialog looks for a lost focus in a frame.
-    await act(async () => {
-      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
-    });
-    expect(line).toHaveFocus();
-    act(answer);
+    // The second press of a double one would be for a button that says something else now.
     await waitFor(() => {
-      expect(within(dialog()).getByRole('alert')).not.toBeEmptyDOMElement();
+      expect(within(dialog()).getByRole('alert')).toHaveFocus();
     });
-    expect(line).toHaveFocus();
+    expect(within(dialog()).getByRole('alert')).not.toBeEmptyDOMElement();
   });
 
   it('says that it has changed when that happens between the question and the reading after it', async () => {
@@ -417,7 +406,7 @@ describe('unit:audit-keep: the way back', () => {
     expect(await screen.findByText('Renamed the folder Archive')).toBeInTheDocument();
     expect(screen.queryByText(HIDDEN)).toBeNull();
     // The button that opened it is gone.
-    expect(screen.getByRole('button', { name: 'Keep for 37 months…' })).toHaveFocus();
+    await focusBack('Keep for 37 months…');
   });
 
   it('follows what others do when the page is refreshed, with the list', async () => {
