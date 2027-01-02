@@ -201,6 +201,87 @@ test.describe('e2e:board-logql (fake)', () => {
     }
   });
 
+  // e2e:board-logql-own-time (T26-012): in panels of any width each row has a time in sight, its own or the stored one, and the
+  // stored one gives way as soon as there is room.
+  test('e2e:board-logql-own-time', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    const of = (id: string, x: number, y: number, w: number, options: object) => ({
+      id,
+      title: id,
+      text: '{app="owntime"}',
+      grid: [x, y, w, 8] as [number, number, number, number],
+      lang: 'logql' as const,
+      vis: { kind: 'logs' as const, options },
+    });
+    const labels = { rowLabels: ['app', 'pod'] };
+    const uid = await createBoard(request, `LQ5 ${info.project.name} ${crypto.randomUUID()}`, [
+      of('plain', 0, 0, 4, {}),
+      of('labels', 4, 0, 4, labels),
+      of('label', 8, 0, 4, { rowLabels: ['app'] }),
+      of('wide', 0, 8, 12, {}),
+    ]);
+    /** The list's width, and for each row whether it has the stored time and how far to the right a time ends. */
+    const look = (title: string) =>
+      page.getByRole('list', { name: `Log lines: ${title}` }).evaluate((list) => {
+        const edge = list.closest('[data-log-scroller]')?.getBoundingClientRect();
+        if (edge === undefined) throw new Error('no list');
+        const rows = [...list.querySelectorAll('[data-log-row]')].map((row) => {
+          const time = row.querySelector('[data-log-time]');
+          if (time !== null)
+            return { stored: true, out: time.getBoundingClientRect().right - edge.right };
+          const line = row.querySelector('[data-log-line]');
+          const end = /\d\d:\d\d:\d\d/.exec(line?.textContent ?? '');
+          if (line === null || end === null) return { stored: false, out: Infinity };
+          let left = end.index + end[0].length;
+          const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+            const length = n.textContent?.length ?? 0;
+            if (left <= length) {
+              range.setStart(n, left - 1);
+              range.setEnd(n, left);
+              break;
+            }
+            left -= length;
+          }
+          return { stored: false, out: range.getBoundingClientRect().right - edge.right };
+        });
+        return { width: Math.round(edge.width), rows };
+      });
+    try {
+      await page.goto(boardUrl(uid));
+      await page.locator('html[data-shell-ready="true"]').waitFor();
+      const widths: number[] = [];
+      for (const width of [1920, 1720, 1420, 1220, 1920]) {
+        await page.setViewportSize({ width, height: 1080 });
+        for (const title of ['plain', 'labels', 'label', 'wide']) {
+          await expect(rows(page, title)).toHaveCount(6);
+          await expect
+            .poll(async () => (await look(title)).rows.every((r) => r.out <= 0), {
+              message: `${title} at ${String(width)}: each row has a time in sight`,
+            })
+            .toBe(true);
+        }
+        const plain = await look('plain');
+        widths.push(plain.width);
+        // The line that begins with its time never has another one in front, but for a list too narrow for any.
+        expect(plain.rows[0]?.stored).toBe(false);
+        expect(plain.rows[5]?.stored).toBe(true);
+        expect((await look('labels')).rows.filter((r) => r.stored).length).toBeGreaterThan(
+          plain.rows.filter((r) => r.stored).length - 1,
+        );
+        await expect
+          .poll(async () => (await look('wide')).rows.map((r) => r.stored))
+          .toEqual([false, false, false, false, false, true]);
+      }
+      info.annotations.push({ type: 'widths', description: widths.join(', ') });
+      expect(Math.min(...widths)).toBeLessThan(360);
+      expect(Math.max(...widths)).toBeGreaterThan(480);
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+
   test('e2e:board-logql-brush', async ({ page, request }, info) => {
     test.setTimeout(120_000);
     const b = bodies(page);

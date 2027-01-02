@@ -147,6 +147,9 @@ describe('unit:log-own-time', () => {
     '1970-01-01T00:00:00Z the clock is not set',
     'Jun  1 10:00:00 is next',
     '{"id":7,"date":"2027-08-01T10:00:00Z","guests":2}',
+    '{"id":7,"date":"2027-01-02T10:00:00Z","guests":2}',
+    '2027-01-03T00:00:00Z is when the token ends',
+    '[retry] 2027-01-02 02:00:00 is next',
     '10.0.0.7 - - [02/Jan/2026:01:34:00 +0000] "GET / HTTP/1.1" 200 7',
     // Out of sight on a phone.
     '{"level":"info","logger":"com.example.orders.Service","message":"order 1234 was placed","timestamp":"2027-01-02T01:34:00Z"}',
@@ -158,19 +161,35 @@ describe('unit:log-own-time', () => {
     expect(has(line)).toBe(false);
   });
 
-  it.each([
-    `${S} ready`,
-    '2027-01-02 01:34:00 ready',
-    'Jan  2 01:34:00 ready',
-    'I0102 01:34:00.971 ready',
-  ])('%j counts within a day of the stored time', (line) => {
-    expect([-20, -1, 1, 20].map((h) => has(line, AT + h * 3_600_000))).toEqual([
-      true,
+  it('digits count within a day of the stored time', () => {
+    const off = (h: number) => has(`${S} ready`, AT + h * 3_600_000);
+    expect([-20, 0, 20].map(off)).toEqual([true, true, true]);
+    expect([-72, 72].map(off)).toEqual([false, false]);
+  });
+
+  it.each(['2027-01-02 01:34:00 ready', 'Jan  2 01:34:00 ready', 'I0102 01:34:00.971 ready'])(
+    '%j counts where a zone explains what it is off',
+    (line) => {
+      const off = (min: number) => has(line, AT + min * 60_000);
+      // Zones are from 12 hours behind to 14 before, by quarters of an hour.
+      expect([0, 0.4, -60, 330, 345, 12 * 60, -14 * 60].map(off)).toEqual(Array(7).fill(true));
+      expect([2, -7, 67, 13 * 60, -15 * 60, 24 * 60, 200 * 1440].map(off)).toEqual(
+        Array(7).fill(false),
+      );
+    },
+  );
+
+  it('a time without seconds may be anywhere in its minute', () => {
+    const at = Date.UTC(2027, 0, 2, 1, 34);
+    expect([0, 30, 59].map((s) => has('2027-01-02 01:34 ready', at + s * 1000))).toEqual([
       true,
       true,
       true,
     ]);
-    expect([-3, 3, 200].map((d) => has(line, AT + d * DAY))).toEqual([false, false, false]);
+    expect([-30, 120].map((s) => has('2027-01-02 01:34 ready', at + s * 1000))).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it('a day without a year is the one near the stored time', () => {
