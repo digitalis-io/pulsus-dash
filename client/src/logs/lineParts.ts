@@ -16,7 +16,7 @@ export interface LinePart {
   readonly kind: PartKind;
   /** It is looked for. */
   readonly lit: boolean;
-  /** A code for a terminal: it stays in the text, and nobody sees it. */
+  /** A code for a terminal: it is not drawn, and not copied. */
   readonly code?: true;
   /** What such a code says of plain text. */
   readonly ink?: Ink;

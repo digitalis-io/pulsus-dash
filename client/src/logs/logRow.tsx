@@ -136,14 +136,13 @@ const LineText = memo(function LineText({
   const { lit } = useContext(LinePartsContext);
   const isWrapped = useContext(LineRoomContext) === null;
   return linePartsOf(text, lit, isPrinted || isWrapped).map((p, k) =>
-    p.kind === null && !p.lit && p.code === undefined && p.ink === undefined ? (
+    p.code === true ? null : p.kind === null && !p.lit && p.ink === undefined ? (
       p.text
     ) : (
       <span
         key={k}
         data-part={p.kind ?? undefined}
         data-lit={p.lit ? '' : undefined}
-        data-code={p.code === true ? '' : undefined}
         data-ink={p.ink}
       >
         {p.text}
