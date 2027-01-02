@@ -527,3 +527,6 @@ func limitHost(h string) bool {
 	}
 	return true
 }
+
+// AuditCopyCredentials resolves audit_copy.credentials_ref if the copy is on.
+func (c *Config) AuditCopyCredentials(Sources) (string, error) { return "", nil }

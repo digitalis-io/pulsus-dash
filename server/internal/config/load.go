@@ -319,6 +319,8 @@ func setFromEnv(v reflect.Value, t reflect.Type, s string) error {
 			out.Index(i).SetString(it)
 		}
 		v.Set(out)
+	case t.Kind() == reflect.Pointer: // a string that may be left out
+		v.Set(reflect.ValueOf(&s))
 	default:
 		v.SetString(s)
 	}

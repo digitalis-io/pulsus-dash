@@ -31,6 +31,7 @@ type Config struct {
 	AllowInlineSecrets bool       `yaml:"allow_inline_secrets"`
 
 	SelfTelemetry SelfTelemetry `yaml:"selftelemetry"`
+	AuditCopy     AuditCopy     `yaml:"audit_copy"`
 
 	// src is where the configuration was loaded from; SeedSettings and CheckCredentials resolve
 	// the datasource credentials reference in it.
@@ -205,6 +206,16 @@ type SelfProfiles struct {
 	Interval Duration `yaml:"interval"`
 }
 
+// AuditCopy is where a copy of the audit log goes, if it is Enabled (ENT-019, T19-011): a PulsusDB, as a rule the one with the other logs.
+type AuditCopy struct {
+	Enabled        bool      `yaml:"enabled"`
+	URL            string    `yaml:"url"`
+	Tenant         *string   `yaml:"tenant"` // nil: nobody said, which Enabled refuses; "" sends none
+	Database       string    `yaml:"database"`
+	CredentialsRef SecretRef `yaml:"credentials_ref"`
+	MaxAge         Duration  `yaml:"max_age"`
+}
+
 // Duration is a time.Duration written as a Go duration string ("15s"), in YAML and in env.
 type Duration time.Duration
 
@@ -287,6 +298,7 @@ func defaults() *Config {
 		Log:    Log{Level: "info", Format: "json"},
 
 		SelfTelemetry: SelfTelemetry{Tenant: "pulsus-dash-self", Profiles: SelfProfiles{Interval: Duration(time.Minute)}},
+		AuditCopy:     AuditCopy{MaxAge: Duration(7 * 24 * time.Hour)},
 	}
 }
 
