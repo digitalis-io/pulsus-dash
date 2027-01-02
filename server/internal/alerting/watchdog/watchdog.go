@@ -74,8 +74,8 @@ type Watchdog struct {
 	seen  copySeen
 }
 
-// copySeen is the mark of the audit log's copy, and since when this server has seen it there with entries that wait; zero: none waited.
-type copySeen struct{ mark, since time.Time }
+// copySeen is the mark of the audit log's copy, and since when this server has seen it there with entries that wait; zero: none waited. at is its last look.
+type copySeen struct{ mark, since, at time.Time }
 
 // hooks are itest hooks; nil in production.
 type hooks struct {

@@ -70,7 +70,7 @@ func TestWatchdogAuditCopy(t *testing.T) {
 }
 
 // itest:watchdog-audit-copy-moves (ENT-019): old entries that wait aren't enough. A server that starts says nothing at its first looks, nor while the mark moves from look to look, however old what is left
-// is; once the mark stands for long enough it does, another server that has just started leaves that as it is, and it is over as soon as the mark moves.
+// is; once the mark stands for long enough it does, another server that has just started, or comes back to its turn after long, leaves that as it is, and it is over as soon as the mark moves.
 func TestWatchdogAuditCopyMoves(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -100,8 +100,15 @@ func TestWatchdogAuditCopyMoves(t *testing.T) {
 				move()
 			}
 			look(quick, "on its way", 0)
+			back := start(0) // it has its turn while the mark is where it was, and then not for long
+			look(back, "another server's turn", 0)
+			move()
+			look(quick, "on its way", 0)
 			look(quick, "it stands", 1)
 			look(start(0), "another server starts", 1)
+			back.seen.at = back.seen.at.Add(-time.Hour)
+			look(back, "the other server comes back", 1)
+			look(back, "and looks again", 1)
 			move()
 			look(quick, "it moves", 0)
 			e.exec(t, "UPDATE audit_export_cursors SET last_at = now()")
