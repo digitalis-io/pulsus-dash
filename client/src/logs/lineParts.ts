@@ -43,6 +43,14 @@ export const LinePartsContext = createContext<{ readonly lit: Lit | null }>({ li
 /** How many letters of a line are in sight; null where all of it is. */
 export const LineRoomContext = createContext<number | null>(null);
 
+/** How many letters of a row are in sight, for a line's own time (T26-012). */
+export interface TimeRoom {
+  readonly letters: number;
+  /** The row's labels and its count take of them. */
+  readonly isShared: boolean;
+}
+export const TimeRoomContext = createContext<TimeRoom>({ letters: Infinity, isShared: false });
+
 /** A longer line has parts up to here, and never more of them than this; the rest is plain. */
 interface Most {
   readonly text: number;

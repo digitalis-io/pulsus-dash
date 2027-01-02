@@ -257,9 +257,11 @@ The **Log lines** card lists the lines, **newest first** by default.
   - A time counts at the very start or after a level, a thread in brackets, a process or the address of an access log
     (`2026-01-01T12:00:00Z …`, `INFO  [main] 2026-01-01 12:00:00 …`, `Jan  1 12:00:00 …`, `10.0.0.7 - - [01/Jan/2026:12:00:00 +0000] "GET …`),
     and in a time field among the first of a JSON or logfmt line (`{"time":"…"`, `level=info ts=…`).
-  - It has to end within the first 60 letters, so that it is in sight on a phone too.
-  - It has to be near the stored time: within a day, or, written without its day, at the same time of the day in some time
-    zone. Otherwise it is something else, such as how long a step took or when a certificate ends, and both show.
+  - It has to be in sight: within the first 60 letters, and in a narrow list, such as a board's panel, within the part of
+    the line that fits beside its labels. A list that is made wider or narrower follows.
+  - It has to be the stored time, to half a minute, in some time zone. Otherwise it is something else, such as how long a
+    step took or when a certificate ends, and both show. By chance such a time can still fit, about one in fifteen: then the
+    row shows that one alone, and the Inspector has the stored time.
   - A time without its day (`12:00:00 INFO …`) is enough in a time range of a day at most. In a longer one the stored time
     stays in front, which has the day.
 - **Expanding a line.** A line that is JSON (an object or an array) or logfmt (`key=value` pairs,

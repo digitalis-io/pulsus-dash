@@ -12,7 +12,7 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { shortLogTime } from './compactRow';
 import type { LogRow } from './logBuffer';
-import { linePartsOf, LinePartsContext, LineRoomContext } from './lineParts';
+import { linePartsOf, LinePartsContext, LineRoomContext, TimeRoomContext } from './lineParts';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
 import { hasOwnTime } from './ownTime';
@@ -108,6 +108,22 @@ function RowLabels({
   );
 }
 
+const WIDE = /[\u1100-\uffff]/g;
+/** How many letters wide the labels and the count are, with the gaps behind them. */
+function lettersBefore(
+  names: readonly string[],
+  labels: Readonly<Record<string, string>>,
+  dupes: number,
+): number {
+  const text = names
+    .filter((n) => Object.hasOwn(labels, n))
+    .map((n) => `${n}=${labels[n] ?? ''}`)
+    .join(' ');
+  const wide = text.match(WIDE)?.length ?? 0;
+  const count = dupes > 1 ? COUNT.format(dupes).length + 4 : 0;
+  return (text === '' ? 0 : text.length + wide + 2) + count;
+}
+
 /** The line in its parts. Put together they are the line, codes and all. `turn`: more of it is lit than before. */
 const LineText = memo(function LineText({
   text,
@@ -194,7 +210,11 @@ export function LogRowContent(props: {
   const { row, tz, match, mute, rowLabels, rangeMs = Infinity } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
   const atMs = Number(row.tsNs / 1_000_000n);
-  const isTimed = hasOwnTime(row.line, atMs, rangeMs);
+  const { letters, isShared } = useContext(TimeRoomContext);
+  const taken = isShared ? lettersBefore(rowLabels, row.stream.labels, props.dupes ?? 1) : 0;
+  // A printed field has a row of its own, which begins with up to 4 blanks and has one behind its name.
+  const indent = isShared && props.text !== undefined ? 5 : 0;
+  const isTimed = hasOwnTime(row.line, atMs, rangeMs, letters - taken - indent);
   const time = isTimed ? '' : formatLogTime(atMs, tz);
   const text = props.text ?? row.line;
   const lineRef = useRef<HTMLSpanElement>(null);

@@ -205,7 +205,7 @@ test.describe('e2e:board-logql (fake)', () => {
   // stored one gives way as soon as there is room.
   test('e2e:board-logql-own-time', async ({ page, request }, info) => {
     test.setTimeout(120_000);
-    const of = (id: string, x: number, y: number, w: number, options: object) => ({
+    const of = (id: string, x: number, y: number, w: number, options: Record<string, unknown>) => ({
       id,
       title: id,
       text: '{app="owntime"}',

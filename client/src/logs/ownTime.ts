@@ -1,19 +1,21 @@
 /**
  * Does a log line begin with a time of its own? Then the list shows the text as written, without the stored time before it
- * (T26-012). It counts only where it is in sight on a phone too, and only near the stored time: a duration, an id or another
- * date leaves that in front. Only the first letters are read, by anchored patterns without nested repeats.
+ * (T26-012). It counts only where it is in sight, and only where it is the stored time in some zone: a duration, an id or
+ * another date leaves that in front. Only the first letters are read, by anchored patterns without nested repeats.
  */
 
 /** No more of a line is read, codes for a terminal among it. */
 const READ = 240;
-/** The time ends within so many letters that are seen: in the two rows that a phone has of a line. */
-const IN_SIGHT = 60;
+/** The time ends within so many letters that are seen, however much room there is. */
+export const IN_SIGHT = 60;
 /** Fields of a JSON or logfmt line that are looked at, the time among them. */
 const FIELDS = 5;
 const DAY_MS = 86_400_000;
-/** Zones differ by quarters of an hour. */
+/** Zones differ by quarters of an hour, from 12 hours behind to 14 before. */
 const ZONE_MS = 900_000;
-/** A time without a day may be so far from the stored one, in whatever zone. */
+const BEHIND_MS = 12 * 4 * ZONE_MS;
+const BEFORE_MS = 14 * 4 * ZONE_MS;
+/** It may be so far from the stored one, in whatever zone. */
 const LATE_MS = 30_000;
 
 const MM = '(0[1-9]|1[0-2])';
@@ -73,17 +75,24 @@ const LOGFMT_FIELD = /\s{0,8}([\w.@-]{1,40})=(?:"([^"\\]{0,80})"|([^\s"]{0,80})(
 
 type Parts = readonly (string | undefined)[];
 
-/** Whether it is within a day of the stored time, in whatever zone it is. Without a year it is the nearest. */
+/** Whether a time of the day that is `ms` off is the same in some zone. */
+function isZoned(ms: number): boolean {
+  const off = ((ms % ZONE_MS) + ZONE_MS) % ZONE_MS;
+  return Math.min(off, ZONE_MS - off) <= LATE_MS;
+}
+
+/** Whether it is the stored time in some zone. Without a year it is the nearest; without seconds, anywhere in its minute. */
 function isNear(atMs: number, year: string | undefined, month: string, day: string, clock: Parts) {
   const word = MONTHS.indexOf(month.toLowerCase());
   const m = word < 0 ? Number(month) - 1 : word / 3;
-  const [h = '0', min = '0', s = '0', half] = clock;
+  const [h = '0', min = '0', s = '30', half] = clock;
   const hour = half === undefined ? Number(h) : (Number(h) % 12) + (/p/i.test(half) ? 12 : 0);
   const stored = new Date(atMs).getUTCFullYear();
   const years = year === undefined ? [stored - 1, stored, stored + 1] : [Number(year)];
-  return years.some(
-    (y) => Math.abs(Date.UTC(y, m, Number(day), hour, Number(min), Number(s)) - atMs) <= DAY_MS,
-  );
+  return years.some((y) => {
+    const ms = Date.UTC(y, m, Number(day), hour, Number(min), Number(s)) - atMs;
+    return ms >= -BEHIND_MS - LATE_MS && ms <= BEFORE_MS + LATE_MS && isZoned(ms);
+  });
 }
 
 /** Whether what `START` or `VALUE` found is the time of the line. */
@@ -96,8 +105,7 @@ function isOwn(g: Parts, atMs: number, rangeMs: number): boolean {
   if (g[30] !== undefined) {
     if (rangeMs > DAY_MS) return false;
     const ms = ((Number(g[30]) * 60 + Number(g[31])) * 60 + Number(g[32])) * 1000;
-    const off = (((ms - atMs) % ZONE_MS) + ZONE_MS) % ZONE_MS;
-    return Math.min(off, ZONE_MS - off) <= LATE_MS;
+    return isZoned(ms - atMs);
   }
   if (g[1] !== undefined) return isNear(atMs, g[1], g[3] ?? '', g[4] ?? '', clock);
   if (g[5] !== undefined) return isNear(atMs, g[8], g[7] ?? '', g[5], clock);
@@ -110,11 +118,19 @@ function isOwn(g: Parts, atMs: number, rangeMs: number): boolean {
   return isNear(atMs, g[23], g[24] ?? '', g[25] ?? '', g.slice(26, 29));
 }
 
-/** `atMs`: the stored time of the line; `rangeMs`: how long a time the list is of. */
-export function hasOwnTime(line: string, atMs: number, rangeMs: number): boolean {
+/** `atMs`: the stored time of the line; `rangeMs`: how long a time the list is of; `letters`: how many of the line are seen. */
+export function hasOwnTime(
+  line: string,
+  atMs: number,
+  rangeMs: number,
+  letters = IN_SIGHT,
+): boolean {
+  const most = Math.min(IN_SIGHT, letters);
+  // No time is shorter than `01:34:00`.
+  if (most < 8) return false;
   const head = line.length > READ ? line.slice(0, READ) : line;
   const isSeen = (end: number): boolean =>
-    end <= IN_SIGHT || head.slice(0, end).replace(CODES, '').length <= IN_SIGHT;
+    end <= most || head.slice(0, end).replace(CODES, '').length <= most;
   const start = START.exec(head);
   if (start !== null) return isSeen(start[0].length) && isOwn(start, atMs, rangeMs);
   const call = ACCESS.exec(head) ?? PROXY.exec(head);
