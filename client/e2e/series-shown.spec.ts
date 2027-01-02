@@ -20,7 +20,7 @@ const names = (p: Locator): Promise<string[]> =>
     .locator('[data-panel-legend] tr')
     .evaluateAll((rs) =>
       rs.flatMap(
-        (r) => /pod-\d+|Other \(\d+\)|Highest|Average|Lowest/.exec(r.textContent ?? '')?.[0] ?? [],
+        (r) => /pod-\d+|Other \(\d+\)|Highest|Average|Lowest/.exec(r.textContent)?.[0] ?? [],
       ),
     );
 

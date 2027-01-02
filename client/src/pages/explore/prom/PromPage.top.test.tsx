@@ -21,7 +21,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const withoutRest = ({ rest: _, ...top }: NonNullable<RangeRequest['top']>) => top;
+const withoutRest = (top: NonNullable<RangeRequest['top']>) => {
+  const out = { ...top };
+  delete out.rest;
+  return out;
+};
 /** The page with what it asked for; `top`: what the server says of each cut instead. */
 async function open(
   address: string,

@@ -352,11 +352,11 @@ for (const at of [
   { name: 'by keys', width: 1440, height: 900, keys: true },
   { name: 'on a phone', width: 390, height: 844, keys: false },
 ])
-  test(`e2e:prom-page-top: 60 of many series, added up ${at.name}, and Undo`, async ({ page }) => {
+  test(`e2e:prom-page-top: 50 of many series, added up ${at.name}, and Undo`, async ({ page }) => {
     await page.setViewportSize(at);
     await open(page, PAGE('demo', 'stub_wide'));
     await expect(ready(page)).toBeVisible();
-    await expect(page.getByRole('heading', { name: '60 of 412 series' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '50 of 412 series' })).toBeVisible();
     const button = page.getByRole('button', { name: 'Average of all' });
     await expect(button).toBeInViewport({ ratio: 1 });
     // All of it can be pressed: nothing lies over it.

@@ -190,7 +190,7 @@ test.describe('e2e:prom-page-several (server)', () => {
     await page.route('**/query/promql/range?*', async (r) => {
       const { top } = r.request().postDataJSON() as { top?: { k: number } };
       if (!isHeld) return r.continue();
-      if (top?.k !== 60) return undefined; // no answer
+      if (top?.k !== 50) return undefined; // no answer
       return r.fulfill({
         status: 422,
         json: { error: { code: 'too_broad', message: 'too many samples' } },
