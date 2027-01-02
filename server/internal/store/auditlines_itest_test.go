@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -14,7 +13,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// itest:audit-lines-cursor (T11-017, ENT-019): one server at a time has the claim, and only the last one to claim moves the cursor, also when its time ran out; it begins at the head of the log.
+// itest:audit-lines-cursor (T11-017, ENT-019): one server at a time has the claim, and each gives back only its own; whoever has written moves the cursor, forward and never back; it begins at the head of the log.
 func TestAuditLinesCursor(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -54,10 +53,10 @@ func TestAuditLinesCursor(t *testing.T) {
 					return nil
 				})
 			}
-			end := func(claim uuid.UUID, last time.Time, want error) {
+			end := func(claim uuid.UUID, last time.Time) {
 				t.Helper()
-				if err := tx(func(ctx context.Context, tx *OrgTx) error { return tx.EndAuditLines(ctx, claim, last) }); !errors.Is(err, want) {
-					t.Errorf("the end: %v, want %v", err, want)
+				if err := tx(func(ctx context.Context, tx *OrgTx) error { return tx.EndAuditLines(ctx, claim, last) }); err != nil {
+					t.Errorf("the end: %v", err)
 				}
 			}
 			start := func(ctx context.Context, tx *OrgTx) error { return tx.StartAuditLines(ctx) }
@@ -69,11 +68,12 @@ func TestAuditLinesCursor(t *testing.T) {
 			waits(1)
 			take(one, time.Minute, time.Time{}, true)
 			take(two, time.Minute, time.Time{}, false)
-			end(two, now, core.ErrFenced)
-			end(one, time.Time{}, nil) // nothing was written
+			end(two, time.Time{}) // it has none, and gives none back
+			take(two, time.Minute, time.Time{}, false)
+			end(one, time.Time{}) // nothing was written
 			waits(1)
 			take(two, time.Minute, time.Time{}, true)
-			end(two, first, nil)
+			end(two, first)
 			waits(0)
 			for range 3 {
 				write(now)
@@ -81,12 +81,13 @@ func TestAuditLinesCursor(t *testing.T) {
 			waits(2) // no further than that
 			take(one, 50*time.Millisecond, first, true)
 			time.Sleep(100 * time.Millisecond)
-			take(two, 50*time.Millisecond, first, true)
-			time.Sleep(100 * time.Millisecond)
-			end(one, now, core.ErrFenced)              // another one has claimed since, though that ran out too
-			end(two, first.Add(time.Microsecond), nil) // nobody has
-			take(two, time.Minute, first.Add(time.Microsecond), true)
-			end(two, now.Add(time.Second), nil)
+			take(two, time.Minute, first, true)
+			next := first.Add(time.Microsecond)
+			end(one, next) // what it has written is written, whoever has claimed since
+			take(one, time.Minute, time.Time{}, false)
+			end(two, first) // never back
+			take(one, time.Minute, next, true)
+			end(one, now.Add(time.Second))
 			waits(0)
 			storetest.Exec(t, db.SuperURL, "DELETE FROM audit_line_cursors")
 			must(start) // of a log with entries: none of them counts

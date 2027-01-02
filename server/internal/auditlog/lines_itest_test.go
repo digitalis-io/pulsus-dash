@@ -250,7 +250,7 @@ func TestAuditLinesTwice(t *testing.T) {
 }
 
 // itest:audit-lines-hang (ENT-019): a server that hangs at writing keeps no connection, no transaction and so no lock of the log: no change waits, nor the making of a partition. Another server writes
-// when the claim has run out, the one that hung doesn't move the cursor, and it stops.
+// when the claim has run out, the one that hung doesn't move the cursor back, and it stops.
 func TestAuditLinesHang(t *testing.T) {
 	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
 		free, there := make(chan struct{}), make(chan struct{})
@@ -277,9 +277,52 @@ func TestAuditLinesHang(t *testing.T) {
 		}
 		before := mark()
 		release()
-		e.until("it says that the line comes twice", func() bool { return strings.Contains(hung.log.String(), "audit_lines_wait") })
+		e.until("the one that hung ends its batch", func() bool { return testutil.ToFloat64(hung.written) > 0 })
 		if after := mark(); after != before {
 			t.Errorf("the cursor went from %s to %s", before, after)
+		}
+	})
+}
+
+// itest:audit-lines-slow (ENT-019): servers that all need longer than the claim get on all the same, and no entry has more lines than there are servers.
+func TestAuditLinesSlow(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		var outs []*saidLog
+		for range 2 {
+			out := &saidLog{before: func() { time.Sleep(20 * time.Millisecond) }}
+			e.lines(LineTo{Stream: out}, nil, func(p *lineLimits) { p.hold, p.entries = 250*time.Millisecond, 20 })
+			outs = append(outs, out)
+		}
+		for range 100 {
+			e.write(0, time.Now())
+		}
+		times := map[int]int{}
+		e.until("a line of each", func() bool {
+			clear(times)
+			for _, o := range outs {
+				for _, id := range e.ids(o.String()) {
+					times[id]++
+				}
+			}
+			return len(times) >= 100
+		})
+		for id, n := range times {
+			if n > 2 {
+				t.Errorf("the entry %d has %d lines", id, n)
+			}
+		}
+	})
+}
+
+// itest:audit-lines-unread (ENT-019): the entries that wait are counted also when they can't be read.
+func TestAuditLinesUnread(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		s := e.lines(LineTo{Stream: &saidLog{}}, nil)
+		storetest.Exec(t, e.tdb.SuperURL, "REVOKE SELECT ON boards FROM pulsus_app")
+		e.write(1, time.Now()) // of a board
+		e.until("it is said", func() bool { return strings.Contains(s.log.String(), "audit_lines_wait") })
+		if n := testutil.ToFloat64(s.waiting); n != 1 {
+			t.Errorf("%v entries wait", n)
 		}
 	})
 }
