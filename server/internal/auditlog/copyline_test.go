@@ -83,6 +83,13 @@ func TestCopyLineFields(t *testing.T) {
 	if s, err := copyLine(v, core.OrgID(id(9)), nil, true); err != nil || len(s) > 15<<10 {
 		t.Errorf("large names as logfmt: %v, %d bytes", err, len(s))
 	}
+	// What looks like a credential in a name, a value or a fact goes as in the server's other lines, and is a credential before it is an e-mail address.
+	v.Actor.Name, v.Name = "Ada", "Kitchen pulsus_pat_abc123 https://ada:hunter2@example.org/x"
+	v.Values, v.Facts = []byte(`{"n":1.50,"list":["password=hunter2"]}`), []byte(`{"items":[{"what":"title","did":"change","to":"Bearer hunter2"}],"more":0}`)
+	if s, err := copyLine(v, core.OrgID(id(9)), nil, false); err != nil || strings.Contains(string(s), "hunter2") || strings.Contains(string(s), "abc123") || !strings.Contains(string(s), `"n":1.50`) ||
+		strings.Count(string(s), "https://[redacted]@example.org/x") != 2 || !strings.Contains(string(s), `"password=[redacted]"`) || !strings.Contains(string(s), `"to":"Bearer [redacted]"`) {
+		t.Errorf("%v: %s", err, s)
+	}
 	// By a person who is gone, by nobody, and by the server.
 	for kind, who := range map[core.ActorKind]any{core.ActorLocal: "Local user", core.ActorSystem: "System", core.ActorUser: nil} {
 		if got := line(core.AuditView{AuditEvent: core.AuditEvent{At: at, Actor: core.Actor{Kind: kind}}}); got["who"] != who {

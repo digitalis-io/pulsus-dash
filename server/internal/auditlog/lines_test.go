@@ -1,6 +1,7 @@
 package auditlog
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,6 +47,56 @@ func TestLineFile(t *testing.T) {
 	for _, bad := range []string{dir, filepath.Join(dir, "none", "audit.log"), os.DevNull} {
 		if err := (LineTo{File: bad}).write([][]byte{[]byte("x\n")}); err == nil {
 			t.Errorf("%s takes lines", bad)
+		}
+	}
+}
+
+// fullFile takes half of what is written, or doesn't sync; other, if set, writes behind that.
+type fullFile struct {
+	*os.File
+	noSync bool
+	other  string
+}
+
+var errFull = errors.New("full")
+
+func (f fullFile) Write(b []byte) (int, error) {
+	if !f.noSync {
+		b = b[:len(b)/2]
+	}
+	n, err := f.File.Write(b)
+	if err == nil && f.other != "" {
+		_, err = f.WriteString(f.other)
+	}
+	if err == nil && !f.noSync {
+		err = errFull
+	}
+	return n, err
+}
+
+func (f fullFile) Sync() error { return errFull }
+
+// unit:audit-line-full (ENT-019): what a full disk has of a batch goes again, so that no try adds to it, but for what somebody else wrote behind it.
+func TestLineFileFull(t *testing.T) {
+	for _, c := range []struct {
+		f    fullFile
+		want string
+	}{{fullFile{}, "old\n"}, {fullFile{noSync: true}, "old\n"}, {fullFile{other: "x\n"}, "old\n12x\n"}} {
+		path := filepath.Join(t.TempDir(), "audit.log")
+		if err := os.WriteFile(path, []byte("old\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0o600) // #nosec G304 -- the test's own file
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.f.File = f
+		if err := addLines(c.f, [][]byte{[]byte("123\n")}); !errors.Is(err, errFull) {
+			t.Error(err)
+		}
+		_ = f.Close()
+		if b, err := os.ReadFile(path); err != nil || string(b) != c.want { // #nosec G304 -- the test's own file
+			t.Errorf("%+v leaves %q, %v; want %q", c.f, b, err, c.want)
 		}
 	}
 }

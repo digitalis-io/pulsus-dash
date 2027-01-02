@@ -3,8 +3,11 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -77,6 +80,56 @@ func TestAuditLinesOnlyWhenConfigured(t *testing.T) {
 				if x.to == file && strings.Contains(s.stderr.String(), "Cellar") {
 					t.Error("the line is in the server's log too")
 				}
+			}
+		})
+	}
+}
+
+// hungAudit is a log of the server that hangs at the first line of the audit log.
+type hungAudit struct {
+	lockedBuffer
+	there, free chan struct{}
+}
+
+func (h *hungAudit) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte(`"msg":"audit"`)) {
+		close(h.there)
+		<-h.free
+	}
+	return h.lockedBuffer.Write(b)
+}
+
+// itest:audit-lines-hang-stop (ENT-019): a server whose writing of lines hangs ends all the same.
+func TestAuditLinesHangStop(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			_, cfg, env := migratedDB(t, c, "log:\n  audit: stream\n")
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			out := &hungAudit{there: make(chan struct{}), free: make(chan struct{})}
+			defer close(out.free)
+			ready, done := make(chan string, 1), make(chan int, 1)
+			go func() {
+				done <- run(ctx, runEnv{Args: []string{"serve", "--api-only", "--config", cfg}, Environ: env, Stdout: &lockedBuffer{}, Stderr: out, Listener: ln, Ready: ready})
+			}()
+			s := &served{addr: <-ready}
+			time.Sleep(time.Second) // the lines begin
+			if code, _, b := do(t, s, "POST", api+"/folders", []byte(`{"title":"Attic","parent":"root"}`)); code != 201 {
+				t.Fatalf("a change: %d %s", code, b)
+			}
+			<-out.there
+			cancel()
+			select {
+			case code := <-done:
+				if code != 0 {
+					t.Errorf("it ends with %d: %s", code, out.String())
+				}
+			case <-time.After(15 * time.Second):
+				t.Error("it doesn't end")
 			}
 		})
 	}

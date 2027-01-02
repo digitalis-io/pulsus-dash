@@ -50,7 +50,7 @@ type writing struct {
 	stop func()
 }
 
-func (e *gatherEnv) lines(to LineTo, pol redact.Loader) *writing {
+func (e *gatherEnv) lines(to LineTo, pol redact.Loader, more ...func(*lineLimits)) *writing {
 	e.t.Helper()
 	out := &writing{log: &saidLog{}}
 	var err error
@@ -58,7 +58,10 @@ func (e *gatherEnv) lines(to LineTo, pol redact.Loader) *writing {
 		e.t.Fatal(err)
 	}
 	p := &out.part
-	p.every, p.pace, p.stop, p.entries, p.hold = 20*time.Millisecond, 5*time.Millisecond, 100*time.Millisecond, 90, time.Second
+	p.every, p.pace, p.stop, p.entries, p.hold = 20*time.Millisecond, 5*time.Millisecond, 100*time.Millisecond, 90, time.Minute
+	for _, fn := range more {
+		fn(p)
+	}
 	ctx, cancel := context.WithCancel(store.WithSystem(context.Background()))
 	done := make(chan struct{})
 	go func() { defer close(done); out.Run(ctx) }()
@@ -188,15 +191,45 @@ func TestAuditLinesAway(t *testing.T) {
 	})
 }
 
-// itest:audit-lines-twice (ENT-019): what was written before the cursor could move comes again, with the same ids; a server that hangs at writing holds up no change, and another one writes.
+// itest:audit-lines-failing-word (ENT-019): a server that can't write doesn't say that it goes on because another one writes, and a failure after that word is told at once.
+func TestAuditLinesFailingWord(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		dir := filepath.Join(t.TempDir(), "later")
+		s := e.lines(LineTo{File: filepath.Join(dir, "audit.log")}, nil)
+		says := func(word string, n int) func() bool {
+			return func() bool { return strings.Count(s.log.String(), "msg="+word+" ") >= n }
+		}
+		e.write(0, time.Now())
+		e.until("the failure is said", says("audit_lines_wait", 1))
+		other := e.lines(LineTo{Stream: &saidLog{}}, nil)
+		e.until("the other one writes", func() bool { return testutil.ToFloat64(other.written) > 0 })
+		time.Sleep(200 * time.Millisecond)
+		if says("audit_lines_written", 1)() {
+			t.Error("it says that it goes on")
+		}
+		other.stop()
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		e.write(0, time.Now())
+		e.until("it goes on", says("audit_lines_written", 1))
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		e.write(0, time.Now())
+		e.until("the next failure is said", says("audit_lines_wait", 2))
+	})
+}
+
+// itest:audit-lines-twice (ENT-019): what was written before the cursor could move comes again, with the same ids; a write that takes long counts.
 func TestAuditLinesTwice(t *testing.T) {
 	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
-		end := sync.OnceFunc(func() {
-			storetest.Exec(t, e.tdb.SuperURL, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'")
-		})
-		out := &saidLog{before: end}
-		s := e.lines(LineTo{Stream: out}, nil)
+		rename := func(from, to string) { storetest.Exec(t, e.tdb.SuperURL, "ALTER TABLE "+from+" RENAME TO "+to) }
+		out := &saidLog{before: sync.OnceFunc(func() { rename("audit_line_cursors", "gone") })}
+		s := e.lines(LineTo{Stream: out}, nil, func(p *lineLimits) { p.hold = time.Second })
 		e.write(0, time.Now())
+		e.until("the cursor can't move", func() bool { return strings.Contains(s.log.String(), "audit_lines_wait") })
+		rename("gone", "audit_line_cursors")
 		e.until("the line twice", func() bool { return len(e.ids(out.String())) >= 2 })
 		time.Sleep(200 * time.Millisecond)
 		if ids := e.ids(out.String()); len(ids) != 2 || ids[0] != ids[1] {
@@ -204,22 +237,67 @@ func TestAuditLinesTwice(t *testing.T) {
 		}
 		s.stop()
 
+		slow := &saidLog{before: func() { time.Sleep(20 * time.Millisecond) }}
+		s = e.lines(LineTo{Stream: slow}, nil, func(p *lineLimits) { p.hold, p.entries = time.Minute, 30 })
+		for range 60 {
+			e.write(0, time.Now())
+		}
+		e.until("all lines", func() bool { return len(e.ids(slow.String())) >= 60 && testutil.ToFloat64(s.waiting) == 0 })
+		if ids := e.ids(slow.String()); len(ids) != 60 || len(slices.Compact(ids)) != 60 {
+			t.Errorf("%d lines of 60 entries", len(ids))
+		}
+	})
+}
+
+// itest:audit-lines-hang (ENT-019): a server that hangs at writing keeps no connection, no transaction and so no lock of the log: no change waits, nor the making of a partition. Another server writes
+// when the claim has run out, the one that hung doesn't move the cursor, and it stops.
+func TestAuditLinesHang(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
 		free, there := make(chan struct{}), make(chan struct{})
-		hung := &saidLog{before: sync.OnceFunc(func() { close(there); <-free })}
-		defer close(free)
-		e.lines(LineTo{Stream: hung}, nil)
+		release := sync.OnceFunc(func() { close(free) })
+		defer release()
+		hung := e.lines(LineTo{Stream: &saidLog{before: sync.OnceFunc(func() { close(there); <-free })}}, nil, func(p *lineLimits) { p.hold = 2 * time.Second })
 		e.write(0, time.Now())
 		<-there
+		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'"); n != 0 {
+			t.Errorf("%d transactions are open", n)
+		}
+		storetest.Exec(t, e.tdb.SuperURL, "BEGIN; SET LOCAL lock_timeout = '1s'; LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE; COMMIT")
 		other := &saidLog{}
 		e.lines(LineTo{Stream: other}, nil)
-		begin := time.Now()
 		for range 50 {
 			e.write(0, time.Now())
 		}
-		if took := time.Since(begin); took > 5*time.Second {
-			t.Errorf("50 changes took %v", took)
+		if n := len(e.ids(other.String())); n != 0 {
+			t.Errorf("another one wrote %d lines during the claim", n)
 		}
 		e.until("the other one writes all", func() bool { return len(e.ids(other.String())) >= 51 })
+		mark := func() string {
+			return storetest.QueryString(t, e.tdb.SuperURL, "SELECT last_at::text FROM audit_line_cursors")
+		}
+		before := mark()
+		release()
+		e.until("it says that the line comes twice", func() bool { return strings.Contains(hung.log.String(), "audit_lines_wait") })
+		if after := mark(); after != before {
+			t.Errorf("the cursor went from %s to %s", before, after)
+		}
+	})
+}
+
+// itest:audit-lines-start (ENT-019): the start stays when the first look at the log fails, so an entry that comes in between has its line.
+func TestAuditLinesStart(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		w, err := New(e.db, nil).Lines(e.org, LineTo{File: filepath.Join(t.TempDir(), "none", "audit.log")}, slog.New(slog.DiscardHandler), prometheus.NewRegistry())
+		if err != nil {
+			t.Fatal(err)
+		}
+		storetest.Exec(t, e.tdb.SuperURL, "REVOKE SELECT ON audit_events FROM pulsus_app")
+		if _, err := w.batch(store.WithSystem(context.Background())); err == nil {
+			t.Error("the first look didn't fail")
+		}
+		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_line_cursors"); n != 1 {
+			t.Error("the start went with the batch that failed")
+		}
 	})
 }
 

@@ -47,6 +47,15 @@ type LineTo struct {
 	File   string
 }
 
+// lineFile is what addLines needs of a file.
+type lineFile interface {
+	io.ReaderAt
+	io.Writer
+	Stat() (os.FileInfo, error)
+	Sync() error
+	Truncate(size int64) error
+}
+
 // write writes whole lines, and returns when a file has them on its disk.
 func (to LineTo) write(lines [][]byte) (err error) {
 	if to.File == "" {
@@ -63,12 +72,23 @@ func (to LineTo) write(lines [][]byte) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
+	if err := addLines(f, lines); err != nil {
+		return err
+	}
+	if dir, err := os.Open(filepath.Dir(to.File)); err == nil { // the name of a new file; not every file system can
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
+}
+
+func addLines(f lineFile, lines [][]byte) error {
 	st, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	if !st.Mode().IsRegular() {
-		return fmt.Errorf("%s isn't a regular file", to.File)
+		return fmt.Errorf("%s isn't a regular file", st.Name())
 	}
 	if st.Size() > 0 { // a line that a crash or a full disk cut off must not take the next one with it
 		last := make([]byte, 1)
@@ -82,16 +102,7 @@ func (to LineTo) write(lines [][]byte) (err error) {
 	if _, err := f.Write(bytes.Join(lines, nil)); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if st.Size() == 0 { // and its name; not every file system can
-		if dir, err := os.Open(filepath.Dir(to.File)); err == nil {
-			_ = dir.Sync()
-			_ = dir.Close()
-		}
-	}
-	return nil
+	return f.Sync()
 }
 
 // Lines writes a line for each entry of an organisation's log.
