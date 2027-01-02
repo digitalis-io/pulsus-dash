@@ -1254,6 +1254,7 @@ function ChartFrameBody({
     frame.setEvents(l.events);
     frame.setSelection(selectionRef.current);
     frame.setEmphasis?.(emphasisRef.current);
+    frame.setOneDot?.(tooltipOf(l.spec).mode === 'single');
     l.onFrame?.(frame);
     // A new canvas is blank.
     setDrawnTo(false, false);
@@ -1531,6 +1532,10 @@ function ChartFrameBody({
     selectionRef.current = selection;
     frameRef.current?.setSelection(selection);
   }, [selection]);
+  const isSingle = tip.mode === 'single';
+  useEffect(() => {
+    frameRef.current?.setOneDot?.(isSingle);
+  }, [isSingle]);
   useEffect(() => {
     emphasisRef.current = askedEmphasis;
     frameRef.current?.setEmphasis?.(askedEmphasis);
@@ -1575,9 +1580,13 @@ function ChartFrameBody({
     hostRef,
     isGeo ? null : card ? hover : note,
     summary?.plot ?? null,
-    [hover, summary, selected, isGeo, in3d, card, note],
+    [hover, summary, selected, isGeo, in3d, card, note, isSingle],
     // The card follows the pointer itself, and leaves the time under the plot readable.
-    { near: in3d, track: !isGeo, foot: noCrosshair ? 0 : BOTTOM + lanesH },
+    {
+      near: in3d ? 'host' : isSingle && 'window',
+      track: !isGeo,
+      foot: noCrosshair ? 0 : BOTTOM + lanesH,
+    },
   );
 
   // The hovered time's pill on the time axis under the crosshair, kept inside the plot's width.

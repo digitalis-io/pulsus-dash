@@ -276,7 +276,7 @@ fn overlay_item_shapes() {
         outside.contains(&9),
         "precondition: row 9 outside, {outside:?}"
     );
-    let MarkItem::Overlay { shapes } = overlay_item(&s, Some(&h), Some((100.0, 40.0)), Theme::Dark)
+    let MarkItem::Overlay { shapes } = overlay_item(&s, Some(&h), Dots::All, Some((100.0, 40.0)), Theme::Dark)
     else {
         panic!("not an overlay item")
     };
@@ -306,7 +306,7 @@ fn overlay_item_shapes() {
     });
     assert_eq!(shapes, want);
     // No hover and no box: nothing.
-    let MarkItem::Overlay { shapes } = overlay_item(&s, None, None, Theme::Light) else {
+    let MarkItem::Overlay { shapes } = overlay_item(&s, None, Dots::All, None, Theme::Light) else {
         panic!("not an overlay item")
     };
     assert!(shapes.is_empty());

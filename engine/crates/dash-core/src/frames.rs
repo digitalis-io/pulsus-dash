@@ -40,7 +40,7 @@ use dash_marks::{DrawList, MarkItem};
 use dash_scene::forms::{Info3d, apply_view};
 use dash_scene::hover::{
     HoverAt, HoverOut, PickSnap, PickView, crosshair_3d, hover_at, hover_at_3d, key_on,
-    overlay_item, pick_item, pick_item_3d,
+    Dots, overlay_item, pick_item, pick_item_3d,
 };
 use dash_scene::{
     Band, Camera, Comparison, DepthPlan, EventMark, FADE_MS, Fade, MorphCamera, OrbitCamera,
@@ -428,6 +428,8 @@ struct Frame {
     /// The host's emphasised series (#535): a legend row under the pointer or the keyboard
     /// crosshair's row; the key as the host sent it. The pointer's own hovered line wins.
     emphasis: Option<String>,
+    /// Only the series the host's tooltip is about has a dot on the crosshair (T27-016 `single`).
+    one_dot: bool,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
     /// `data` stacked under the spec's style (T27-004), built once per data and stack.
@@ -479,6 +481,7 @@ impl Frame {
             motion_cut: false,
             hover_lane: None,
             emphasis: None,
+            one_dot: false,
             zone: Arc::default(),
             marks: Arc::from([]),
             stacked: None,
@@ -1137,6 +1140,13 @@ impl Frames {
         }
     }
 
+    /// One dot on the crosshair, or every row's (T27-016). Not a layer input.
+    pub fn set_one_dot(&mut self, id: u32, one: bool) {
+        if let Some(f) = self.frames.get_mut(&id) {
+            f.one_dot = one;
+        }
+    }
+
     /// Starts a chunk from TS series in the local id space.
     pub fn data_begin(&mut self, id: u32) {
         let next = self.ids.next();
@@ -1402,9 +1412,14 @@ impl Frames {
             {
                 dash_scene::emphasise_2d(&mut list, key, f.theme);
             }
+            let dots = match f.last_hover.as_ref() {
+                Some(h) if f.one_dot => Dots::one(h, f.emphasis.as_deref()),
+                _ => Dots::All,
+            };
             list.items.push(overlay_item(
                 p,
                 f.last_hover.as_ref(),
+                dots,
                 f.overlay.box_x,
                 f.theme,
             ));

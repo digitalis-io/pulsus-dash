@@ -491,6 +491,13 @@ export class ControlledFrame implements ChartFrame {
     this.inner.setEmphasis?.(key);
   }
 
+  /** One dot on the crosshair (T27-016): the same call. */
+  setOneDot(one: boolean): void {
+    if (this.disposed) return;
+    this.flush();
+    this.inner.setOneDot?.(one);
+  }
+
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     if (this.disposed) return;
     this.cssW = cssWidth;

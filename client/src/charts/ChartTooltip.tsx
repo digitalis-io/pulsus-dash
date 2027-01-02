@@ -6,7 +6,7 @@
  * order, `single` only the hovered line's row (else the row nearest the pointer, `singleRow`),
  * `hidden` no card.
  */
-import { useCallback, useId, useState, useSyncExternalStore, type Ref } from 'react';
+import { useCallback, useId, useState, type Ref } from 'react';
 import type {
   FieldFormats,
   FrameData,
@@ -47,7 +47,7 @@ import { shapeProps } from './Swatch';
 import { hasOwnStyles, styleFor, type SwatchShape } from '../vis/style';
 import { swatchPaint, type ColourScale } from './colourScale';
 import { CopyHint } from './CopyHint';
-import { labelsThatFit, otherTime, roomAround, seriesDetail } from './seriesDetail';
+import { labelsThatFit, otherTime, seriesDetail } from './seriesDetail';
 import { SeriesDetailCard } from './SeriesDetailCard';
 import { useValueGrab } from './valueGrab';
 
@@ -188,8 +188,6 @@ function stackedTotals(
 export function stackedTotal(rows: readonly { readonly value: number }[]): number {
   return rows.reduce((s, r) => (Number.isNaN(r.value) ? s : s + r.value), 0);
 }
-
-const noChanges = () => () => undefined;
 
 /** How many other lines have the value of `one` at this time, on its axis: they lie on it. */
 function sameValue(
@@ -336,10 +334,6 @@ export function ChartTooltip({
     },
     [plotY, plotH],
   );
-  // One series' card is as high as its labels, so the room is known before it is placed.
-  const room = useSyncExternalStore(noChanges, () =>
-    one === null ? 0 : roomAround(document.getElementById(id)?.parentElement ?? null, plot),
-  );
   const same = one !== null && lines ? sameValue(ordered, one, pair, stacked, sides) : 0;
   const detail = one === null ? null : seriesDetail(data, one);
   const grid = tooltipGrid(n, globalThis.innerWidth, height);
@@ -447,7 +441,7 @@ export function ChartTooltip({
           }
           same={same}
           most={labelsThatFit(
-            room,
+            globalThis.innerHeight,
             [pair !== undefined, detail.head !== '', same > 0, steps !== undefined].filter(Boolean)
               .length,
           )}

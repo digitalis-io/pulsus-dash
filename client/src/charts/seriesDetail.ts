@@ -3,9 +3,8 @@
  * those that tell it from the other series of the chart first.
  */
 import { seriesName } from '../data/frames';
-import type { FrameData, HoverRow, PlotRect } from '../engine/api';
+import type { FrameData, HoverRow } from '../engine/api';
 import { t } from '../i18n/t';
-import { space } from '../styles/tokens';
 
 export interface DetailLabel {
   readonly name: string;
@@ -65,7 +64,19 @@ function around(name: string, labels: Labels): readonly [string, string] | null 
   ];
 }
 
-const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** These first, as people know a container by them. */
+const FIRST = ['pod', 'container', 'namespace', 'instance'];
+/** These say little and are long: a container's path, hash and runtime name. */
+const LAST = new Set(['id', 'image', 'name', 'uid']);
+const isLong = (name: string, value: string): boolean =>
+  LAST.has(name) && (value.length > LONG_MAX || value.startsWith('/'));
+
+const placeOf = (name: string): number => {
+  const i = FIRST.indexOf(name);
+  return i < 0 ? FIRST.length : i;
+};
+const byName = (a: string, b: string): number =>
+  placeOf(a) - placeOf(b) || (a < b ? -1 : a > b ? 1 : 0);
 
 export function seriesDetail(data: FrameData | null, row: HoverRow): SeriesDetail {
   const { labels: all, differ } = facts(data);
@@ -85,12 +96,23 @@ export function seriesDetail(data: FrameData | null, row: HoverRow): SeriesDetai
     .filter((n) => n !== METRIC)
     .sort(byName)
     .map((n) => ({ name: n, value: labels[n] ?? '', isOwn: isOwn(n) }));
+  const long = listed.filter((l) => isLong(l.name, l.value));
+  const short = listed.filter((l) => !isLong(l.name, l.value));
   const named =
     metric === '' || isMetricHead
       ? []
       : [{ name: t('chart.tooltip.metric'), value: metric, isOwn: isOwn(METRIC) }];
-  const every = [...named, ...listed];
-  return { head, labels: [...every.filter((l) => l.isOwn), ...every.filter((l) => !l.isOwn)] };
+  const every = [...named, ...short];
+  const cutShort = (l: DetailLabel): DetailLabel => ({ ...l, value: cutMiddle(l.value, LONG_MAX) });
+  return {
+    head: cutMiddle(head),
+    labels: [
+      ...every.filter((l) => l.isOwn),
+      ...every.filter((l) => !l.isOwn),
+      ...long.filter((l) => l.isOwn),
+      ...long.filter((l) => !l.isOwn),
+    ].map((l) => (long.includes(l) ? cutShort(l) : { ...l, value: cutMiddle(l.value) })),
+  };
 }
 
 /** When the line of another time is: `1d earlier`, or now. */
@@ -100,32 +122,23 @@ export function otherTime(data: FrameData | null, row: HoverRow): string {
   return after === '' ? t('chart.tooltip.now') : after;
 }
 
-/** The time labels' band under the plot, which a card below it leaves free (`ChartFrame`), CSS px. */
-const FOOT = 26;
-
-/** The height a card has over or under the plot, whichever is more, CSS px. */
-export function roomAround(host: HTMLElement | null, plot: PlotRect | null): number {
-  if (host === null || plot === null) return Infinity;
-  const top = host.getBoundingClientRect().top + plot.y;
-  return Math.max(top, globalThis.innerHeight - top - plot.height - FOOT) - 2 * space['2'];
-}
-
 /** The most and the fewest labels listed; a line, and the card without labels, CSS px. */
-const MOST = 12;
+const MOST = 14;
 const FEWEST = 3;
 const LINE = 17;
-const REST = 74;
+const REST = 90;
 
-/** How many labels a card `height` px high has room for, with `more` lines beside them. */
+/** How many labels a card has room for in a window `height` px high, with `more` lines beside them. */
 export const labelsThatFit = (height: number, more: number): number =>
   Math.max(FEWEST, Math.min(MOST, Math.floor((height - REST) / LINE) - more));
 
-const VALUE_MAX = 56;
-const VALUE_START = 28;
+const VALUE_MAX = 72;
+const LONG_MAX = 40;
 
 /** A long value without its middle: the ends are what tells paths and ids apart. */
-export function cutMiddle(value: string): string {
+export function cutMiddle(value: string, max = VALUE_MAX): string {
   const all = Array.from(value);
-  if (all.length <= VALUE_MAX) return value;
-  return `${all.slice(0, VALUE_START).join('')}…${all.slice(VALUE_START + 1 - VALUE_MAX).join('')}`;
+  if (all.length <= max) return value;
+  const start = Math.ceil((max - 1) * 0.6);
+  return `${all.slice(0, start).join('')}…${all.slice(start + 1 - max).join('')}`;
 }

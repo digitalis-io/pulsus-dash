@@ -92,6 +92,8 @@ export interface RenderBindings {
   ): void;
   /** #535: the host's emphasised series; absent = none. */
   readonly frame_set_emphasis?: (id: number, key?: string | null) => void;
+  /** T27-016: one dot on the crosshair; absent = every row's. */
+  readonly frame_set_one_dot?: (id: number, one: boolean) => void;
   frame_set_theme(id: number, theme: number): void;
   /** ADR-0100: a scene of boxes; both throw what is refused. */
   boxes_set_spec(id: number, json: string): void;
@@ -462,6 +464,9 @@ export function runRender(b: RenderBindings): void {
         break;
       case 'emphasis':
         b.frame_set_emphasis?.(m.id, m.key);
+        break;
+      case 'one-dot':
+        b.frame_set_one_dot?.(m.id, m.one);
         break;
       case 'boxes':
         try {

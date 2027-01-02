@@ -876,8 +876,8 @@ pub struct HoverOut {
     /// line nearest the pointer within [`PICK_LINE_PX`] (#535); absent for the keyboard.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lane: Option<String>,
-    /// T27-016 (#583): the row nearest the pointer's y (the click's rule, [`nearest_row`]); 2D
-    /// line pointer hovers only.
+    /// T27-016 (#583): the row nearest the pointer's y (the click's rule, [`nearest_row`]), within
+    /// [`NEAREST_PX`]; 2D line pointer hovers only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nearest: Option<String>,
     /// In 3D the lane the pointer is on (#410 part 2: a comparison layer's is not its series'):
@@ -1175,7 +1175,9 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
             let i = nearest_index(s.ref_len(), |k| s.ref_at(k), s.t_at(x))?;
             let (t_ms, rows) = s.rows_at(i);
             // T27-016 (#583): the row nearest the pointer's y, on its own axis.
-            let nearest = nearest_row(&rows, |r| s.row_y(r), y).map(|r| r.key.clone());
+            let nearest = nearest_row(&rows, |r| s.row_y(r), y)
+                .filter(|r| (s.row_y(r) - y).abs() <= NEAREST_PX)
+                .map(|r| r.key.clone());
             Some(HoverOut {
                 source: Source::Pointer,
                 t_ms,
@@ -1192,6 +1194,9 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
 
 /// How near a 2D line the pointer must be for its series to be the hovered one, CSS px (#535).
 pub const PICK_LINE_PX: f64 = 8.0;
+
+/// How far from the pointer's y the hover's `nearest` row may be drawn, CSS px (T27-016).
+pub const NEAREST_PX: f64 = 40.0;
 
 /// The first index of `n` increasing times `t(0..n)` at or after `t_ms` (`n` when none).
 fn lower_bound(n: usize, t: impl Fn(usize) -> f64, t_ms: f64) -> usize {
@@ -1330,12 +1335,39 @@ pub fn series_name(labels: &[(String, String)]) -> String {
     format!("{name}{{{}}}", body.join(", "))
 }
 
+/// Which rows have a dot on the crosshair: all, or the one the tooltip is about (T27-016 `single`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dots<'a> {
+    All,
+    One(Option<&'a str>),
+}
+
+impl<'a> Dots<'a> {
+    /// The one of `h` (TS `dotOf`): the hovered line, else the nearest row; of the keyboard the
+    /// host's emphasised series, its selected row.
+    pub fn one(h: &'a HoverOut, host: Option<&'a str>) -> Self {
+        Self::One(match h.source {
+            Source::Keyboard => host,
+            Source::Pointer => h.lane.as_deref().or(h.nearest.as_deref()),
+        })
+    }
+
+    fn has(self, key: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::One(k) => k == Some(key),
+        }
+    }
+}
+
 /// The overlay of a presentation (TS `drawOverlay`, in its order, unclipped): with a hover, the
 /// 1 px crosshair at `round(x)` (`text-muted`) and a dot of radius 2 × `chart-line` per row whose y
-/// is inside the plot (its series colour); with a box band, the band (`brush`).
+/// is inside the plot (its series colour; `dots`: of every row, or of one); with a box band, the
+/// band (`brush`).
 pub fn overlay_item(
     s: &PickSnap,
     h: Option<&HoverOut>,
+    dots: Dots<'_>,
     box_x: Option<(f64, f64)>,
     theme: Theme,
 ) -> MarkItem {
@@ -1352,7 +1384,7 @@ pub fn overlay_item(
             colour: colour(theme, ColourRole::TextMuted),
         });
         let palette = series_palette(theme);
-        for r in &h.rows {
+        for r in h.rows.iter().filter(|r| dots.has(&r.key)) {
             // Each row on its own axis (T27-006).
             let y = s.row_y(r);
             // A manual value axis can leave a value outside the plot: no dot there.

@@ -515,6 +515,15 @@ pub fn frame_set_emphasis(id: u32, key: Option<String>) {
     });
 }
 
+/// One dot on the crosshair, the tooltip's series', or every row's (T27-016). No layer build.
+#[wasm_bindgen]
+pub fn frame_set_one_dot(id: u32, one: bool) {
+    with(|e| {
+        e.dirty.insert(id);
+        e.frames.set_one_dot(id, one);
+    });
+}
+
 #[wasm_bindgen]
 pub fn frame_data_begin(id: u32) {
     with(|e| e.frames.data_begin(id));

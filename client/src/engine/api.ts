@@ -824,7 +824,7 @@ export interface TimeHoverEvent {
   readonly lane?: string;
   /**
    * T27-016 (#583): of the rows with a finite drawn value, the key of the one drawn nearest the
-   * pointer's y, each on its own axis (the click's rule); ties to the earlier row. Of bars, the
+   * pointer's y and within 40 CSS px of it, each on its own axis; ties to the earlier row. Of bars, the
    * segment under the pointer, else the nearest one; of a heatmap, its bucket. 2D pointer hovers only.
    */
   readonly nearest?: string;
@@ -1269,6 +1269,11 @@ export interface ChartFrame {
    * selection dims (the selection wins); in 3D its lane's emphasis. Absent or a no-op elsewhere.
    */
   setEmphasis?(key: string | null): void;
+  /**
+   * T27-016: only the series the tooltip is about has a dot on a line chart's crosshair (`single`), not every row.
+   * Absent or a no-op elsewhere.
+   */
+  setOneDot?(one: boolean): void;
   on<E extends keyof FrameEvents>(e: E, cb: (ev: FrameEvents[E]) => void): () => void;
   dispose(): void;
 }

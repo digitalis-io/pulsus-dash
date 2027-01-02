@@ -4,7 +4,7 @@ import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
 import { CopyHint } from './CopyHint';
-import { cutMiddle, type SeriesDetail } from './seriesDetail';
+import type { SeriesDetail } from './seriesDetail';
 
 interface SeriesDetailCardProps {
   readonly time: string;
@@ -59,7 +59,7 @@ export function SeriesDetailCard(p: SeriesDetailCardProps): JSX.Element {
         </span>
         {head !== '' && (
           <span className={cx(styles['detailName'])} data-name="">
-            {cutMiddle(head)}
+            {head}
           </span>
         )}
       </div>
@@ -80,7 +80,7 @@ export function SeriesDetailCard(p: SeriesDetailCardProps): JSX.Element {
           {listed.map((l) => (
             <div key={l.name} data-label-row={l.isOwn ? 'own' : 'shared'}>
               <span>{l.name}</span>
-              <span>{cutMiddle(l.value)}</span>
+              <span>{l.value}</span>
             </div>
           ))}
         </div>
