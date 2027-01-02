@@ -241,9 +241,10 @@ test.describe('e2e:prom-page', () => {
         row.locator('td').first().boundingBox(),
       ]);
       if (e === null || cell === null) throw new Error('not drawn');
-      // Its last letter is in the cell, on a phone with those before it that have room.
       expect(e.width).toBeGreaterThan(30);
-      expect(e.x + e.width).toBeGreaterThan(cell.x + 30);
+      // With some of its beginning before it.
+      expect(e.x).toBeGreaterThan(cell.x + 60);
+      await expect(row.locator('td')).toHaveCount(width < 480 ? 2 : 4);
       expect(e.x + e.width).toBeLessThanOrEqual(cell.x + cell.width + 1);
       expect(cell.height).toBeLessThan(40);
     });

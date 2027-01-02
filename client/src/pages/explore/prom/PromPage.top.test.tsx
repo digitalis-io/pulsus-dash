@@ -58,6 +58,44 @@ const go = async (p: Awaited<ReturnType<typeof open>>, fromMs: number, toMs: num
   });
 };
 
+it('on a phone the table has the one number that it is sorted by, Now at first', async () => {
+  let isPhone = true;
+  const heard = new Set<() => void>();
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    get matches() {
+      return q === '(width < 480px)' && isPhone;
+    },
+    addEventListener: (_: string, f: () => void) => heard.add(f),
+    removeEventListener: (_: string, f: () => void) => heard.delete(f),
+  }));
+  const wide = (on: boolean) => {
+    act(() => {
+      isPhone = !on;
+      for (const f of heard) f();
+    });
+  };
+  const heads = () =>
+    [...document.querySelectorAll('[data-row-button]')]
+      .slice(0, 1)
+      .flatMap((b) => [...(b.closest('table')?.querySelectorAll('th') ?? [])])
+      .map((th) => th.textContent);
+  try {
+    const { user } = await open(url('up'));
+    await heading('3 series');
+    expect(heads()).toEqual(['Labels', 'Now']);
+    wide(true);
+    expect(heads()).toEqual(['Labels', 'Now', 'Average', 'Highest']);
+    await user.click(screen.getByRole('button', { name: 'Highest' }));
+    wide(false);
+    expect(heads()).toEqual(['Labels', 'Highest']);
+    // By the labels it is sorted by no number.
+    await user.click(screen.getByRole('button', { name: 'Labels' }));
+    expect(heads()).toEqual(['Labels', 'Now']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('shows 60 of 412, adds them up when it is asked to, and Undo takes that back', async () => {
   const p = await open(url('stub_wide'));
   const { user, asked, q } = p;
