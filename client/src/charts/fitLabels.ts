@@ -1,6 +1,6 @@
 /**
  * How many labels the card of one series (`SeriesDetailCard`) shows in the room there is, by their drawn heights: a long
- * value takes two rows. What is left out is counted under them. It works on the page itself, between the card's drawing and
+ * value takes several rows, and none loses its end, which may be all that tells it from another. What is left out is counted under them. It works on the page itself, between the card's drawing and
  * its placing (`useReadout`), where a second rendering would come too late.
  */
 import { t } from '../i18n/t';

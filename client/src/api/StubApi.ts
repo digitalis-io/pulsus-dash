@@ -423,12 +423,15 @@ function stubLabels(timestamps: Float64Array): SeriesFrame[] {
       `value-${String(k)}-of-a-long-label-`.repeat(3).slice(0, 62);
     const labels: Record<string, string> = {
       __name__: 'stub_labels',
-      // 60 letters, of which only the last tells them apart.
-      pod: `payments-checkout-service-production-eu-west-7d9f8b6c5-x2k9${String(j)}`,
+      // Only the last letter tells them apart.
+      pod: `payments-checkout-service-production-eu-west-1-7d9f8b6c5-x2k9${String(j)}`,
       namespace: 'shop',
       id: `/runtime.slice/${'0123456789abcdef'.repeat(4)}.scope`,
       ...Object.fromEntries(
-        Array.from({ length: 30 }, (_, k) => [`label_${String(k).padStart(2, '0')}`, long(k)]),
+        Array.from({ length: 30 }, (_, k) => [
+          `app_kubernetes_io_part_${String(k).padStart(2, '0')}`,
+          long(k),
+        ]),
       ),
     };
     return { ...s, labels, key: keyHash(labels) };

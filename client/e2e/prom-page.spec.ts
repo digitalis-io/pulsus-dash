@@ -194,22 +194,21 @@ test.describe('e2e:prom-page', () => {
       const box = await frame.boundingBox();
       if (box === null) throw new Error('no chart');
       const pod = page.locator('[data-chart-tooltip] [data-label-row="own"]:not([hidden])').first();
-      /** What of the value is in its box, letter by letter. */
+      /** The value where all rows that it needs are drawn, as a copy of it has them; else that it was cut. */
       const visible = () =>
         pod
           .locator('span')
           .last()
           .evaluate((cell) => {
-            const text = cell.firstChild;
-            if (!(text instanceof Text)) return '';
-            const b = cell.getBoundingClientRect();
-            return Array.from(text.data, (c, i) => {
-              const r = document.createRange();
-              r.setStart(text, i);
-              r.setEnd(text, i + 1);
-              const at = r.getBoundingClientRect();
-              return at.top >= b.top - 1 && at.bottom <= b.bottom + 1 ? c : '';
-            }).join('');
+            const { width, height } = cell.getBoundingClientRect();
+            const copy = document.createElement('div');
+            copy.textContent = cell.textContent;
+            copy.style.cssText = `position: absolute; overflow-wrap: anywhere; width: ${String(width)}px`;
+            copy.style.font = getComputedStyle(cell).font;
+            cell.parentElement?.append(copy);
+            const needs = copy.getBoundingClientRect().height;
+            copy.remove();
+            return Math.abs(height - needs) < 1 ? cell.textContent : 'cut';
           });
       const whole = new Set<string>();
       const seen = new Set<string>();
@@ -222,7 +221,7 @@ test.describe('e2e:prom-page', () => {
       }
       expect(whole.size).toBeGreaterThan(1);
       expect([...seen].sort()).toEqual([...whole].sort());
-      for (const text of seen) expect(text).toMatch(/^payments-.*-x2k9\d$/);
+      for (const text of seen) expect(text).toMatch(/^payments-[^…]*-x2k9\d$/);
     });
 
   test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({

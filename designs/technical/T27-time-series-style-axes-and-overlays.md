@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.50-rc · 2027-01-02 |
+| **Version** | 1.51-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -329,7 +329,7 @@ columns, those that tell it from the chart's other series first, those all share
 in the middle, at most 14 and how many more there are. It names the query's letter and the metric where there are several,
 gives the value of the same line at another time where that is drawn, and says how many lines lie on it there. It stands
 beside the pointer, or over or under it in a narrow window, covering neither the pointer nor the dot, and inside the window: it lists as many labels as
-its drawn height has room for there. That series alone has a dot on the crosshair, and it is the one that stands out (T27-014) and whose row is
+its drawn height has room for there. A value MUST NOT lose its end, which may be all that tells two series apart: it wraps, and a label without room is left out. That series alone has a dot on the crosshair, and it is the one that stands out (T27-014) and whose row is
 lit, `nearest` as well as `lane`; of bars only the row is lit. `all` keeps its place and every dot.
 
 `desc` orders by value descending, `asc` ascending, both with a missing value last and equal values
@@ -669,3 +669,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.48-rc | 2027-01-02 | T27-016: `single` is one series in detail, its labels in two columns, beside the pointer, with one dot, and nothing beyond 40 px; the metrics page has it on lines, bars and heatmap; T27-014: the lines are kept as a picture under a moving pointer |
 | 1.49-rc | 2027-01-02 | T27-016: what C gives: JSON first, a label a line in the card's order, text and CSV; the format chosen last is kept |
 | 1.50-rc | 2027-01-02 | T27-016: in `single` the nearest line stands out too; the card is fitted to the room there is by its drawn height |
+| 1.51-rc | 2027-01-02 | T27-016: a value in the card keeps its end |
