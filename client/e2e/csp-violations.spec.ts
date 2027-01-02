@@ -173,7 +173,8 @@ test.describe('e2e:csp-violations (engine)', () => {
 
       await open(page, `${GALLERY_URL}${tier.query}&fault=surface`);
       const recovered = page.locator('[data-gallery-id="line-1"] [data-chart-frame]');
-      await expect(recovered.locator('[data-engine-notice]')).toBeVisible();
+      // The fault comes with the first frame, which takes a software renderer a while.
+      await expect(recovered.locator('[data-engine-notice]')).toBeVisible({ timeout: 20_000 });
       const retired = recovered.locator('canvas[data-retired]');
       await expect(retired).toHaveCount(1);
       expect(await retired.evaluate((c) => getComputedStyle(c).display)).toBe('none');

@@ -281,6 +281,18 @@ describe('engine', () => {
     expect(h.hover.at(-1)?.rows).toEqual([{ key: '0', name, colourIndex: null, value: 4 }]);
   });
 
+  it('a pointer that rests where the chart is drawn is hovered as the cover over it goes', () => {
+    const t0 = 1_000_000;
+    const ts = Array.from({ length: 10 }, (_, i) => t0 + i * 1_000);
+    const h = harness(Canvas2DEngine);
+    show(h, LINE_NONE, seriesData(seriesFrame(K(1), ts, ts)), { fromMs: t0, toMs: t0 + 9_000 });
+    h.flush();
+    expect(h.hover.filter((x) => x !== null)).toEqual([]);
+    pointer(h.canvas, 'pointerenter', 400, 100);
+    h.flush();
+    expect(h.hover.at(-1)?.rows).toHaveLength(1);
+  });
+
   it('stat: the formatted value, — for NaN, and the summary', () => {
     const h = harness(Canvas2DEngine);
     const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'time', base: 'ms' } };
@@ -623,7 +635,7 @@ describe('engine', () => {
     h.frame.dispose();
     expect(h.queued()).toBe(0);
     // The controller's 13 and the frame's `contextrestored` (#296).
-    expect(onCanvas).toHaveBeenCalledTimes(14);
+    expect(onCanvas).toHaveBeenCalledTimes(15);
     // keydown, focus (the bar chart's focus mark, ADR-0029) and focusout.
     expect(onTarget).toHaveBeenCalledTimes(3);
     expect(h.canvas.width).toBe(0);

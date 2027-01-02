@@ -148,6 +148,47 @@ describe('engine restart policy (T03 §9.2)', () => {
     expect(p.render).toHaveLength(2);
   });
 
+  it('an adapter that WebGPU gave the engine no name of has the vendor and architecture of the browser', async () => {
+    const p = await page(() => undefined);
+    const tier = (o: object) => {
+      const json = JSON.stringify([{ t: 'tier', tier: 't1', status: 1, adapter: '', ...o }]);
+      p.render[0]?.message({ t: 'events', json });
+    };
+    const shown = () => document.documentElement.dataset['dashAdapter'];
+    const asked = vi.fn(() =>
+      Promise.resolve({ info: { vendor: 'acme', architecture: 'gen-2', description: '' } }),
+    );
+    vi.stubGlobal('navigator', { gpu: { requestAdapter: asked } });
+    try {
+      tier({});
+      await flush();
+      expect(shown()).toBe('acme gen-2');
+      // Another tier came before the answer: its own name stays.
+      tier({});
+      tier({ tier: 't2', status: 2, adapter: 'llvmpipe (LLVM 20)' });
+      await flush();
+      expect(shown()).toBe('llvmpipe (LLVM 20)');
+      asked.mockRejectedValueOnce(new Error('no'));
+      tier({});
+      await flush();
+      expect(shown()).toBe('');
+      // An older browser's adapter has no `info`.
+      tier({ tier: 't2', status: 2, adapter: 'llvmpipe (LLVM 20)' });
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      asked.mockResolvedValueOnce({} as never);
+      tier({});
+      await flush();
+      await new Promise((r) => setTimeout(r));
+      process.off('unhandledRejection', unhandled);
+      expect(shown()).toBe('');
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(asked).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('device loss: a restore on another tier moves the frames to Canvas 2D; later frames use it (review r1 #3)', async () => {
     const { markSessionFailed } = await import('../failFlag');
     const p = await page(markSessionFailed);

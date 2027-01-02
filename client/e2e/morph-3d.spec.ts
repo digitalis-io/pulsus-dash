@@ -1,12 +1,12 @@
 /**
  * `e2e:morph-3d`, `e2e:morph-3d-2000`, `e2e:morph-3d-single`, `e2e:morph-3d-overlays` (#69 Part 1,
  * plan §3.6, §4.5, §4.5a, §4.6, §5; VIZ-031, VIZ-147, VIZ-085, VL-016, T27-012), on the gallery's
- * 3D set; the style pages' points and bars (#410 part 2, T27 §4.3). The engine legs run in the engine projects (`lavapipe` gated, `swiftshader` report-only);
+ * 3D set; the style pages' points and bars (#410 part 2, T27 §4.3). The engine legs run in the engine projects (`lavapipe`, `swiftshader`, and `gpu` when asked for);
  * the hooks' legs (lanes and plane alphas, `window.__dashTest`) in `probe`. The Canvas 2D leg runs
  * in the main suite on Chromium, Firefox and WebKit: the button is disabled with its reason.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { TIERS, leg, tierOf } from './engine.ts';
+import { TIERS, leg, tierOf, expectWithin } from './engine.ts';
 import { open } from './helpers.ts';
 import {
   SET_3D,
@@ -51,7 +51,7 @@ test.describe('e2e:morph-3d (engine)', () => {
       await ready(page, 'line-multi');
       await watchP(page, 'line-multi');
       const ms = await morphIn(page, 'line-multi');
-      expect(ms).toBeLessThan(MORPH_MS + 400);
+      expectWithin(info, ms, MORPH_MS + 400, 'line-multi: the morph');
       const ps = await seenP(page, 'line-multi');
       // Fluid: intermediate frames between 0 and 1.
       expect(ps.filter((p) => p > 0 && p < 1).length).toBeGreaterThan(2);
@@ -77,7 +77,7 @@ test.describe('e2e:morph-3d (engine)', () => {
         const flat = await chart(page, id).screenshot();
         await watchP(page, id);
         const ms = await morphIn(page, id);
-        expect(ms, id).toBeLessThan(MORPH_MS + 400);
+        expectWithin(info, ms, MORPH_MS + 400, `${id}: the morph`);
         const ps = await seenP(page, id);
         expect(ps.filter((p) => p > 0 && p < 1).length, id).toBeGreaterThan(2);
         // The 3D form is drawn: not the 2D picture.
@@ -137,7 +137,7 @@ test.describe('e2e:morph-3d (engine)', () => {
       await leg(info, async () => {
         await open(page, `${SET_3D}${tierOf(info).query}`);
         await ready(page, id);
-        expect(await morphIn(page, id)).toBeLessThan(MORPH_MS + 400);
+        expectWithin(info, await morphIn(page, id), MORPH_MS + 400, `${id}: the morph`);
         await entry(page, id).getByRole('slider').focus();
         await page.keyboard.press('t');
         await expect(chart(page, id)).toHaveAttribute('data-view-p', '0', { timeout: 2_000 });

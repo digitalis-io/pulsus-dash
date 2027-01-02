@@ -102,6 +102,10 @@ export class FrameController {
   private cssW = 0;
   private cssH = 0;
   private pointerAt: Point | null = null;
+  /** The pointer has moved over the drawn chart since it came: the user works it (`interacting`). */
+  private moved = false;
+  /** The pointer enters in this very task: a move in it is how it came. */
+  private enters = false;
   private keyAt: number | null = null;
   private listening = false;
   private disposed = false;
@@ -141,6 +145,7 @@ export class FrameController {
     const active = { passive: false };
     this.canvasHandlers = [
       listen('pointerdown', this.onPointerDown.bind(this)),
+      listen('pointerenter', this.onPointerEnter.bind(this)),
       listen('pointermove', this.onPointerMove.bind(this)),
       listen('pointerup', this.onPointerUp.bind(this)),
       listen('pointercancel', this.cancelPress.bind(this)),
@@ -286,13 +291,13 @@ export class FrameController {
   }
 
   /**
-   * The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair or mark, or
+   * The user is working the chart: a gesture, the pointer that moved on the plot, the keyboard crosshair or mark, or
    * the pointer over a stat's tile.
    */
   private interacting(): boolean {
     return (
       this.gesture !== null ||
-      this.pointerAt !== null ||
+      (this.pointerAt !== null && this.moved) ||
       this.keyAt !== null ||
       this.overTile ||
       this.host.focused?.() === true
@@ -529,6 +534,12 @@ export class FrameController {
     if (on) {
       this.abortGesture();
       this.setListening(false);
+      // Its leaving is not heard from here on.
+      this.pointerAt = null;
+      this.moved = false;
+      this.setZone(null);
+      this.host.hover();
+      this.releaseFollow();
     } else {
       this.setListening(
         this.spec !== null && this.spec.kind !== 'stat' && this.spec.kind !== 'geomap',
@@ -639,6 +650,7 @@ export class FrameController {
     }, WHEEL_IDLE_MS);
     // The pointer stays: hover follows it on every preview frame.
     this.pointerAt = this.zoneAt(p) === 'plot' ? p : null;
+    this.moved = true;
     this.host.hover();
     return g;
   }
@@ -772,6 +784,22 @@ export class FrameController {
     else this.canvas.dataset['zone'] = z;
   }
 
+  /** The chart came under a pointer that may not move again, as its cover went. A finger only presses. */
+  private onPointerEnter(e: PointerEvent): void {
+    this.enters = true;
+    this.deps.setTimer(() => {
+      this.enters = false;
+    }, 0);
+    if (e.pointerType === 'touch' || this.isBar() || this.pointerAt !== null) return;
+    if (this.gesture !== null || this.keyAt !== null || this.stage() === null) return;
+    const p = this.local(e);
+    const zone = this.zoneAt(p);
+    this.setZone(zone);
+    if (zone !== 'plot') return;
+    this.pointerAt = p;
+    this.host.hover();
+  }
+
   private onPointerMove(e: PointerEvent): void {
     const p = this.local(e);
     if (this.isBar()) {
@@ -783,6 +811,12 @@ export class FrameController {
       if (e.pointerId === g.pointerId) this.pressMove(g, p);
       return;
     }
+    // A browser may tell of a pointer again where it is. One that moved onto the chart enters and moves in one
+    // task, and the page's first has no movement either.
+    const rest = this.pointerAt;
+    const isStill =
+      e.movementX === 0 && e.movementY === 0 && !this.enters && rest?.x === p.x && rest.y === p.y;
+    if (this.stage() !== null && !isStill) this.moved = true;
     const zone = this.zoneAt(p);
     if (zone !== this.zone) this.setZone(zone);
     this.keyAt = null;
@@ -833,6 +867,7 @@ export class FrameController {
       this.bar?.leave();
       return;
     }
+    this.moved = false;
     this.pointerAt = null;
     this.setZone(null);
     if (this.gesture === null && this.held !== null) {

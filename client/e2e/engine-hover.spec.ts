@@ -4,7 +4,7 @@
  * (`?probe=1`). A probe frame takes synthetic pointer and key events on its canvas (the controller
  * runs on the main thread, ADR-0030); the worker picks on the presentation's f64 originals and draws
  * the overlay; `settle` waits until the worker has presented every record. Gated on `lavapipe`; the
- * `swiftshader` leg is report-only while `engine-legs.json` says so. H1b runs in the `probe`
+ * `swiftshader` leg is gated too, but for its times. H1b runs in the `probe`
  * project (the probe build): it holds the frame at the presentation of one Overlay (`freeze`), so
  * each screenshot is that presentation, never a later one.
  *
@@ -14,8 +14,8 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import type { FrameSummary, HoverEvent, SelectEvent, VisSpec } from '../src/engine/api.ts';
 import { seriesPalette } from '../src/styles/tokens.ts';
-import { decodePng, leg, liveCanvas, tierOf, type Rgba } from './engine.ts';
-import { frame, GALLERY_URL, galleryReady, open, plotOf } from './helpers.ts';
+import { decodePng, leg, liveCanvas, tierOf, type Rgba, framesReady } from './engine.ts';
+import { frame, GALLERY_URL, open, plotOf } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 10, 19, 12);
 const T1 = Date.UTC(2026, 10, 19, 13);
@@ -339,7 +339,7 @@ test.describe('e2e:engine-hover', () => {
     await leg(info, async () => {
       const tip = async (query: string): Promise<string[]> => {
         await open(page, `${GALLERY_URL}${query}`);
-        await galleryReady(page);
+        await framesReady(page);
         const f = frame(page, 'line-50');
         await f.scrollIntoViewIfNeeded();
         const plot = await plotOf(f);

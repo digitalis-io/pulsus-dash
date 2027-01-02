@@ -3,12 +3,11 @@
  * `e2e:engine-recovery` and the engine leg of `e2e:csp-violations`, in the engine web image's
  * Chromium (`make engine-e2e`), against the e2e BFFs of the fault build. Two projects (R1: Dawn
  * lists no lavapipe adapter): `lavapipe` (WebGL2 through ANGLE on the pinned Mesa: the gated tier,
- * goldens included) and `swiftshader` (WebGPU on Dawn's CPU adapter: gated functionally, goldens
- * report-only). `e2e/engine-legs.json`, if present, makes the WebGPU leg report-only. A third
+ * goldens included) and `swiftshader` (WebGPU on Dawn's CPU adapter: gated, its
+ * pictures against the native renderer's by `compareNative`, its times printed). `e2e/engine-legs.json`, if present, makes the WebGPU leg report-only. A third
  * project, `probe` (plan #68 C2a1 §3.5), runs `e2e:shim-fuzz` alone on lavapipe against the probe
  * build's BFF (`make e2e-build-probe`, port 4175); every other spec stays on the fault build.
- * `e2e:engine-camera` (plan #68 C2a2) runs on `lavapipe` (gated) and `swiftshader` (report-only
- * with the WebGPU leg) against the fault build with `?probe=1`; `bench:shim-input-cost` runs with
+ * `e2e:engine-camera` (plan #68 C2a2) runs on `lavapipe` and `swiftshader` against the fault build with `?probe=1`; `bench:shim-input-cost` runs with
  * `e2e:shim-fuzz` in `probe`, report-only. `e2e:engine-layer` (plan #68 C2c1) runs as
  * `e2e:engine-camera` does. The default legs of `e2e:mode-matrix` (plan #256 §5) use three more
  * servers: the unflagged release BFF (`make e2e-build-release`, port 4176), `vite preview` of
@@ -37,7 +36,26 @@ export const SWIFTSHADER_ARGS = [
   '--enable-unsafe-webgpu',
   '--enable-unsafe-swiftshader',
   '--use-webgpu-adapter=swiftshader',
+  // The GPU process itself on SwiftShader's Vulkan: without it no canvas can show what WebGPU drew
+  // ("A valid external Instance reference no longer exists").
+  '--enable-features=Vulkan',
+  '--use-vulkan=swiftshader',
+  '--use-angle=swiftshader',
+  '--ignore-gpu-blocklist',
 ] as const;
+/** The machine's own GPU. Not `--disable-vulkan-surface`: a WebGPU canvas stays blank with it. */
+export const GPU_ARGS = [
+  '--enable-unsafe-webgpu',
+  '--enable-features=Vulkan',
+  '--use-vulkan=native',
+  '--use-angle=vulkan',
+  '--ignore-gpu-blocklist',
+] as const;
+/** The image pins the Vulkan driver to lavapipe; the machine's own is found without the pin. */
+export function gpuEnv(): Record<string, string> {
+  const own = Object.entries(process.env).filter(([k]) => k !== 'VK_ICD_FILENAMES');
+  return Object.fromEntries(own.flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])));
+}
 
 /**
  * The cases of project `lavapipe-st` (plan #68 C2d2 §5): E1, E7, H1, H3, L1, L2, S1, S3, the
@@ -48,12 +66,14 @@ export const ST_LEGS =
 
 /** `make engine-bench` (plan #68 C2d1 §2): only project `bench`, report-only. */
 const BENCH = process.env['ENGINE_BENCH'] === '1';
+/** `make engine-e2e-gpu`: only the projects on the machine's own GPU. */
+const GPU = process.env['ENGINE_GPU'] === '1';
 
 export default defineConfig({
   testDir: 'e2e',
   // config/engineSpecs.ts (plan #263): the engine-only specs and the shared ones.
   testMatch: [...ENGINE_ONLY_SPECS, ...ENGINE_SHARED_SPECS],
-  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf|e2e:morph-3d|e2e:workspace-3d|e2e:colour-by|e2e:hover-emphasis|e2e:panel-tooltip|e2e:panel-field-overrides: |e2e:engine-kind-swap|e2e:engine-labels|e2e:text-fallback|e2e:text-dom-match|e2e:no-dom-vis|e2e:engine-boot-slow|golden:boxes|e2e:boxes|e2e:landscape/,
+  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf|e2e:morph-3d|e2e:workspace-3d|e2e:colour-by|e2e:hover-emphasis|e2e:panel-tooltip|e2e:pointer-at-rest|e2e:panel-field-overrides: |e2e:engine-kind-swap|e2e:engine-labels|e2e:text-fallback|e2e:text-dom-match|e2e:no-dom-vis|e2e:engine-boot-slow|golden:boxes|e2e:boxes|e2e:landscape/,
   retries: 0,
   workers: 2,
   reporter: [['list'], ['./e2e/engineLegsReporter.ts']],
@@ -77,7 +97,7 @@ export default defineConfig({
       },
     },
     // WebGPU on Dawn's SwiftShader adapter (R1: Dawn lists no lavapipe adapter): gated
-    // functionally, its goldens report-only.
+    // but for times, its pictures against the native renderer's (`compareNative`).
     {
       name: 'swiftshader',
       testIgnore: ['engine-shim-fuzz.spec.ts', 'no-dom-vis.spec.ts'],
@@ -136,6 +156,45 @@ export default defineConfig({
         launchOptions: { args: [...LAVAPIPE_ARGS] },
       },
     },
+    // The probe build on WebGPU: the T1 legs of `e2e:no-dom-vis`.
+    {
+      name: 'probe-webgpu',
+      testMatch: ['no-dom-vis.spec.ts'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport,
+        baseURL: 'http://localhost:4175',
+        channel: 'chromium',
+        launchOptions: { args: [...SWIFTSHADER_ARGS] },
+      },
+    },
+    // WebGPU on the machine's own GPU (`make engine-e2e-gpu`): the specs of `swiftshader` and
+    // `probe-webgpu`, gated; no pinned picture comes from it.
+    ...(GPU
+      ? [
+          {
+            name: 'gpu',
+            testIgnore: ['engine-shim-fuzz.spec.ts', 'no-dom-vis.spec.ts'],
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport,
+              channel: 'chromium',
+              launchOptions: { args: [...GPU_ARGS], env: gpuEnv() },
+            },
+          },
+          {
+            name: 'gpu-probe',
+            testMatch: ['no-dom-vis.spec.ts'],
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport,
+              baseURL: 'http://localhost:4175',
+              channel: 'chromium',
+              launchOptions: { args: [...GPU_ARGS], env: gpuEnv() },
+            },
+          },
+        ]
+      : []),
     // The frame benches (plan #68 C2d1), report-only: only with ENGINE_BENCH=1.
     ...(BENCH
       ? [

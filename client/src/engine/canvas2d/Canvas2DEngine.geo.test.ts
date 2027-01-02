@@ -84,6 +84,7 @@ const LINE_CANVAS = {
   lostpointercapture: 1,
   pointercancel: 1,
   pointerdown: 1,
+  pointerenter: 1,
   pointerleave: 1,
   pointermove: 1,
   pointerup: 1,

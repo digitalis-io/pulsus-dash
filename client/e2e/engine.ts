@@ -4,10 +4,12 @@
  * screenshots decoded to RGBA, and `dash-golden compare`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { frame, GALLERY_IDS, GALLERY_URL, galleryReady } from './helpers.ts';
+import { LEGS, REAL_ADAPTER, REPORT_ONLY, webgpuReportOnly } from './engineLegs.ts';
+import { compareWithin, type Limit } from './pixels.ts';
 import { decodePng } from './png.ts';
 
 export const ENGINE_URL = `${GALLERY_URL}&engine=wasm`;
@@ -21,8 +23,18 @@ export interface Tier {
   readonly engine: 'wasm-webgl2' | 'wasm-webgpu';
   readonly status: '1' | '2';
   readonly adapter: RegExp;
-  /** Gated pixel goldens (false: report-only). */
+  /**
+   * The native renderer's own rasteriser (lavapipe): pictures are compared as strictly as goldens.
+   */
   readonly goldens: boolean;
+  /**
+   * How many pixels may be off the native renderer's by how much (`compareNative`), from what was measured. A GPU: 5 at
+   * most. SwiftShader: 12, one pixel of an edge that fell the other way, and 6 pixels over 8 at most; the lower limit is under what the grid
+   * stands out by (13), so that a picture without it fails.
+   */
+  readonly limits: readonly Limit[];
+  /** Draws at a screen's pace, so that times are held to their limits; SwiftShader only prints them. */
+  readonly isPaced: boolean;
   /** `<html data-dash-mode>`: the shared-memory engine or the single-thread one (plan #68 C2d2). */
   readonly mode: 'mt' | 'st';
 }
@@ -34,6 +46,8 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '2',
     adapter: /llvmpipe/,
     goldens: true,
+    limits: [],
+    isPaced: true,
     mode: 'mt',
   },
   swiftshader: {
@@ -42,6 +56,22 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '1',
     adapter: /swiftshader/i,
     goldens: false,
+    limits: [
+      { over: 16, pixels: 4 },
+      { over: 8, pixels: 24 },
+    ],
+    isPaced: false,
+    mode: 'mt',
+  },
+  // A real adapter, whatever the machine has (`make engine-e2e-gpu`): never one on the CPU.
+  gpu: {
+    query: '&engine=wasm',
+    engine: 'wasm-webgpu',
+    status: '1',
+    adapter: REAL_ADAPTER,
+    goldens: false,
+    limits: [{ over: 8, pixels: 0 }],
+    isPaced: true,
     mode: 'mt',
   },
 };
@@ -67,24 +97,9 @@ export function tierOf(info: TestInfo): Tier {
 }
 
 /**
- * `engine-legs.json` (plan #68 C1 §5.1): present only when Dawn's SwiftShader cannot render in the
- * image; it makes the `swiftshader` project's failures soft, with its reason printed.
- */
-export const LEGS: { readonly webgpu?: string; readonly reason?: string } = (() => {
-  const p = new URL('engine-legs.json', import.meta.url);
-  return existsSync(p)
-    ? (JSON.parse(readFileSync(p, 'utf8')) as { webgpu?: string; reason?: string })
-    : {};
-})();
-
-/** The WebGPU leg is report-only (`engine-legs.json`). */
-export function webgpuReportOnly(): boolean {
-  return LEGS.webgpu === 'report';
-}
-
-/**
- * Runs a test body; in the `swiftshader` project with the WebGPU leg report-only, a failure is
- * printed and annotated instead of failing the test.
+ * Runs a test body; in the `swiftshader` project with the WebGPU leg report-only, a failure but of `expect.soft` is
+ * printed and annotated instead of failing the test, and counted at the end of the run
+ * (`engineLegsReporter.ts`). On a real adapter it always fails.
  */
 export async function leg(info: TestInfo, body: () => Promise<void>): Promise<void> {
   if (info.project.name !== 'swiftshader' || !webgpuReportOnly()) {
@@ -97,9 +112,40 @@ export async function leg(info: TestInfo, body: () => Promise<void>): Promise<vo
     const msg = (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
     const line = `WebGPU leg report-only (${LEGS.reason ?? 'no reason'}): ${info.title}: ${msg}`;
     console.log(line);
-    info.annotations.push({ type: 'report-only', description: line });
+    info.annotations.push({ type: REPORT_ONLY, description: line });
   }
 }
+/**
+ * A browser picture against the native renderer's of the same page. On lavapipe, which both draw on, by
+ * mean ꟻLIP ≤ 0.001 and no 8 × 8 tile above 0.05. Another rasteriser rounds its blends otherwise, over
+ * whole areas where pixels lie on each other, which a mean adds up (0.022 at most on the GPU measured):
+ * there each pixel counts, by the tier's `limits`.
+ */
+export function compareNative(
+  tier: Tier,
+  want: string,
+  got: string,
+): { code: number; out: string } {
+  if (tier.goldens) return compareImages(want, got, { max: 0.001, tileMax: 0.05 });
+  const r = compareWithin(decodePng(readFileSync(want)), decodePng(readFileSync(got)), tier.limits);
+  return { code: r.isWithin ? 0 : 1, out: r.out };
+}
+
+/** The page draws on the tier's adapter. */
+export const expectAdapter = (page: Page, tier: Tier): Promise<void> =>
+  expect(page.locator('html')).toHaveAttribute('data-dash-adapter', tier.adapter);
+
+/** The engine has drawn the frame: a key pressed on it before that is lost. */
+export const drawn = (f: Locator): Promise<void> =>
+  expect(f).toHaveAttribute('data-frame-drawn', 'true', { timeout: 20_000 });
+
+/** A time within its limit, on a tier that draws at a screen's pace; else it is printed. */
+export function expectWithin(info: TestInfo, ms: number, limit: number, what: string): void {
+  if (tierOf(info).isPaced) expect(ms, what).toBeLessThan(limit);
+  else if (ms >= limit)
+    console.log(`${info.project.name}: ${what}: ${ms.toFixed(0)} ms, over ${String(limit)}`);
+}
+
 /** The gallery entries the engine draws (line specs); the rest stay on Canvas 2D (D-ROUTE). */
 export const LINE_IDS = GALLERY_IDS.filter((id) => id.startsWith('line-'));
 export const NOTICE = 'Recovered from an error: this chart uses the basic renderer.';
@@ -123,9 +169,12 @@ export async function framesReady(page: Page): Promise<void> {
   await expect(page.locator('[data-engine-reason="boot-pending"]')).toHaveCount(0, {
     timeout: 30_000,
   });
-  // #69 Part 1: every frame drawn, its labels' lazy faces included.
+  // #69 Part 1: every frame drawn, its labels' lazy faces included. SwiftShader takes more than 15 s
+  // for the gallery's on a busy host.
+  const info = test.info();
+  const isPaced = TIERS[info.project.name] === undefined || tierOf(info).isPaced;
   await expect(page.locator('[data-chart-frame][data-frame-drawn="false"]')).toHaveCount(0, {
-    timeout: 15_000,
+    timeout: isPaced ? 15_000 : 60_000,
   });
 }
 
@@ -139,6 +188,7 @@ export function engineRequests(page: Page): string[] {
 }
 
 export { decodePng, type Rgba } from './png.ts';
+export { webgpuReportOnly } from './engineLegs.ts';
 
 /** The plot rect of a ready frame, CSS px (`data-plot`). */
 export async function plotRect(page: Page, id: string): Promise<number[]> {

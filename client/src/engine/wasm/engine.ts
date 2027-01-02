@@ -331,6 +331,18 @@ function showStatus(s: number, mode: 'mt' | 'st', adapter?: string): void {
   d['dashStatus'] = String(s);
   d['dashMode'] = mode;
   if (adapter !== undefined) d['dashAdapter'] = adapter;
+  if (s === 1 && adapter === '') void nameAdapter(d);
+}
+
+/** WebGPU gives the engine no name of its adapter; the browser says whose it is. */
+async function nameAdapter(d: DOMStringMap): Promise<void> {
+  const gpu = (navigator as { gpu?: GPU }).gpu;
+  const a = await gpu?.requestAdapter().catch(() => null);
+  // Older browsers have no `info`.
+  const info = a?.info;
+  const name = [info?.vendor, info?.architecture].filter((x) => x).join(' ');
+  // Unless another tier has come meanwhile.
+  if (d['dashStatus'] === '1' && d['dashAdapter'] === '') d['dashAdapter'] = name;
 }
 
 const ready = (s: Status | null): boolean => s !== null && (s.status === 1 || s.status === 2);
