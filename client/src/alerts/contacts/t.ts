@@ -3,7 +3,7 @@
  * only with these routes. A missing id is a type error.
  */
 import { contactsMessages } from '../../i18n/messages.contacts';
-import { fill } from '../../i18n/t';
+import { fill } from '../../i18n/start';
 
 export type ContactsMessageId = keyof typeof contactsMessages;
 

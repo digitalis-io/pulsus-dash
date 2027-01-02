@@ -1,6 +1,6 @@
 /** What the sentences of the audit log are made of (ENT-018). */
 import { auditKept, auditMessages, auditThings } from '../../../i18n/messages.audit';
-import { fill, t, type MessageId } from '../../../i18n/t';
+import { fill, t, type MessageId } from '../../../i18n/start';
 
 export type AuditTextId = keyof typeof auditMessages;
 export const tau = (id: AuditTextId, values?: Readonly<Record<string, string | number>>): string =>
@@ -34,7 +34,10 @@ export const roleName = (r: unknown): string => {
 
 /** "from 13 to 25 months": in what it is counted goes by the kind of data. */
 export const keptFor = (id: string, from: unknown, to: unknown): string =>
-  tau(id === 'eval_health' ? 'days' : id === 'alert_history' ? 'months' : 'numbers', {
-    from: String(from),
-    to: String(to),
-  });
+  tau(
+    id === 'eval_health' ? 'days' : ['alert_history', 'audit'].includes(id) ? 'months' : 'numbers',
+    {
+      from: String(from),
+      to: String(to),
+    },
+  );

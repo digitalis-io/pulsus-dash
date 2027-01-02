@@ -42,7 +42,10 @@ export function Linked({
       isPadded
       actions={<Button onPress={close}>{tau('linked.close')}</Button>}
     >
-      {e !== undefined ? (
+      {isApiError(q.error, 'notFound') ? (
+        // Also one that was there: it is hidden, or gone.
+        <p role="alert">{tau('linked.gone')}</p>
+      ) : e !== undefined ? (
         <div className={cx(rows['room'], styles['list'])}>
           <div className={cx(rows['days'])}>
             <h3 id={heading} className={cx(rows['day'])}>
@@ -53,8 +56,6 @@ export function Linked({
             </ol>
           </div>
         </div>
-      ) : isApiError(q.error, 'notFound') ? (
-        <p role="alert">{tau('linked.gone')}</p>
       ) : q.isError ? (
         <LoadFailed
           load={{

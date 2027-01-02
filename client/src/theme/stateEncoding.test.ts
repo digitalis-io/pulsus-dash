@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { messages } from '../i18n/messages.en-GB';
 import { t } from '../i18n/t';
 import { colour } from '../styles/tokens';
+import { StateColours } from './stateColours';
 import { StateEncoding } from './stateEncoding';
 
 describe('state encoding', () => {
@@ -23,8 +24,8 @@ describe('state encoding', () => {
     expect(new Set(states.map((s) => StateEncoding[s].glyph)).size).toBe(5);
     for (const s of states) {
       for (const theme of ['dark', 'light'] as const) {
-        expect(StateEncoding[s].colour[theme], `${s} ${theme}`).toBe(colour[theme][s]);
-        expect(StateEncoding[s].textColour[theme], `${s} text ${theme}`).toBe(
+        expect(StateColours[s].colour[theme], `${s} ${theme}`).toBe(colour[theme][s]);
+        expect(StateColours[s].textColour[theme], `${s} text ${theme}`).toBe(
           colour[theme][`${s}-text`],
         );
       }

@@ -1,4 +1,4 @@
-/* Alerts › Routing (#764 §4.2): #763's cards, with their 3 px edge in the contact point's hue. No
+/* Alerts › Routing (#764 §4.2): routes as panels in a section. No
    state colour but on what reaches nobody. Tokens only. */
 
 @media (width >= 1000px) {
@@ -18,11 +18,39 @@
 }
 
 .row {
-  padding-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* Which version this is. */
+.version {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+/* The fields of Try it, one below the other. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .target {
   flex-basis: 100%;
+}
+
+.open > code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Beside its picture, on as many lines as it needs. */
+.target > strong {
+  max-width: calc(100% - var(--space-16));
 }
 
 .nobody {
@@ -72,7 +100,6 @@
 .row[data-lit='true'],
 .pending {
   outline: var(--border-hairline) solid var(--accent);
-  box-shadow: var(--elevation-2);
 }
 
 .row[data-lit='false'] {
@@ -84,8 +111,6 @@
 .pending {
   gap: var(--space-3);
   padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--accent-wash), transparent 40%), var(--surface-1);
 }
 
 /* A label, its operator, its value and Remove, which lines up with the inputs. */

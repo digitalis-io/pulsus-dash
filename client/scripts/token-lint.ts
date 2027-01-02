@@ -39,7 +39,11 @@ import {
 } from './lib/tokenValue.ts';
 
 const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
-const GENERATED = new Set(['src/styles/tokens.css', 'src/styles/tokens.ts']);
+const GENERATED = new Set([
+  'src/styles/tokens.css',
+  'src/styles/tokens.ts',
+  'src/styles/measures.ts',
+]);
 const STATE_ENCODING_CSS = 'src/theme/stateEncoding.module.css';
 const UI_DIRS = /^src\/(?:app|shell|kit|pages|theme)\//;
 const AT_RULE_RULES: ReadonlySet<TokenRule> = new Set(['state-token', 'colour-literal']);

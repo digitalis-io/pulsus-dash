@@ -161,7 +161,14 @@ function Mark(): JSX.Element | null {
           <Link
             to={list}
             className={cx(styles['link'])}
-            aria-label={old === null ? text : `${text}, ${ts('mark.old', { time: old })}`}
+            aria-label={[
+              text,
+              // All that is seen of it is the time.
+              ...(room === 'bell' && first !== undefined
+                ? [tn('mark.soon', soon.length, { time: ends })]
+                : []),
+              ...(old === null ? [] : [ts('mark.old', { time: old })]),
+            ].join(', ')}
           >
             <Icon name="bell-off" className={cx(on.length > 0 && styles['bell'])} />
             {room === 'bell' ? (

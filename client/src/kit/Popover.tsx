@@ -2,7 +2,7 @@ import {
   Popover as AriaPopover,
   type PopoverProps as AriaPopoverProps,
 } from 'react-aria-components';
-import { space } from '../styles/tokens';
+import { space } from '../styles/measures';
 import styles from './Popover.module.css';
 import { cx } from './cx';
 import { lastZoomOrigin, placeZoom, zoomRect } from './zoomOrigin';

@@ -713,9 +713,10 @@ A column is there only as long as it has room (`ROOM` in `RulesPage.tsx`, by the
 **Version** go, then **Updated**, **Last evaluated**, **Links**, **Owner team** and, on a phone, **Silence**. The rule's page has all of it:
 its head says when the rule was changed and last evaluated (`data-rule-times`). **Last evaluated**, **Owner team**, **Links** and **Updated**
 grow with the page, and a text that is cut all the same is whole in its tooltip. Where a rule has the badge of its source, the columns go
-earlier (`BADGE`), and the badge stands under the title when it has no room beside it. The page keeps the set of columns and not its width
+earlier (`BADGE`), and the badge stands under the title when it has no room beside it. Under 320 px, as on a small phone or beside the open menu, **Severity** is under the state and a title wraps, whole. The page keeps the set of columns and not its width
 (`useWidth` with `atLimit`), so a resize renders the list only when a limit is crossed. The dialog of **Silence** belongs to the page
-(`SilenceDialog`), not to the row: it stays with what is typed when the column or the row goes.
+(`SilenceDialog`), not to the row: it stays with what is typed when the column or the row goes. If its button is gone as it
+closes, the focus goes to the rule in the list, to the first one, or to the search (`returnTo`).
 
 **The stub** (`src/api/stub/rules.ts`) filters as the server does (every stub rule is in the root
 folder; a board filter needs a live board of the stub), evaluates each link against its board's head
@@ -1351,7 +1352,7 @@ stub keeps no YAML reader: each `  uid: "…"` line of a known rule is `unchange
 `create`; the digest is zeros and a commit writes nothing.
 
 **The dialog.** The Rules room's **Import** (before **Export**) mounts a fresh `ImportDialog` (its
-`key` moves on every opening, so no state carries over) in a wide `ModalDialog` titled "Import
+`key` moves on every opening, so no state carries over) in a `ModalDialog` of the size `list`, as high as what it says, titled "Import
 rules". **Choose YAML file** is a `FileTrigger` (`.yaml`, `.yml`, `application/yaml`); a file over
 16 MiB (`IMPORT_MAX_BYTES`) says "Over 16 MiB." and sends nothing, else its text is previewed by a
 dry run. Selections are sequenced: each takes a token before its file is read, and a read that
@@ -1399,6 +1400,9 @@ The list and the editor of [contact points](../server/contact-points.md). How to
 | `src/pages/alerts/contacts/` | the two pages, `IntegrationCard`, `FieldControl`, `SecretField`, the side cards, the conflict and delete dialogs |
 | `src/pages/alerts/shared/` | `KindIcon`, `HealthTag`, `UsedByList`, `FormErrorSummary`, `useUnsavedGuard`, `useContactPoints`: for the routing pages too |
 | `src/i18n/messages.contacts.ts`, `src/alerts/contacts/t.ts` | the `contacts.*` strings and `tc()`, in these routes' chunks only |
+
+The list is a `listTable` in a section. Where it has less than 680 px, **Used by** and **Updated** go; the editor says both beside the
+version.
 
 ### The Health card (#765)
 
@@ -1533,6 +1537,9 @@ it go" is the server's ([destinations](../server/alert-routing.md#destinations),
 | `Pending.tsx`, `RouteForm.tsx`, `Impact.tsx` | the change being made, its preview and its save |
 | `RouteRow.tsx`, `LabelRows.tsx`, `TryIt.tsx`, `ConflictDialog.tsx` | the list, label rows, Try it, a conflict |
 
+**On the page.** The version stands in the row over the routes (`Bar`), with Import, Export and **Add route**. The routes are panels
+(`panelCard`) in a section, the muting between alerts and **Try it** sections of their own.
+
 **One change.** The page holds one change, never a draft of the tree. `applyChange` clones the policy
 and writes only the form's members; inhibition, `ownerOfOrigin`, nested routes and members this
 client does not know pass through. A new route's form starts with one message per incident.
@@ -1624,6 +1631,7 @@ again.
 
 **Time.** All that the forms draw is worked out in the zone of the form: the person's (the header's), or that of the repeat being changed, which the page then says. `when.test.ts` holds the windows against the cases of the server's own
 test. "Now" and lengths go out as `minutes`, so the server's clock counts. A time that repeats is moved from the one that was taken hold of, or the next one, never from the first of the series, which can be long over (`heldStart`, `moved`); all its weekdays move with
+A block of the week is drawn as high as its time is, and is taken hold of in no less than 24 px around it, within the day (`--hold`). The grip of its end counts in the lower third alone, also where a finger only comes near it (`edgeAt`).
 it, also by a press on a free place (`placed`). After every change its next time is in sight, which can be earlier than the one that was moved, and the form says above Save when it would hold at once
 (`atOnceText`), and until when: over all times that follow within a quarter of an hour, which the server joins (`holdsUntil`). Nothing is said, and nothing drawn, before the end that a time would have had which somebody ended:
 the server starts no other before it.
@@ -1679,9 +1687,11 @@ changes nothing.
 | A shown event missing where the answer covers its place (`reaches`: its last item, `searchedTo`, or everything without a cursor) | kept, muted: **No longer matches these filters**, and without a length, as that isn't known |
 | A shown event below that place | unchanged |
 
-**The line above the list** is always there and stays in sight while the page scrolls: what fires now with
-**Show them**, else *As of 13:03*, and on its right the new alerts that wait. So nothing it says
-covers a row or moves one.
+**The head of the list** (`Section`) stays in sight while the page scrolls: what fires now with
+**Show them**, else *As of 13:03*, and on its right the new alerts that wait (`news`). So nothing it says
+covers a row or moves one: on a phone the new alerts take the place of the title and of **Show them** until they are shown.
+Without a row to list, the same is a line above what is said instead, and *As of 13:03* is among its reasons.
+A filter that is set says its name and its value, and wraps where it is long.
 
 A row whose event is no longer told as running says **Was firing**, as it isn't known to be so now. A
 range that ends later than now (today, picked in the calendar) is sent without its end and is live
@@ -1711,7 +1721,8 @@ no Copy link on these pages.
 **From a message's link (#795).** `alertLink=missing` or `alertLink=several` in the address is a notice above the list
 ([links in alert messages](../server/alert-links.md#the-alert-that-a-link-opens)). Any filter and any new range drops it.
 
-Under 720 px the filters are in one popover and a row is three lines, by the style sheet alone.
+Under 720 px the filters are in one popover. A row has columns while the list is 1,000 px wide or more, and is three lines below that;
+as the list's own width decides (a container query), it goes by the menu being open or folded too. Both by the style sheet alone.
 
 ### The page of one alert
 
@@ -1727,6 +1738,8 @@ Three reads, each with its own loading, error and Retry (`useEvent.ts`):
 | The event | at once; every 5 s while it runs, with `If-None-Match` |
 | Its messages, the newest 20 | at once; every 5 s while it runs, for 10 min after its end and once more; then every 30 s while one of them is still being sent |
 | Its series | once the range is known; the time goes on every 30 s while it runs and the range ends now. A failed refresh of the same range leaves the chart, with the failure and Retry beside it; another range that fails says so in its place |
+
+The row over the page has **Back to the list**, **Older** and **Newer** at the left, and Share, Silence and Acknowledge at the right.
 
 The header's Refresh reads all three again, and the list of messages starts afresh with the newest 20. **Older**, **Newer** and the other steps from one alert to another put the
 focus on the head of the next. **Back to the list** goes past the ranges picked since (`list` in the entry's state).
@@ -1771,15 +1784,22 @@ outcomes are announced in a polite live region; severity is a glyph and a name, 
 
 ## Look
 
-The lists of rules and of silences, and the forms of a silence, are built of the parts of a board
-([which](query-frame.md#other-pages-of-these-parts)). What follows is the rule editor, which still draws its own cards. Cards are 8 px (`--radius-md`) on `--surface-1` with the card sheen and `--elevation-card`;
-controls 6 and 4 px; no pills; 8 px gaps and 28 px rows. The Queries card carries the accent wash;
-the Condition card's 3 px strip, the severity glyphs and the preview chip take the severity's state
-colour through `theme/stateEncoding` (`severityState`: SEV1 failing, SEV2 and SEV3 degraded, SEV4
-watch), as the preview's threshold lines do. Standalone is a muted chip, Linked (and "‹n› boards")
-the accent; a filter option's detail is mono and muted, and Show more is accent text over a hairline. The
-summary floats on `--surface-float` with `--elevation-state`; the footer is sticky on
-`--surface-float` with `--elevation-2`. Tokens only, in both themes.
+All pages under Alerts are built of the parts of a board ([which](query-frame.md#other-pages-of-these-parts)): the row over the page (`Bar`),
+with what it is about at the left and what can be done at the right, and every box a `Section` in the hue of its kind of thing
+(`alerts/hues.ts`). No style sheet of theirs draws a box of its own (`kit-surface`).
+
+- A section of a form is a `FormSection` (`alerts/shared`), its fields one below the other. The alert drawer on a board has the same.
+- The rule editor: **Condition** has the severity in its head (`SeverityTag`), in the state's colour through `theme/stateEncoding`
+  (`severityState`: SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch), as the preview's threshold lines have. The footer is sticky on
+  `--surface-float` with `--elevation-2`; the summary of errors floats on it with `--elevation-state`.
+- The contact point editor: each integration is a section that folds. What must be seen of a folded one, such as the answer of a test or
+  an error, is its `always`. The row over the page is sticky, and the heads of the sections stop below it: the page measures it
+  (`--bar-px`), as it has more lines in a narrow window.
+- The page of one alert: its head is a panel lit by its state (`panelCard` with `litCard`).
+- What lies over the whole page doesn't stand in a section, which is a layer of its own: the preview of a notification is put at the
+  end of the editor (`createPortal`).
+- Standalone is a muted chip, Linked (and "‹n› boards") the accent; a filter option's detail is mono and muted, and Show more is accent
+  text over a hairline. Tokens only, in both themes.
 
 ## Tests
 
@@ -1829,4 +1849,5 @@ A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-d
 `bench:inp-rooms` (#529); `bench:backtest-drag` (#578). Silences: `src/alerts/silences/{when,scope,words}.test.ts`, `src/api/http/silences.test.ts`,
 `src/pages/alerts/silences/{QuickSilence,SilencesPage}.test.tsx`, `e2e:silence` (`e2e/silences.spec.ts`), `golden:silences`
 (`e2e/golden-silences.spec.ts`), `e2e:alert-lists-room` (`e2e/alert-lists-room.spec.ts`), `golden:alert-rules`
-(`e2e/golden-alert-rules.spec.ts`) and L36 of the [keyboard script](README.md#keyboard-coverage).
+(`e2e/golden-alert-rules.spec.ts`), `golden:alert-pages`
+(`e2e/golden-alert-pages.spec.ts`) and L36 of the [keyboard script](README.md#keyboard-coverage).

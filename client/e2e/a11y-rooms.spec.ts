@@ -21,6 +21,7 @@ import {
   openUserMenu,
   SHELL_PAGES,
 } from './helpers.ts';
+import { contactSeeds, seedContacts } from './contactSeeds.ts';
 import { ruleSeeds, seedRules } from './ruleSeeds.ts';
 import { seedSilences } from './silenceSeeds.ts';
 
@@ -270,6 +271,27 @@ test.describe('e2e:a11y-rooms axe', () => {
       await open(page, '/t/demo/alerts/silences');
       await expect(page.locator('[data-silence]')).toHaveCount(6);
       await clean();
+      await seedContacts(page);
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await open(page, '/t/demo/alerts/contact-points');
+        await expect(page.locator('tbody tr')).toHaveCount(contactSeeds.length);
+        await clean();
+        await open(page, '/t/demo/alerts/routing');
+        await expect(page.locator('[data-route]')).toHaveCount(5);
+        await clean();
+      }
+      // The pages of one thing: a contact point with its forms open, and a rule, whose link in a sentence is no target by itself.
+      await open(page, '/t/demo/alerts/contact-points/payments');
+      for (const more of await page.locator('[data-integration] h3 button').all()) {
+        await more.click();
+      }
+      await clean();
+      await open(page, '/t/demo/alerts/rules');
+      await page.locator('[data-rule-row] a').first().click();
+      await expect(page.locator('[data-rule-yaml]')).toBeVisible();
+      expect(await seriousViolations(page)).toEqual([]);
+      expect(await smallTargets(page, 'p')).toEqual([]);
     });
   }
 

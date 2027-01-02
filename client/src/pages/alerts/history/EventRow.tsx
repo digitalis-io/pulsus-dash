@@ -15,6 +15,7 @@ import { preloadRoute } from '../../../app/routeModules';
 import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import litRow from '../../../kit/row.module.css';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { SilenceButton } from '../silences/SilenceButton';
 import styles from './History.module.css';
@@ -138,11 +139,17 @@ export function EventRow(p: EventRowProps): JSX.Element {
   const text = (n: string): string => `${n}=${e.labels[n] ?? ''}`;
   const running = e.end === undefined;
   const [all, setAll] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
   const rest = names.length - LABELS;
   return (
     <div
+      ref={row}
       role="row"
-      className={cx(styles['row'], StateEncoding[healthOf(e)].className)}
+      className={cx(
+        styles['row'],
+        running && !gone && litRow['lit'],
+        StateEncoding[healthOf(e)].className,
+      )}
       data-event={key}
       data-running={running && !gone ? '' : undefined}
       data-severity={e.state === 'firing' ? e.severity : undefined}
@@ -246,6 +253,7 @@ export function EventRow(p: EventRowProps): JSX.Element {
       <div role="gridcell" className={cx(styles['silence'])}>
         <SilenceButton
           as="row"
+          returnTo={() => row.current}
           isOver={!running || gone || e.rule.deleted}
           target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
         />

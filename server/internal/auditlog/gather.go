@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	// gatherEvery is how often refusals are written, writeWithin how long that may take.
-	gatherEvery, writeWithin = 5 * time.Minute, 30 * time.Second
+	// gatherEvery is how often refusals are written, writeWithin how long that may take: less, so that one write has ended before the next is due.
+	gatherEvery, writeWithin = time.Minute, 30 * time.Second
 	// named is how many people or tokens get an entry of their own, for each action and write.
 	named = 10
 	// keptAddresses is how many are counted of each person or token, shownAddresses how many an entry has.
@@ -97,7 +97,7 @@ func (g *Gatherer) Note(r core.Refusal) {
 	t.addresses.add(r.Address)
 }
 
-// Run writes every 5 minutes until ctx ends. What was counted since then is for a last Write.
+// Run writes every minute until ctx ends. What was counted since then is for a last Write.
 func (g *Gatherer) Run(ctx context.Context) {
 	t := time.NewTicker(g.every)
 	defer t.Stop()

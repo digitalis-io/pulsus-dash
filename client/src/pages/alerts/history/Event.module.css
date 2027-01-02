@@ -1,6 +1,6 @@
-/* The page of one alert (#792 §4.2; VL-003, VL-004, VL-007). The head is lit by the alert's state: in its
-   severity's health while it runs, in green only after a recovery, and with a trace of its health after any other end. The
-   colour comes only from StateEncoding. Tokens only. */
+/* The page of one alert (#792 §4.2; VL-003, VL-004, VL-007). The head is a panel lit by the alert's state: in its severity's health
+   while it runs, in green only after a recovery, and with a trace of its health after any other end. The colour comes only
+   from StateEncoding. Tokens only. */
 
 .page {
   gap: var(--space-3);
@@ -9,54 +9,18 @@
 /* ---- The head ---- */
 
 .head {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
   gap: var(--space-3);
-  overflow: hidden;
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
 }
 
-.head::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--space-1);
-  background: var(--hairline);
-  content: '';
-}
-
-.head[data-running]::before,
-.head[data-recovered]::before,
-.head[data-cut]::before {
-  background: var(--state-colour);
-}
-
-/* The light of what runs: from its rail over the head, and a glow at its corner. */
-.head[data-running]::after,
-.head[data-recovered]::after,
-.head[data-cut]::after {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(circle at 0 0, var(--state-colour), transparent 38%),
-    linear-gradient(90deg, var(--state-colour), transparent 60%);
-  content: '';
-  opacity: var(--opacity-tag);
-  pointer-events: none;
-}
-
+/* The light of its state is by its severity, as in the history. */
 .head[data-running][data-severity='SEV1']::after {
   opacity: var(--opacity-area);
 }
 
-.head[data-running]:not([data-severity])::after,
-.head[data-recovered]::after {
-  opacity: var(--opacity-threshold-area);
+.head[data-running][data-severity='SEV4']::after,
+.head[data-running]:not([data-severity])::after {
+  opacity: var(--opacity-section-tint);
 }
 
 /* It ended, but not by itself: a trace of what it was is left. */
@@ -174,38 +138,6 @@
   font-weight: var(--font-weight-medium);
 }
 
-.beside {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  margin-inline-start: auto;
-}
-
-.beside .step {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--size-control);
-  padding: 0 var(--space-3);
-  border: var(--border-hairline) solid var(--border-control);
-  border-radius: var(--radius);
-  background: var(--control);
-  box-shadow: var(--elevation-1);
-  color: var(--text);
-  font-weight: var(--font-weight-medium);
-  text-decoration: none;
-}
-
-.beside .step:hover {
-  background: var(--control-hover);
-}
-
-.beside .step:focus-visible,
-.go:focus-visible {
-  outline: var(--size-focus-ring) solid var(--focus);
-  outline-offset: var(--size-focus-offset);
-}
-
 .stale {
   margin: 0;
 }
@@ -216,7 +148,7 @@
 
 .middle {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-3) var(--space-6);
   align-items: start;
 }
@@ -252,8 +184,7 @@
 .summary,
 .description,
 .quiet,
-.told,
-.nothingText {
+.told {
   margin: 0;
 }
 
@@ -262,25 +193,18 @@
   font-weight: var(--font-weight-medium);
 }
 
-.ack {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: center;
-  justify-content: flex-end;
-}
-
 .ackText {
   color: var(--text-muted);
+  font-size: var(--font-size-sm);
 }
 
-.ack[data-acked='true'] .ackText {
+.ackText[data-acked='true'] {
   color: var(--text);
   font-weight: var(--font-weight-medium);
 }
 
 .ackNote {
-  flex-basis: 100%;
+  margin: 0;
   text-align: end;
 }
 
@@ -313,30 +237,6 @@
 }
 
 /* ---- The cards ---- */
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-.cardHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: var(--size-control);
-}
-
-.cardHead h2 {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-}
 
 .plot {
   position: relative;
@@ -490,26 +390,13 @@
   margin: 0;
 }
 
-.old,
-.nothing {
+.old {
   display: flex;
   gap: var(--space-2);
   align-items: center;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-.nothing {
-  flex-direction: column;
-  align-items: flex-start;
-  padding: var(--space-6);
-}
-
-.nothingText {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+  background: var(--surface-2);
 }
 
 /* ---- Narrow: one column, whom it was told to before what happened ---- */
@@ -536,18 +423,6 @@
 
   .cards > :last-child {
     order: 2;
-  }
-
-  .ack {
-    justify-content: flex-start;
-  }
-
-  .ackNote {
-    text-align: start;
-  }
-
-  .beside {
-    margin-inline-start: 0;
   }
 }
 

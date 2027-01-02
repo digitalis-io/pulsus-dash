@@ -8,9 +8,9 @@
  * spec) has no twin: the client reads only its own schema.
  */
 import type { BoardSpec, RuleLinkReason } from '../../api/types';
-import { allPanels } from '../../boards/editorState';
+import { allPanels } from '../../boards/allPanels';
 import { panelQueries } from '../../boards/panelQueries';
-import { isDataPanel } from '../../widgets/spec';
+import { isDataPanel } from '../../widgets/kinds';
 import type { RuleLink } from '../spec';
 import { queryHash, type HashQuery } from './hash';
 

@@ -6,7 +6,7 @@
  * nothing, it collapses.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';

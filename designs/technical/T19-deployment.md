@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-12-31 |
+| **Version** | 1.23-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -482,6 +482,8 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
   none, per converge run); the error record `retention_drop_held` when leaves are held while a
   change has been converging for more than 7 days. Operators alert on that record, or on held
   leaves with a pending age over 7 days ([T11](T11-postgres-schema.md) T11-008, T11-010).
+  `dash_retention_audit_held_months` and the record `audit_drop_waits`: months of the audit log that
+  are due, and wait as the database's clock may have jumped (#992).
 
 #### T19-018 — Metrics only on the admin port
 **MUST** — The Prometheus `/metrics` endpoint MUST be exposed only on a separate admin port
@@ -793,3 +795,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.20-rc | 2026-12-31 | §4.7 the memory of reads of traces |
 | 1.21-rc | 2026-12-31 | §4.7 traces being read: with their room to work |
 | 1.22-rc | 2026-12-31 | T19-020 the server's own profiles, off by default; T19-011 and T19-012 name them; §4.9 `[selftelemetry]` has `url` |
+| 1.23-rc | 2027-01-01 | #992: §4.10 `dash_retention_audit_held_months`, `audit_drop_waits` |

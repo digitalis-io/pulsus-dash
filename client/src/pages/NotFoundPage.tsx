@@ -3,7 +3,7 @@
  * `NotFoundPage` is the whole page for an unknown tenant or path.
  */
 import { Link, useParams } from 'react-router';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { usePageTitle } from '../shell/PageTitle';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';

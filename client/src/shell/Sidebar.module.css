@@ -290,6 +290,12 @@
     forced-color-adjust: none;
     color: HighlightText;
   }
+
+  .boards > [aria-current='page'] + .tools > .tool {
+    forced-color-adjust: none;
+    border-color: HighlightText;
+    color: HighlightText;
+  }
 }
 
 /* Board rows without a mark: the title lines up with the labels of the rows with icons. */

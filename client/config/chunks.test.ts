@@ -82,6 +82,9 @@ describe('unit:initial-chunk-group', () => {
     expect(hit('/r/client/src/pages/alerts/contacts/Contacts.module.css')).toBe(true);
     expect(hit('/r/client/src/pages/alerts/contacts/ContactPointEditorPage.tsx')).toBe(false);
     expect(hit('/r/client/src/i18n/messages.routing.ts')).toBe(false);
+    // What these import, the kit's section and fields, a board loads too.
+    expect(hit('/r/client/src/pages/alerts/shared/FormSection.tsx')).toBe(false);
+    expect(hit('/r/client/src/pages/alerts/shared/SeverityTag.tsx')).toBe(false);
   });
 });
 

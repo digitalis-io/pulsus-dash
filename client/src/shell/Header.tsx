@@ -20,7 +20,7 @@ import { UserMenu } from './UserMenu';
 import { useQuiet } from './useQuiet';
 import { useShellRoute } from './useShellRoute';
 import styles from './Header.module.css';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 

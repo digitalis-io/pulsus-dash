@@ -4,8 +4,8 @@
  * and a new draft's footer with Save paused. The first baselines were checked against mockup 50
  * (`designs/mockups/50-standalone-rule-editor*.svg`). The page's clock is fixed at the end of the
  * transcripts' hour, so the backtest's window (it ends when the editor opens) is the same on every
- * run. Besides the pixels: the Condition card's 3 px strip is `--failing`, the cards carry the card
- * elevation and the footer is sticky. Chromium only (pixel goldens, T05-005).
+ * run. Besides the pixels: the condition has the severity in its head and the footer is
+ * sticky. Chromium only (pixel goldens, T05-005).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -109,23 +109,8 @@ test.describe('golden:rule-editor (fake)', () => {
         // After the app has mounted: its own theme setting runs on mount.
         await theme(page, t);
         await page.waitForTimeout(300);
-        const strip = page.locator('[data-condition-strip]');
-        expect(await strip.evaluate((el) => getComputedStyle(el).height)).toBe('3px');
-        const failing = await page.evaluate(() =>
-          getComputedStyle(document.documentElement).getPropertyValue('--failing').trim(),
-        );
-        const stripColour = await strip.evaluate((el) => getComputedStyle(el).backgroundColor);
-        const probe = await page.evaluate((c) => {
-          const d = document.createElement('div');
-          d.style.backgroundColor = c;
-          document.body.append(d);
-          const v = getComputedStyle(d).backgroundColor;
-          d.remove();
-          return v;
-        }, failing);
-        expect(stripColour).toBe(probe);
-        const card = page.locator('[data-rule-card]').first();
-        expect(await card.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+        // The condition says the severity in its head.
+        await expect(page.locator('[data-rule-card] [data-severity="SEV1"]')).toBeVisible();
         const footer = page.locator('[data-rule-footer]');
         expect(await footer.evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
         // The whole page in the viewport, so the sticky footer sits at its foot.

@@ -15,7 +15,10 @@ describe('unit:relabel-parts', () => {
     ['WEB-1', '(?i)(web).*', '$1', 'WEB'],
     // Nobody can tell here.
     ['web-1', '\\Qweb\\E.*', '$1', undefined],
-    ['web-1', '[[:alpha:]]+-1', '$1', undefined],
+    ['web-1', '\\pL+.*', '$1', undefined],
+    ['web-1', '([[:alpha:]]+)-1', '$1', 'web'],
+    ['web-a-b-c', '(?:([a-z]+)-?){4}', '$1', 'c'],
+    ['web\n1', '(.*)', '$1', 'web\n1'],
   ])('%s, %s, %s', (value, pattern, write, want) => {
     expect(relabelled(value, pattern, write)).toBe(want);
   });

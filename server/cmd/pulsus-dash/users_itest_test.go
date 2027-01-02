@@ -129,13 +129,16 @@ func TestUsersCommand(t *testing.T) {
 			want("an unknown role", cmd("", nil, "users", "set-role", "--email", adaMail, "--role", "root"), 1, "", "unknown role")
 			want("nobody", cmd("", nil, "users", "set-password", "--email", "x@example.org", "--password-stdin"), 1, "", "no such user")
 			want("a new password", cmd("a quite other sentence", nil, "users", "set-password", "--email", adaMail, "--password-stdin"), 0, "set the password of ada@example.org", "")
+			want("nobody to unlock", cmd("", nil, "users", "unlock", "--email", "x@example.org"), 1, "", "no such user")
+			want("unlock without an e-mail", cmd("", nil, "users", "unlock"), 2, "", "--email is required")
+			want("unlock", cmd("", nil, "users", "unlock", "--email", "ADA@example.org"), 0, "forgot the wrong passwords for ada@example.org", "")
 			want("status", cmd("", nil, "sign-in", "status"), 0, "active administrators with a password of their own: 1", "")
 			r := cmd("", nil, "users", "list")
 			lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
 			if len(lines) != 3 || !strings.HasPrefix(lines[1], "ada@example.org  Ada Okafor  admin   active  own") || !strings.HasPrefix(lines[2], "ben@example.org  Ben Ito     viewer") {
 				t.Errorf("the list:\n%s", r.stdout)
 			}
-			if got := storetest.QueryString(t, db.SuperURL, "SELECT string_agg(action || ' ' || actor_kind, ', ' ORDER BY at) FROM audit_events WHERE resource_kind = 'user'"); got != "user.create system, user.create system, user.create system, user.update system, user.password_reset system" {
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT string_agg(action || ' ' || actor_kind, ', ' ORDER BY at) FROM audit_events WHERE resource_kind = 'user'"); got != "user.create system, user.create system, user.create system, user.update system, user.password_reset system, user.unlock system" {
 				t.Errorf("audit: %s", got)
 			}
 			for what, secret := range map[string]string{"a password": adaPass, "Ben's": benPass, "a new password": "quite other", "a hash": "argon2id", "the database's password": "password="} {

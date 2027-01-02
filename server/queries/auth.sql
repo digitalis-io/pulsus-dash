@@ -47,6 +47,13 @@ UPDATE users SET display_name = $3, role = $4, active = $5, etag = etag + 1 WHER
 -- name: TouchUser :exec
 UPDATE users SET etag = etag + 1 WHERE org_id = $1 AND id = $2;
 
+-- LockSignInKeys comes before the counters' rows, in the order of the keys, for whoever makes or changes them: transaction-scoped advisory locks on
+-- 'pulsus.signin:' ‖ org ‖ ':' ‖ key. The rows alone don't keep an order, since a success deletes some of them: who waited for one of those would make it
+-- anew while holding the later ones. ClearAccountFailures needs none: it makes no row, and takes those it finds in the same order.
+-- name: LockSignInKeys :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.signin:' || sqlc.arg(org_id)::uuid::text || ':' || encode(x.k, 'hex'), 0))
+FROM (SELECT unnest(sqlc.arg(keys)::bytea[]) AS k ORDER BY 1) AS x;
+
 -- InsertSignInFailures makes missing counters at zero; account is null for an address's.
 -- name: InsertSignInFailures :exec
 INSERT INTO sign_in_failures (org_id, key, account, failures, first_at, next_at)

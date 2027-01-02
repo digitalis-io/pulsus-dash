@@ -54,7 +54,7 @@ Press **/** anywhere on the page to go to the box, type, and press **Enter**.
 
 ## Text in the lines
 
-On top of the page is an empty row to type in: write what to look for and press **Enter**. It becomes a chip below, such as "contains timeout", and the row is empty for the next one. So the lines keep their room, however many texts you add. Click a chip to change it: it opens in the place of the empty row. What is found is lit in the lines; where it is further right than you can see, scroll, wrap the lines or open one. What a pattern finds is lit only when the pattern is a plain list of texts, such as `timeout|refused`; the lines are the right ones either way.
+On top of the page is an empty row to type in: write what to look for and press **Enter**. It becomes a chip below, such as "contains timeout", and the row is empty for the next one. So the lines keep their room, however many texts you add. Click a chip to change it: it opens in the place of the empty row. What is found is lit in the lines; where it is further right than you can see, scroll, wrap the lines or open one. What a pattern finds is lit too, unless the pattern has something rare, such as `\p{Greek}`, or is very large; the lines are the right ones either way.
 
 | Choose | You get lines |
 |---|---|

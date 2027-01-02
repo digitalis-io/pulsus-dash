@@ -3,7 +3,8 @@
  * shape alone, whatever wrote the line (logfmt, JSON, an access log). The parts join back to the line.
  */
 import { createContext } from 'react';
-import { plainTexts } from '../security/patternShape';
+import { matcherOf } from '../security/matcher';
+import { textOf } from '../security/plainText';
 
 export type PartKind = 'key' | 'value' | 'number' | 'time' | 'bad' | null;
 /** The colours that a program gives its text in a terminal, by their number there: red is 1, cyan 6. */
@@ -20,10 +21,20 @@ export interface LinePart {
   readonly ink?: Ink;
 }
 
-/** What is looked for, in so many letters of a line. */
+type Places = readonly (readonly [number, number])[];
+
+/** What is looked for. */
 export interface Lit {
-  readonly finds: readonly RegExp[];
-  readonly upTo: number;
+  /** Its places in a line, from left to right. */
+  readonly placesIn: (line: string) => Places;
+  /**
+   * For a row that is drawn: where there was no time for all of its line, `again` is called in one of the next frames, when its
+   * places are known, first for those in sight. What it gives back calls that off.
+   */
+  readonly later: (line: string, el: InSight, again: () => void) => (() => void) | undefined;
+}
+interface InSight {
+  getBoundingClientRect(): Pick<DOMRect, 'top' | 'bottom'>;
 }
 
 /** What to light in the lines: what a page's query looks for. */
@@ -46,8 +57,11 @@ const WHOLE: Most = { text: 8_000, parts: 600, all: 4_000 };
 const MOST_MARKS = 40;
 /** What is looked for is found in more of it. */
 const MOST_SEARCHED = 20_000;
-/** In fewer where it has many letters itself: at each place all of them may be compared. */
-const MOST_COMPARED = 2_000_000;
+/** Steps of the matcher: for one line, and for all that are drawn at once, which is some 20 ms. */
+const MOST_STEPS = 300_000;
+const MOST_STEPS_DRAWN = 2_000_000;
+/** Lines whose places are kept. */
+const MOST_KNOWN = 1_000;
 
 const KINDS = ['time', 'key', 'bad', 'value', 'value', 'bad', 'number'] as const;
 // No part may be tried again from each letter of a long run: names have an end, and a quoted text begins at no quote inside one.
@@ -80,26 +94,88 @@ export interface LitAsk {
   readonly texts: readonly string[];
 }
 
-/**
- * What to look for; null when there is nothing. Of the patterns only those that are a list of texts: the source's engine can't
- * explode, the browser's can.
- */
+/** What to look for; null when there is nothing. A pattern that isn't known here lights nothing. */
 export function litOf(asks: readonly LitAsk[]): Lit | null {
-  const all = asks.flatMap((a) =>
-    a.texts.flatMap((x) => {
-      if (!a.isPattern)
-        return x === ''
-          ? []
-          : [{ source: x.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), anyCase: a.anyCase }];
-      const texts = plainTexts(x);
-      return texts === null ? [] : [{ ...texts, anyCase: a.anyCase || texts.anyCase }];
-    }),
-  );
-  if (all.length === 0) return null;
-  const letters = all.reduce((n, { source }) => n + source.length, 0);
+  const of = (isPattern: boolean) => asks.filter((a) => a.isPattern === isPattern);
+  // Texts first: they are quick, whatever stands beside them.
+  const finds = [
+    ...of(false).flatMap((a) => a.texts.filter((x) => x !== '').map((x) => textOf(x, a.anyCase))),
+    ...of(true).flatMap((a) =>
+      a.texts.flatMap((x) => {
+        const m = x === '' ? 'wrong' : matcherOf(x, { anyCase: a.anyCase, isCore: true });
+        return typeof m === 'string' ? [] : [m];
+      }),
+    ),
+  ];
+  if (finds.length === 0) return null;
+  let left = MOST_STEPS_DRAWN;
+  /** A row asks each time that it is drawn, and again when it was found later. */
+  const known = new Map<string, Places>();
+  /** Those for which there was no time. */
+  const open = new Set<string>();
+  let isAsked = false;
+  const waiting = new Map<() => void, { readonly line: string; readonly el: InSight }>();
+
+  const placesIn = (line: string): Places => {
+    const before = known.get(line);
+    if (before !== undefined) return before;
+    // What is drawn together is drawn before this comes.
+    if (left === MOST_STEPS_DRAWN)
+      queueMicrotask(() => {
+        left = MOST_STEPS_DRAWN;
+      });
+    const most = Math.min(MOST_STEPS, left);
+    const budget = { left: most };
+    const places = finds
+      .flatMap((m) => m.places(line, MOST_SEARCHED, MOST_MARKS, budget))
+      .sort((a, b) => a[0] - b[0]);
+    left -= most - Math.max(0, budget.left);
+    if (budget.left < 0 && most < MOST_STEPS) {
+      open.add(line);
+      return places;
+    }
+    open.delete(line);
+    if (known.size >= 2 * MOST_KNOWN) known.clear();
+    known.set(line, places);
+    return places;
+  };
+
+  const ask = (): void => {
+    if (isAsked) return;
+    isAsked = true;
+    requestAnimationFrame(next);
+  };
+  const next = (): void => {
+    isAsked = false;
+    left = MOST_STEPS_DRAWN;
+    // What is found now is kept until it is drawn.
+    known.clear();
+    let found = 0;
+    const isSeen = ({ el }: { readonly el: InSight }) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return bottom > 0 && top < window.innerHeight;
+    };
+    const all = [...waiting].map((w) => ({ w, seen: Number(isSeen(w[1])) }));
+    for (const { w } of all.sort((a, b) => b.seen - a.seen)) {
+      const [again, { line }] = w;
+      placesIn(line);
+      if (open.has(line) || ++found > MOST_KNOWN) break;
+      waiting.delete(again);
+      again();
+    }
+    if (waiting.size > 0) ask();
+  };
+
   return {
-    finds: all.map(({ source, anyCase }) => new RegExp(source, anyCase ? 'gi' : 'g')),
-    upTo: Math.min(MOST_SEARCHED, Math.floor(MOST_COMPARED / letters)),
+    placesIn,
+    later: (line, el, again) => {
+      if (!open.has(line)) return undefined;
+      waiting.set(again, { line, el });
+      ask();
+      return () => {
+        waiting.delete(again);
+      };
+    },
   };
 }
 
@@ -186,19 +262,7 @@ export function linePartsOf(
   /** All of it shows. */
   isWhole = false,
 ): readonly LinePart[] {
-  const marks: (readonly [number, number])[] = [];
-  const searched = line.slice(0, lit?.upTo);
-  for (const find of lit?.finds ?? []) {
-    let n = 0;
-    for (const m of searched.matchAll(find)) {
-      const end = m.index + m[0].length;
-      // At the cut nobody knows how it goes on.
-      if (end === searched.length && end < line.length) break;
-      marks.push([m.index, end]);
-      if (++n >= MOST_MARKS) break;
-    }
-  }
-  marks.sort((a, b) => a[0] - b[0]);
+  const marks = lit?.placesIn(line) ?? [];
   const parts: LinePart[] = [];
   let next = 0;
   for (const { from, to, ...how } of stretchesOf(line, isWhole ? WHOLE : IN_SIGHT)) {
