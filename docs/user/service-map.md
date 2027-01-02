@@ -1,6 +1,6 @@
 # The service map
 
-Who calls whom among the requests of a time, how often, how many of the calls fail, and how long they take against the day before. It is **Service map** in the left menu, under *Query*. For developers: [the map of calls](../client/traces.md#the-map-of-calls).
+Who calls whom among the requests of a time, how often, how many of the calls fail, and how long they take against the day before. It is **Service map** in the left menu, between *Boards* and *Query*. For developers: [the map of calls](../client/traces.md#the-map-of-calls).
 
 ## What you see
 

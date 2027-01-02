@@ -50,6 +50,7 @@ export const startMessages = {
   'nav.openMenu': 'Open menu',
   'nav.closeMenu': 'Close menu',
   'nav.width': 'Sidebar width',
+  'nav.boardsHeight': 'Height of the boards',
   'nav.fitNames': 'Show whole names',
 
   'sidebar.dataSource': 'Data source: {slug}',

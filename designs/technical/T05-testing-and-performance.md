@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.320-rc · 2027-01-02 |
+| **Version** | 1.321-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -807,7 +807,8 @@ the merge train), nightly (release blocker).
 | `unit:query-frame` | SRF-093, T09 §4.12: the metrics page on the stub: lists fold by their arrow and by `\`; a search opens what it finds in; no sign acts in a text field, AltGr; Undo and Redo; a board's filters stay in sight; the words of 13 queries |
 | `unit:query-sheet` | SRF-093: the lists as a sheet close by Esc, also right after a press that takes the pressed button away |
 | `unit:lists-width` | SRF-093: the lists of the query pages: one width for all, kept, dragged and given up; whole names by the button, a double click and Enter, wider for longer ones; no button in the sheet |
-| `unit:width-edge`, `unit:widths` | SRF-093, IA-021: the edge of a column by pointer and by keys; its two widths as they are kept, broken or without a storage |
+| `unit:width-edge`, `unit:widths` | SRF-093, IA-021: the edge of a column, and the lower edge of an area, by pointer and by keys; its two widths as they are kept, broken or without a storage |
+| `unit:boards-height` | IA-021: the boards' own height in the menu: kept as a drag ends, held to the window without being forgotten, given up; none in the collapsed menu |
 | `unit:query-of-all` | SRF-093: a list says of how many only for the same source, time and attribute, and when all that it has were among them |
 | `unit:start-imports` | PRF-033: the start of the app and the list of boards import neither the rules of boards nor the matcher of patterns |
 | `unit:kit-surface` | T08 §4.7: boxes and heads of sections outside of the kit are reported, but for the listed files; a listed one without need of it too; a card in pieces; a class taken from a listed sheet; the length of the lists |
@@ -1245,6 +1246,7 @@ the merge train), nightly (release blocker).
 | `e2e:logs-open` | T09-030: lines at once, wide and on a phone, a text, a label, Clear, an alert with the sentence, no serious fault; on the server a text written before the query is there. Chromium | PR | yes |
 | `e2e:saved-queries` | On the real server, on each query page: saved, there after a reload, found and opened with the same address; by keys alone; Back behind the dialog; the search box of the log page is at least 190 px wide from 360 to 1440 px with the menu open and closed, and a long name, its state and a refusal are readable from 700 px up; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
 | `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
+| `e2e:boards-height` | IA-021: the line under the boards by pointer and by keys: the boards get the room, the rest scrolls, the footer stays; after a reload, in lower windows and back; no press taken from the rows beside it; dragging a board; none in the collapsed menu and on a phone | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none, a drag over a folder that takes it and one that can't, the filter; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
 | `perf:board-tree-filter` | #877: Typing in the filter over 600 boards, first a letter that all have, and clearing it pass the same check | PR | yes |
@@ -2543,3 +2545,4 @@ Meta-testing:
 | 1.318-rc | 2027-01-01 | §7.1 `ci:dep-audit`: the words and colours of the pages are not in the initial JS |
 | 1.319-rc | 2027-01-02 | §7.1 `e2e:silence-block` |
 | 1.320-rc | 2027-01-01 | §7.1 adds `unit:lists-width`, `unit:width-edge`, `unit:widths`; `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts` and `e2e:query-frame` follow the chips and the width of the lists |
+| 1.321-rc | 2027-01-02 | §7.1 adds `unit:boards-height` and `e2e:boards-height`; `unit:width-edge` has the lower edge of an area |

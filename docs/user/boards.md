@@ -21,6 +21,12 @@ While names are whole, the sidebar widens by itself when you open a folder with 
 window. Dragged almost to the left, it collapses. With the keyboard, go to the edge with Tab: the arrow keys move it, and Enter
 switches. The width is kept in this browser.
 
+**More room for the boards.** Drag the line under the list of boards, above **Service map**, down or up. The boards then keep that height, and
+the entries below them scroll in what is left; **Admin**, the data source and **Collapse sidebar** stay where they are. A double click on the line
+goes back to the usual height. With the keyboard, go to the line with Tab: **↑** and **↓** move it (with Shift in bigger steps), **Home** and
+**End** make the list as low or as high as it can be, and **Enter** goes back. The height is kept in this browser. A lower window shows less of it, and
+all of it again once it is higher. The collapsed sidebar and the phone's menu have no such line.
+
 **On a phone** the page has the whole screen. The button at the top left opens the menu over it; choosing a page, a tap beside the
 menu or its **✕** closes it.
 

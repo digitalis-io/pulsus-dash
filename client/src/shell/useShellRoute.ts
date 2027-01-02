@@ -10,3 +10,6 @@ export function useShellRoute(): {
   const params = useParams();
   return { routeId: matches.at(-1)?.id, tenant: params['tenant'] ?? '', uid: params['uid'] };
 }
+
+/** All pages of traces are one route; the map among them has an entry of its own in the menu. */
+export const isMapPath = (splat: string): boolean => /^map\/?$/.test(splat);
