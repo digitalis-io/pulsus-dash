@@ -1054,7 +1054,12 @@ class Canvas2DFrame implements ChartFrame {
     if (this.layerDirty) {
       this.layerDirty = false;
       const start = this.r.now();
+      const was = this.model?.summary.plot;
       this.setModel(this.drawLayer(direct ? this.ctx : this.layerCtx));
+      // The plot may move under a pointer, as when the labels get their font: another time is there then.
+      const plot = this.model?.summary.plot;
+      if (this.ctl.pointer !== null && (plot?.x !== was?.x || plot?.width !== was?.width))
+        this.hoverDirty = true;
       this.layerStale = direct;
       blit = !direct;
       const end = this.r.now();
