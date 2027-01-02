@@ -135,7 +135,7 @@ interface Setup {
   keys?: boolean;
   defer?: (cb: () => void) => void;
   /** Where the pointer rests over the canvas before anything told the canvas of it. */
-  rests?: () => { x: number; y: number } | null;
+  rests?: (c: HTMLCanvasElement, gone: () => void) => { x: number; y: number } | null;
 }
 
 function setup(o: Setup = {}) {
@@ -190,6 +190,26 @@ describe('ControlledFrame (plan #68 C2a2)', () => {
       inner.show(S1);
       expect(at(inner)).toEqual(P);
       expect(canvas.dataset['zone']).toBe('plot');
+    });
+
+    it('is forgotten as it goes elsewhere, though the canvas never heard of it', () => {
+      let gone = (): void => undefined;
+      const { canvas, inner, f } = setup({
+        stage: null,
+        rests: (_, g) => {
+          gone = g;
+          return { x: 320, y: 108 };
+        },
+      });
+      inner.show(S1);
+      expect(at(inner)).toEqual(P);
+      gone();
+      expect(at(inner)).toEqual({ kind: 'none' });
+      expect(canvas.dataset['zone']).toBeUndefined();
+      const n = inner.overlays.length;
+      f.dispose();
+      gone();
+      expect(inner.overlays).toHaveLength(n);
     });
 
     it('is not where it left, has something over it, or is beside the plot', () => {

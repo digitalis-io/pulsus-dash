@@ -23,6 +23,7 @@ import {
   compareNative,
   expectAdapter,
 } from './engine.ts';
+import { compareWithin, withoutGrid } from './pixels.ts';
 import { decodePng } from './png.ts';
 
 /**
@@ -76,7 +77,7 @@ async function versusNative(
   browser: Browser,
   info: TestInfo,
   o: { id: string; theme: string; scale: number; target: string; act?: 'hover' | 'band' },
-): Promise<{ code: number; out: string }> {
+): Promise<{ code: number; out: string; want: string; got: string }> {
   const tier = tierOf(info);
   const ctx = await browser.newContext({
     deviceScaleFactor: o.scale,
@@ -137,7 +138,7 @@ async function versusNative(
     const device = css.map((c) => Math.round(c * o.scale));
     expect(size(got), `${tag}: browser image size`).toEqual(device);
     expect(size(want), `${tag}: native image size`).toEqual(device);
-    return compareNative(tier, want, got);
+    return { ...compareNative(tier, want, got), want, got };
   } finally {
     await ctx.close();
   }
@@ -167,11 +168,11 @@ test.describe('golden:engine-line', () => {
     });
   });
 
-  test('negatives: a 1 % shift and the gap fault fail the comparison', async ({
+  test('negatives: a 1 % shift, the gap fault and a missing grid fail the comparison', async ({
     browser,
   }, info) => {
     const tier = tierOf(info);
-    test.setTimeout(tier.isPaced ? 120_000 : 300_000);
+    test.setTimeout(tier.isPaced ? 120_000 : 420_000);
     await leg(info, async () => {
       const shift = (TO - FROM) / 100;
       const shifted = await versusNative(browser, info, {
@@ -188,6 +189,22 @@ test.describe('golden:engine-line', () => {
       });
       expect(shifted.code, shifted.out).toBe(1);
       expect(gap.code, gap.out).toBe(1);
+      if (tier.goldens) return;
+      // Its contrast is less than what an edge may be off by on SwiftShader.
+      for (const theme of ['dark', 'light']) {
+        const whole = await versusNative(browser, info, {
+          id: 'line-1',
+          theme,
+          scale: 1,
+          target: url(tier.query),
+        });
+        expect(whole.code, whole.out).toBe(0);
+        const bare = withoutGrid(decodePng(readFileSync(whole.got)));
+        expect(bare.pixels, 'pixels of the grid').toBeGreaterThan(2_000);
+        const r = compareWithin(decodePng(readFileSync(whole.want)), bare.picture, tier.limits);
+        console.log(`golden:engine-line ${info.project.name}: no grid, ${theme}: ${r.out}`);
+        expect(r.isWithin, r.out).toBe(false);
+      }
     });
   });
 });

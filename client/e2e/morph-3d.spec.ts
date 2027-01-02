@@ -1,7 +1,7 @@
 /**
  * `e2e:morph-3d`, `e2e:morph-3d-2000`, `e2e:morph-3d-single`, `e2e:morph-3d-overlays` (#69 Part 1,
  * plan §3.6, §4.5, §4.5a, §4.6, §5; VIZ-031, VIZ-147, VIZ-085, VL-016, T27-012), on the gallery's
- * 3D set; the style pages' points and bars (#410 part 2, T27 §4.3). The engine legs run in the engine projects (`lavapipe` gated, `swiftshader` report-only);
+ * 3D set; the style pages' points and bars (#410 part 2, T27 §4.3). The engine legs run in the engine projects (`lavapipe`, `swiftshader`, and `gpu` when asked for);
  * the hooks' legs (lanes and plane alphas, `window.__dashTest`) in `probe`. The Canvas 2D leg runs
  * in the main suite on Chromium, Firefox and WebKit: the button is disabled with its reason.
  */

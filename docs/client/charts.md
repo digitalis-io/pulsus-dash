@@ -1136,8 +1136,12 @@ against it. Change the TS rule, rewrite the fixture, and the port must follow. T
 the crosshair, dots and box band as `drawOverlay` does
 ([the engine](engine.md#hover-select-and-the-overlay-part-c2b)); the tooltip stays DOM for both.
 
-The tooltip is a DOM readout card that never covers the plot. A pointer that rests on a chart
-before its first frame gets it once the frame is there, unless it has left. It is a manual popover
+The tooltip is a DOM readout card that never covers the plot. A pointer that rests where a
+chart is being drawn gets it once the frame is there, also where the loading cover lay over the canvas, and after a reload with
+the mouse left still: the page follows the mouse from its start (`src/engine/pointerRest.ts`) and takes its place along over a
+reload in `sessionStorage`. There is none where the mouse has left or anything else lies over the chart. After a change of layout it comes back
+until the pointer has moved. Such a pointer doesn't hold a refresh: the chart waits only for one that has moved over it. In
+3D the 2D pointer is forgotten. The tooltip is a manual popover
 (`popover="manual"`) in the top layer, so no panel, grid or dialog clips it, and it stays a DOM
 descendant of its frame. `placeReadout` (`src/charts/readout.ts`, `unit` tests in
 `readout.test.ts`) places it, in order:

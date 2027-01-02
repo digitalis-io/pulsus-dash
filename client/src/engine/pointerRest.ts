@@ -9,6 +9,20 @@ const KEY = 'pulsus-dash.pointer';
 
 /** In the window; null: outside, a finger, or not known. */
 let last: Point | null = null;
+/** The charts that took the mouse's place from here, until the browser tells them of it or something else has it. */
+const resting = new Map<HTMLCanvasElement, () => void>();
+
+const isCoverOf = (el: Element | null, canvas: HTMLCanvasElement): boolean =>
+  el?.closest('[data-chart-pending]')?.parentElement?.contains(canvas) === true;
+
+/** The mouse is over `target`; null: over nothing of the page. */
+function tell(target: Element | null): void {
+  for (const [canvas, gone] of resting) {
+    if (isCoverOf(target, canvas)) continue;
+    resting.delete(canvas);
+    if (target !== canvas) gone();
+  }
+}
 
 function stored(s: () => Storage): Point | null {
   try {
@@ -35,11 +49,14 @@ export function followPointer(
   };
   const at = (e: PointerEvent): void => {
     last = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY };
+    tell(e.target instanceof Element ? e.target : null);
   };
   on('pointerover', at);
   on('pointermove', at);
   on('pointerout', (e) => {
-    if (e.relatedTarget === null) last = null;
+    if (e.relatedTarget !== null) return;
+    last = null;
+    tell(null);
   });
   on('pagehide', () => {
     try {
@@ -51,16 +68,19 @@ export function followPointer(
   return () => {
     ac.abort();
     last = null;
+    resting.clear();
   };
 }
 
-/** The point of the canvas under the mouse, if nothing but the chart's own loading cover lies over it there. */
-export function pointerOn(canvas: HTMLCanvasElement): Point | null {
+/**
+ * The point of the canvas under the mouse, if nothing but the chart's own loading cover lies over it there. A canvas that the
+ * browser never told of the mouse doesn't hear it leave either: then `gone` is called.
+ */
+export function pointerOn(canvas: HTMLCanvasElement, gone: () => void): Point | null {
   if (last === null) return null;
   const top = document.elementFromPoint(last.x, last.y);
-  const cover = top?.closest('[data-chart-pending]') ?? null;
-  if (top !== canvas && (cover === null || cover.parentElement?.contains(canvas) !== true))
-    return null;
+  if (top !== canvas && !isCoverOf(top, canvas)) return null;
+  resting.set(canvas, gone);
   const r = canvas.getBoundingClientRect();
   return { x: last.x - r.left, y: last.y - r.top };
 }

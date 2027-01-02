@@ -3,12 +3,11 @@
  * `e2e:engine-recovery` and the engine leg of `e2e:csp-violations`, in the engine web image's
  * Chromium (`make engine-e2e`), against the e2e BFFs of the fault build. Two projects (R1: Dawn
  * lists no lavapipe adapter): `lavapipe` (WebGL2 through ANGLE on the pinned Mesa: the gated tier,
- * goldens included) and `swiftshader` (WebGPU on Dawn's CPU adapter: gated functionally, goldens
- * report-only). `e2e/engine-legs.json`, if present, makes the WebGPU leg report-only. A third
+ * goldens included) and `swiftshader` (WebGPU on Dawn's CPU adapter: gated, its
+ * pictures against the native renderer's by `compareNative`, its times printed). `e2e/engine-legs.json`, if present, makes the WebGPU leg report-only. A third
  * project, `probe` (plan #68 C2a1 §3.5), runs `e2e:shim-fuzz` alone on lavapipe against the probe
  * build's BFF (`make e2e-build-probe`, port 4175); every other spec stays on the fault build.
- * `e2e:engine-camera` (plan #68 C2a2) runs on `lavapipe` (gated) and `swiftshader` (report-only
- * with the WebGPU leg) against the fault build with `?probe=1`; `bench:shim-input-cost` runs with
+ * `e2e:engine-camera` (plan #68 C2a2) runs on `lavapipe` and `swiftshader` against the fault build with `?probe=1`; `bench:shim-input-cost` runs with
  * `e2e:shim-fuzz` in `probe`, report-only. `e2e:engine-layer` (plan #68 C2c1) runs as
  * `e2e:engine-camera` does. The default legs of `e2e:mode-matrix` (plan #256 §5) use three more
  * servers: the unflagged release BFF (`make e2e-build-release`, port 4176), `vite preview` of
@@ -98,7 +97,7 @@ export default defineConfig({
       },
     },
     // WebGPU on Dawn's SwiftShader adapter (R1: Dawn lists no lavapipe adapter): gated
-    // functionally, its goldens report-only.
+    // but for times, its pictures against the native renderer's (`compareNative`).
     {
       name: 'swiftshader',
       testIgnore: ['engine-shim-fuzz.spec.ts', 'no-dom-vis.spec.ts'],

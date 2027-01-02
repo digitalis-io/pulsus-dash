@@ -806,7 +806,11 @@ export class FrameController {
     if (!this.looks || !this.listening || this.stage() === null) return;
     // Once for a layout: to look for it lays the page out.
     this.looks = false;
-    this.restAt(this.deps.pointerOn(this.canvas));
+    this.restAt(
+      this.deps.pointerOn(this.canvas, () => {
+        if (!this.disposed && this.pointerAt !== null) this.onPointerLeave();
+      }),
+    );
   }
 
   private onPointerMove(e: PointerEvent): void {

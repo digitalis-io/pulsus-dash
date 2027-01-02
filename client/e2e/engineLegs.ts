@@ -6,7 +6,8 @@ export const REAL_ADAPTER = /^(?!.*(?:swiftshader|llvmpipe)).+/is;
 
 /**
  * `engine-legs.json` (plan #68 C1 §5.1): present only when Dawn's SwiftShader cannot render in the
- * image; it makes the `swiftshader` project's failures soft, with its reason printed.
+ * image; failures inside `leg()` in the `swiftshader` project are
+ * then printed, with its reason. What is held by `expect.soft` (`golden:engine-line`) and `probe-webgpu` fail all the same.
  */
 export const LEGS: { readonly webgpu?: string; readonly reason?: string } = (() => {
   const p = new URL('engine-legs.json', import.meta.url);

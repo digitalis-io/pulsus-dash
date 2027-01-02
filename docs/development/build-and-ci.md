@@ -1127,7 +1127,8 @@ repository at `/w`, git's common directory mounted where a worktree's `.git` fil
 --use-angle=swiftshader --ignore-gpu-blocklist`, WebGPU on Dawn's CPU adapter (Dawn lists no lavapipe
 adapter), gated but for times, which it prints. `probe-webgpu` runs the WebGPU legs of `e2e:no-dom-vis` with
 them. Should an image's SwiftShader not draw, `client/e2e/engine-legs.json`
-(`{"webgpu": "report", "reason": …}`) makes the `swiftshader` project's failures soft. Each run ends with
+(`{"webgpu": "report", "reason": …}`) has the failures of the `swiftshader` project printed only,
+but for the pictures of `golden:engine-line` and the legs of `probe-webgpu`, which fail all the same. Each run ends with
 a line that says how many of the tests that passed failed inside and were reported only; give further
 reporters in the configuration, as `--reporter` on the command line takes its place.
 

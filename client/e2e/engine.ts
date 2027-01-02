@@ -6,9 +6,10 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { frame, GALLERY_IDS, GALLERY_URL, galleryReady } from './helpers.ts';
 import { LEGS, REAL_ADAPTER, REPORT_ONLY, webgpuReportOnly } from './engineLegs.ts';
+import { compareWithin, type Limit } from './pixels.ts';
 import { decodePng } from './png.ts';
 
 export const ENGINE_URL = `${GALLERY_URL}&engine=wasm`;
@@ -26,10 +27,12 @@ export interface Tier {
    * The native renderer's own rasteriser (lavapipe): pictures are compared as strictly as goldens.
    */
   readonly goldens: boolean;
-  /** Of 255, how far a channel may be off the native renderer's (`compareNative`). Measured: 5 on a GPU, 12 on SwiftShader. */
-  readonly rounding: number;
-  /** How many pixels may be off by more: an edge that falls the other way. Measured: 1 on SwiftShader, none on a GPU. */
-  readonly strays: number;
+  /**
+   * How many pixels may be off the native renderer's by how much (`compareNative`), from what was measured. A GPU: 5 at
+   * most. SwiftShader: 12, one pixel of an edge that fell the other way, and 6 pixels over 8 at most; the lower limit is under what the grid
+   * stands out by (13), so that a picture without it fails.
+   */
+  readonly limits: readonly Limit[];
   /** Draws at a screen's pace, so that times are held to their limits; SwiftShader only prints them. */
   readonly isPaced: boolean;
   /** `<html data-dash-mode>`: the shared-memory engine or the single-thread one (plan #68 C2d2). */
@@ -43,8 +46,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '2',
     adapter: /llvmpipe/,
     goldens: true,
-    rounding: 0,
-    strays: 0,
+    limits: [],
     isPaced: true,
     mode: 'mt',
   },
@@ -54,8 +56,10 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '1',
     adapter: /swiftshader/i,
     goldens: false,
-    rounding: 16,
-    strays: 4,
+    limits: [
+      { over: 16, pixels: 4 },
+      { over: 8, pixels: 24 },
+    ],
     isPaced: false,
     mode: 'mt',
   },
@@ -66,8 +70,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '1',
     adapter: REAL_ADAPTER,
     goldens: false,
-    rounding: 8,
-    strays: 0,
+    limits: [{ over: 8, pixels: 0 }],
     isPaced: true,
     mode: 'mt',
   },
@@ -94,7 +97,7 @@ export function tierOf(info: TestInfo): Tier {
 }
 
 /**
- * Runs a test body; in the `swiftshader` project with the WebGPU leg report-only, a failure is
+ * Runs a test body; in the `swiftshader` project with the WebGPU leg report-only, a failure but of `expect.soft` is
  * printed and annotated instead of failing the test, and counted at the end of the run
  * (`engineLegsReporter.ts`). On a real adapter it always fails.
  */
@@ -116,7 +119,7 @@ export async function leg(info: TestInfo, body: () => Promise<void>): Promise<vo
  * A browser picture against the native renderer's of the same page. On lavapipe, which both draw on, by
  * mean ꟻLIP ≤ 0.001 and no 8 × 8 tile above 0.05. Another rasteriser rounds its blends otherwise, over
  * whole areas where pixels lie on each other, which a mean adds up (0.022 at most on the GPU measured):
- * there each pixel counts, and none but the tier's `strays` may be off by more than its `rounding` in any channel.
+ * there each pixel counts, by the tier's `limits`.
  */
 export function compareNative(
   tier: Tier,
@@ -124,19 +127,8 @@ export function compareNative(
   got: string,
 ): { code: number; out: string } {
   if (tier.goldens) return compareImages(want, got, { max: 0.001, tileMax: 0.05 });
-  const [a, b] = [want, got].map((p) => decodePng(readFileSync(p)));
-  if (a === undefined || b === undefined || a.w !== b.w || a.h !== b.h)
-    return { code: 1, out: 'another size' };
-  let [most, strays] = [0, 0];
-  for (let i = 0; i < a.px.length; i += 4) {
-    const d = Math.max(...[0, 1, 2].map((c) => Math.abs((a.px[i + c] ?? 0) - (b.px[i + c] ?? 0))));
-    most = Math.max(most, d);
-    if (d > tier.rounding) strays++;
-  }
-  return {
-    code: strays <= tier.strays ? 0 : 1,
-    out: `largest channel difference ${String(most)}, pixels over ${String(tier.rounding)}: ${String(strays)}`,
-  };
+  const r = compareWithin(decodePng(readFileSync(want)), decodePng(readFileSync(got)), tier.limits);
+  return { code: r.isWithin ? 0 : 1, out: r.out };
 }
 
 /** The page draws on the tier's adapter. */
@@ -179,8 +171,10 @@ export async function framesReady(page: Page): Promise<void> {
   });
   // #69 Part 1: every frame drawn, its labels' lazy faces included. SwiftShader takes more than 15 s
   // for the gallery's on a busy host.
+  const info = test.info();
+  const isPaced = TIERS[info.project.name] === undefined || tierOf(info).isPaced;
   await expect(page.locator('[data-chart-frame][data-frame-drawn="false"]')).toHaveCount(0, {
-    timeout: 60_000,
+    timeout: isPaced ? 15_000 : 60_000,
   });
 }
 

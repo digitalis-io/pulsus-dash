@@ -16,6 +16,7 @@ const other = document.createElement('dialog');
 
 beforeEach(() => {
   sessionStorage.clear();
+  gone.mockClear();
   document.body.append(frame, other);
   document.elementFromPoint = () => top;
   canvas.getBoundingClientRect = () => new DOMRect(100, 50, 600, 200);
@@ -26,6 +27,8 @@ afterEach(() => {
   document.body.replaceChildren();
   delete (document as Partial<Document>).elementFromPoint;
 });
+const gone = vi.fn();
+const on = () => pointerOn(canvas, gone);
 const start = (isReload = false): void => {
   end();
   end = followPointer(isReload);
@@ -34,11 +37,11 @@ const start = (isReload = false): void => {
 describe('unit:pointer-rest', () => {
   it('is where the mouse was last, on the canvas or on the cover of its chart', () => {
     start();
-    expect(pointerOn(canvas)).toBeNull();
+    expect(on()).toBeNull();
     pointer(cover, 'pointermove', 400, 150);
     for (const t of [canvas, cover, inCover]) {
       top = t;
-      expect(pointerOn(canvas)).toEqual({ x: 300, y: 100 });
+      expect(on()).toEqual({ x: 300, y: 100 });
     }
   });
 
@@ -49,18 +52,34 @@ describe('unit:pointer-rest', () => {
     far.append(cover.cloneNode());
     for (const t of [other, frame, null, far.firstElementChild]) {
       top = t;
-      expect(pointerOn(canvas)).toBeNull();
+      expect(on()).toBeNull();
     }
     top = canvas;
     pointer(canvas, 'pointermove', 400, 150, { pointerType: 'touch' });
-    expect(pointerOn(canvas)).toBeNull();
+    expect(on()).toBeNull();
   });
 
   it('is gone as the mouse leaves the window', () => {
     start();
     pointer(canvas, 'pointermove', 400, 150);
     pointer(canvas, 'pointerout', -1, 150);
-    expect(pointerOn(canvas)).toBeNull();
+    expect(on()).toBeNull();
+  });
+
+  it('tells a chart that took it here as it goes elsewhere, once, and not where the browser tells the canvas', () => {
+    const at = (el: Element, type = 'pointermove'): number => {
+      pointer(el, type, 400, 150);
+      return gone.mock.calls.length;
+    };
+    start();
+    at(canvas);
+    on();
+    // Still under the cover; then the canvas has it, and hears it leave by itself.
+    expect([at(inCover), at(canvas), at(other)]).toEqual([0, 0, 0]);
+    on();
+    expect([at(other, 'pointerover'), at(other)]).toEqual([1, 1]);
+    on();
+    expect(at(document.body, 'pointerout')).toBe(2);
   });
 
   it('comes along over a reload, once, and not to another page', () => {
@@ -71,20 +90,20 @@ describe('unit:pointer-rest', () => {
     };
     leave();
     start(true);
-    expect(pointerOn(canvas)).toEqual({ x: 300, y: 100 });
+    expect(on()).toEqual({ x: 300, y: 100 });
     start(true);
-    expect(pointerOn(canvas)).toBeNull();
+    expect(on()).toBeNull();
     leave();
     start(false);
-    expect(pointerOn(canvas)).toBeNull();
+    expect(on()).toBeNull();
     start(true);
-    expect(pointerOn(canvas)).toBeNull();
+    expect(on()).toBeNull();
   });
 
   it('does without a storage, or with what is broken in it', () => {
     sessionStorage.setItem('pulsus-dash.pointer', '{"x":"1"');
     start(true);
-    expect(pointerOn(canvas)).toBeNull();
+    expect(on()).toBeNull();
     end();
     const blocked = vi.fn(() => {
       throw new Error('blocked');
@@ -92,6 +111,6 @@ describe('unit:pointer-rest', () => {
     end = followPointer(true, blocked);
     pointer(canvas, 'pointermove', 400, 150);
     dispatchEvent(new Event('pagehide'));
-    expect(pointerOn(canvas)).toEqual({ x: 300, y: 100 });
+    expect(on()).toEqual({ x: 300, y: 100 });
   });
 });
