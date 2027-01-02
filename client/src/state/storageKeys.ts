@@ -12,6 +12,7 @@ export const DEVICE_KEYS = [
   'pulsus-dash.sidebarWidth',
   'pulsus-dash.mapView',
   'pulsus-dash.queryFolds',
+  'pulsus-dash.queryWidth',
   'pulsus-dash.traceBox',
 ] as const;
 

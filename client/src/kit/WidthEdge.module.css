@@ -1,0 +1,52 @@
+/* The edge that makes a column wider: a line that lights up under the pointer. */
+.edge {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--space-1);
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.edge::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--space-0-5);
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--motion-hover) var(--motion-easing-out);
+  content: '';
+}
+
+.edge:hover::after,
+.edge:focus-visible::after,
+:global([data-resizing]) .edge::after {
+  opacity: 1;
+}
+
+.edge:focus-visible::after {
+  width: var(--space-1);
+  background: var(--focus);
+}
+
+/* In the gap behind the column, which all of it takes the press. */
+.beside {
+  right: calc(-1 * var(--size-board-gap));
+  width: var(--size-board-gap);
+}
+
+.beside::after {
+  right: calc((var(--size-board-gap) - var(--space-0-5)) / 2);
+}
+
+@media (forced-colors: active) {
+  .edge::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

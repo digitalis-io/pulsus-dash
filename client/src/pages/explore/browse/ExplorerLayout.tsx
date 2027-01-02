@@ -10,6 +10,7 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { ContextSummary } from '../../../shell/ContextSummary';
 import styles from './frame.module.css';
+import { ListsColumn } from './ListsColumn';
 import { PageSwitch, type QueryPage } from './PageSwitch';
 import { QueryBar, type QueryActionsProps } from './QueryActions';
 import { Sheet } from './Sheet';
@@ -87,11 +88,7 @@ export function ExplorerLayout({ rightRef, ...p }: ExplorerLayoutProps): JSX.Ele
         {p.query}
       </section>
       <div key={p.of} className={cx(styles['parts'])}>
-        {pick !== null && !narrow && (
-          <aside className={cx(styles['left'])} aria-label={pick.label}>
-            {pick.lists}
-          </aside>
-        )}
+        {pick !== null && !narrow && <ListsColumn label={pick.label}>{pick.lists}</ListsColumn>}
         {pick !== null && narrow && (
           <Sheet title={pick.label} isOpen={pick.isOpen} onOpenChange={pick.onOpenChange}>
             {pick.lists}

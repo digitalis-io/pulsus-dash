@@ -1,6 +1,6 @@
 /**
- * The query of the log page: a row for each text in the lines, always with an empty one to type in; the search box with the
- * other parts of the query as chips; and always the LogQL text under them (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
+ * The query of the log page: an empty row for the next text in the lines; the parts of the query as chips, its texts first, with
+ * the search box; and always the LogQL text under them (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
  */
 import type { JSX, ReactNode, Ref, RefObject } from 'react';
 import type { Diagnostic, LogSource } from '../../../editor/lang/types';
@@ -13,9 +13,9 @@ import { tl } from '../../../i18n/messages.logPage';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { ChipRow } from '../../../kit/Bar';
 import { queryEditor, QueryField } from '../../../kit/QueryField';
 import { QueryFallback } from '../QueryFallback';
+import { chipButtons } from './chipKeys';
 import { LineTexts } from './LineTexts';
 import styles from './LogBox.module.css';
 import { LogChips } from './LogChips';
@@ -36,33 +36,32 @@ export interface LogAskedProps {
 /** What is asked, in controls. */
 export function LogAsked({ boxRef, ...p }: LogAskedProps): JSX.Element {
   return (
-    <>
-      <LineTexts
+    <LineTexts
+      draft={p.draft}
+      onEdit={p.onEdit}
+      diagnostics={p.diagnostics}
+      place={p.place}
+      visit={p.visit}
+      onLeave={() => {
+        boxRef.current?.focus();
+      }}
+    >
+      <LogChips
         draft={p.draft}
+        level={p.box.answer?.level?.field ?? null}
         onEdit={p.onEdit}
-        diagnostics={p.diagnostics}
-        place={p.place}
-        visit={p.visit}
+        onLeave={() => {
+          boxRef.current?.focus();
+        }}
       />
-      <ChipRow>
-        <LogChips
-          draft={p.draft}
-          level={p.box.answer?.level?.field ?? null}
-          onEdit={p.onEdit}
-          onLeave={() => {
-            boxRef.current?.focus();
-          }}
-        />
-        <LogSearchBox
-          {...p.box}
-          ref={boxRef}
-          onBack={() => {
-            const chips = document.querySelectorAll<HTMLButtonElement>('[data-log-chips] button');
-            chips[chips.length - 1]?.focus();
-          }}
-        />
-      </ChipRow>
-    </>
+      <LogSearchBox
+        {...p.box}
+        ref={boxRef}
+        onBack={() => {
+          chipButtons().at(-1)?.focus();
+        }}
+      />
+    </LineTexts>
   );
 }
 

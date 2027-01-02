@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2027-01-01 |
+| **Version** | 1.43-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -735,7 +735,7 @@ The search box of the logs workbench MUST take words, `"a text in quotes"`, `fie
 beside the LogQL text, and clicks, chips and text MUST be one query: a click changes the text, an edit of the text changes
 the chips, and what the page can't read stays as written and shows as "written by hand".
 
-- Texts, patterns and addresses in the line MUST each be a row that can be added, changed, turned into its opposite and taken away without the language: contains, matches the pattern, has an IP address.
+- Texts, patterns and addresses in the line MUST each be added, changed, turned into its opposite and taken away without the language: contains, matches the pattern, has an IP address. One row is open for the next; each that runs folds into a chip, which opens it again, so that filters take no room from the lines.
 
 - **In doubt it searches for the text.** An address, a time, or a word with a colon that names no field is searched for as it stands, and the
   page says so.
@@ -749,7 +749,7 @@ the chips, and what the page can't read stays as written and shows as "written b
   too much, the query without the filter that leaves no lines when nothing matches, or a longer time when none alone does.
 
 *Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
-query is `{app="shop"} |= "timeout" | json | status="500"` with a row for the text and a chip for each other part; when they turn the chip of `status` into its
+query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for the text and for each other part; when they turn the chip of `status` into its
 opposite, then only `=` becomes `!=`; and `http://example.test` is searched for as text.
 
 #### SRF-036 — Log stream
@@ -906,7 +906,7 @@ Metrics, logs and traces MUST have one way of working, on one skeleton, built of
 
 1. **A switch** in the header in place of the title leads from each page to the others and takes the time along.
 2. **From top to bottom:** what is asked, in controls, with the actions; the same as text; then at the left the lists to choose from, one below the other, and at the right the chart over the results. Widths, gaps and order are the same on each page, and each kind of list has
-   its colour.
+   its colour. The lists are as wide as somebody drags them, or as their names are long at the press of a button, and that width is the same on each page and after a reload.
 3. **The actions** stand in one order: *Undo*, *Clear*, *Saved*, *Save*, *Create alert*, *Share*, *Run*. What a page can't do isn't there; what can't be done now is pale and keeps its place. *Run* is pale while the query that is written is the one that shows.
 4. **Each list** says in its head how many it has, and of how many where the query has narrowed it and that is known. A glass in the head opens its search. On metrics lists fold by their arrow, and all by `\`. Filters that come from a board stay in sight.
 5. **Keys:** `/` the search, the arrows in the lists. A single letter or sign never acts in a text field.
@@ -1440,3 +1440,4 @@ release and in the team channel.
 | 1.40-rc | 2027-01-01 | SRF-093: one skeleton, built of the parts of a board; lists at the left, *Create alert*, *Share* and *Run* among the actions |
 | 1.41-rc | 2027-01-01 | SRF-082: three lists at the left, the functions a press away; a narrowed list says so |
 | 1.42-rc | 2027-01-01 | SRF-083: trace queries too |
+| 1.43-rc | 2027-01-01 | SRF-081: the texts in the lines are chips, and one row is open. SRF-093: the width of the lists |

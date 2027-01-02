@@ -76,6 +76,77 @@ test.describe('e2e:query-frame', () => {
     ).toBeLessThanOrEqual(0);
   });
 
+  test('the lists: dragged, by keys and for whole names, the same on the three pages and after a reload', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, url('promql', Q));
+    const edge = page.getByRole('separator', { name: 'Width of the lists' });
+    const lists = page.locator('aside').filter({ has: edge });
+    const whole = lists.getByRole('button', { name: 'Show whole names' });
+    const wide = async () => Math.round((await lists.boundingBox())?.width ?? 0);
+    await expect.poll(wide).toBe(336);
+    const at = await edge.boundingBox();
+    if (at === null) throw new Error('no edge');
+    // Taken at its far end: the lists go by the distance, and stay there when it is let go.
+    const x = at.x + at.width - 2;
+    await page.mouse.move(x, 600);
+    await page.mouse.down();
+    await page.mouse.move(x - 120, 600, { steps: 5 });
+    await expect.poll(wide).toBe(216);
+    await page.mouse.up();
+    await expect.poll(wide).toBe(216);
+    await page.reload();
+    await expect.poll(wide).toBe(216);
+    for (const path of ['logql', 'traceql']) {
+      await open(page, url(path));
+      await expect.poll(wide).toBe(216);
+      await expect(whole).toHaveCount(1);
+    }
+    await open(page, url('promql', Q));
+    const cut = () =>
+      lists
+        .locator('[data-key] span')
+        .evaluateAll(
+          (all) =>
+            all.filter(
+              (e) =>
+                getComputedStyle(e).textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth,
+            ).length,
+        );
+    await expect.poll(cut).toBeGreaterThan(0);
+    await whole.click();
+    await expect(whole).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(cut).toBe(0);
+    await edge.dblclick();
+    await expect.poll(wide).toBe(216);
+    await edge.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(wide).toBe(256);
+    await page.keyboard.press('Home');
+    await expect.poll(wide).toBe(180);
+    await page.keyboard.press('End');
+    // The results keep half of it. The keys go on from there, not from a width that doesn't show.
+    const half = async () =>
+      Math.floor(((await page.locator('[data-query]').boundingBox())?.width ?? 0) / 2);
+    const widest = await half();
+    expect(widest).toBeLessThan(640);
+    await expect.poll(wide).toBe(widest);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(wide).toBe(widest - 8);
+    // Where the lists are a sheet there is no edge.
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect.poll(async () => Math.abs((await wide()) - (await half()))).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 900, height: 900 });
+    await expect(edge).toHaveCount(0);
+    await page.locator('[data-fields-button]').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: 'Show whole names' }),
+    ).toHaveCount(0);
+  });
+
   for (const theme of ['dark', 'light'] as const)
     test(`folded and open, ${theme}: nothing that axe finds`, async ({ page }) => {
       await page.addInitScript((t) => {

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.56-rc · 2027-01-01 |
+| **Version** | 1.57-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -86,7 +86,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-091](../product/04-surfaces.md#srf-091--lists-of-any-size) | §4.9 (the metrics page) | `unit:use-list`, `unit:metric-book`, `unit:prom-lists-honest`; `e2e:prom-page-reads`: of 2,000 metrics the first hundred is read, and each further page once |
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; `unit:query-steps`, `unit:saved-line`, `unit:saved-late`: no query is written over another, or over a newer state; `unit:saved-once`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024, T09-025 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`: every task without typing a character of the language |
-| [SRF-093](../product/04-surfaces.md#srf-093--the-query-pages-work-alike) | §4.12 | `unit:query-frame`, `e2e:query-frame`: folding, keys, the sheet of a narrow window, a board's filters; `unit:query-switch`, `e2e:query-switch`: the switch and the order of the actions on each page, at every width; the tasks on logs and traces are owed |
+| [SRF-093](../product/04-surfaces.md#srf-093--the-query-pages-work-alike) | §4.12 | `unit:query-frame`, `e2e:query-frame`: folding, keys, the sheet of a narrow window, a board's filters; `unit:lists-width`: the width of the lists; `unit:query-switch`, `e2e:query-switch`: the switch and the order of the actions on each page, at every width; the tasks on logs and traces are owed |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019, T09-027, T09-029, T09-030 | `unit:logs-open`, `unit:logql-everything`, `e2e:logs-open`: nothing has to be chosen first; `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `e2e:log-line-texts`: text in the lines; `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches; `unit:logql-count`, `prop:logql-count`: counts are read and changed by the same presses |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
@@ -739,20 +739,23 @@ Tests: `unit:logql-reader`, `unit:log-page`.
 
 Tests: `unit:logql-count`, `prop:logql-count`, `bench:logql-count`, `itest:logql-count`.
 
-#### T09-029 — Text in the lines is a row that is changed where it stands
-**MUST** — Each filter of the line MUST be a row, read from the query's text: a choice (contains, matches the pattern, has an IP address, and the opposite of
+#### T09-029 — Text in the lines is a chip that opens as a row
+**MUST** — Each filter of the line MUST be a chip, read from the query's text, and open as the row in which it is changed: a choice (contains, matches the pattern, has an IP address, and the opposite of
 each), its texts, of which one is enough, and whether capitals count. A change of a row MUST change only its sign and its texts, in the quotes they had, and
 each that runs is one step of Undo.
 
 1. **Capitals** that don't count are written as `(?i)` before the escaped text or the pattern, and read back as that. What was chosen as a pattern stays one while the page is open, though it reads like a text.
 2. **What no choice says exactly stays as written** and runs: a sign that the source doesn't know (`|>`), a variable, `word(…)`, texts and addresses in one filter, `(?i)` in some texts only. Such a row can be taken away, and where its opposite is
-   certain be turned into that.
-3. **A new row** goes behind the texts that are there and before the parsers, and after a stage that changes the line. Rows behind such a stage say that they look at the changed line.
+   certain be turned into that. Its chip has the text as it is written, and the reason as its hint.
+3. **A new row** goes behind the texts that are there and before the parsers, and after a stage that changes the line. Rows behind such a stage say that they look at the changed line, and so do the hints of their chips.
 4. **What is surely wrong** in a pattern or an address, and an empty text, MUST be said at its field while it is typed, and MUST NOT be sent; what was typed stays. What isn't known to be wrong is sent, and the source's answer stands at the row when it is certain which one it is about.
 
-5. **An empty row is always open**, on top of the page, where a query can take one. Empty it asks for nothing, is no fault and changes nothing; once it runs, another follows. More than three rows scroll in themselves, with the empty one in sight, so that the
-   lines keep their room: at least 20 at 1440 × 900.
-6. **What is looked for is lit** in the lines, for every text and pattern of a row that isn't a *not*. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings. A person's pattern MUST NOT be given to the browser's own engine, here or on a label's value: our own matcher goes through a text once, in counted steps, and means what the sources' engine does. A pattern that it doesn't know, or that is too large, is lit nowhere, and finds the same lines at the source.
+5. **One row is open**, on top of the page: the empty one, where a query can take one. Empty it asks for nothing, is no fault and changes nothing. Once it runs by Enter or is left, it folds into a chip and another takes its place, so that filters take no room from the lines: at least 20 at 1440 × 900.
+   1. The chips of the texts stand before those of the other parts, in the query's order. Each says the choice, the texts, and "any case" where capitals don't count. It says what the query has, also while its row is open.
+   2. A press on a chip opens its row in the place of the empty one; what was typed in that is there again afterwards. Enter, leaving it and Escape fold it, the last with what ran. A choice in the list and *Aa* run at once and leave it open. By the keys the focus goes to the chip, and from the empty row to the next empty one.
+   3. What can't be folded stays open beside that: a row with a fault, one that the source refused, and one that hasn't run. More than three rows scroll in themselves, with the empty one in sight.
+   4. A press on a chip MUST do what it says while something is typed in a row: that runs after the press, as its chip would move the other from under the pointer.
+6. **What is looked for is lit** in the lines, for every text and pattern of a row that isn't a *not*. Nothing of a line is shown twice: where the first lies beyond what is in sight, the line is scrolled, wrapped or opened. A person's pattern MUST NOT be given to the browser's own engine, here or on a label's value: our own matcher goes through a text once, in counted steps, and means what the sources' engine does. A pattern that it doesn't know, or that is too large, is lit nowhere, and finds the same lines at the source.
 
 Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:line-parts`, `unit:matcher`, `prop:matcher`, `e2e:log-line-texts`.
 
@@ -814,6 +817,11 @@ A page draws no box of its own. Widths, gaps and order are the skeleton's; only 
 **The lists** stand at the left, one below the other, each in the hue of what it has: metrics, labels, values; the fields of log lines; what traces are listed by. Functions are chips of the query, with the list of them behind a button. The head has the number: "17 of 40" when the
 query has narrowed the list and all of them are known, else the number alone. A glass opens the search over the title; with words in it, it stays. Under 1,000 px the lists are a sheet from the bottom.
 
+**Their width** is the person's: the edge behind them is dragged, or moved by ← and → (8 px, with Shift 32), Home and End, from 180 to 640 px and at most half of the page. It is one width for the three pages, kept in the browser. The button in the head of the first list, a double click on the edge and Enter
+switch to the width that shows the names in sight whole, and back to the person's own. While they are whole the lists get wider for longer names that come into sight, and never narrower by themselves. The edge is the one of the menu (IA-021). In the sheet there is neither.
+
+**Beside the actions** stands the first line of what is asked, if it fits there in one. All else has the whole width of the page below them.
+
 **Run** is pale as long as the query that is written is the one that shows. A button that turns pale under the focus hands it to the one before.
 
 **Folding** on metrics: a list by its arrow, all by `\`. A folded list reads nothing for rows that nobody sees, and a search opens it. A list that had the focus gives it to its arrow.
@@ -823,7 +831,7 @@ query has narrowed the list and all of them are known, else the number alone. A 
 **The switch** stands in the header in an element that a page may fill in place of its title. The title stays the heading, out of sight, and the menu's entry stays the one that is the current page. By the room that it has, it leaves out the
 names of the languages, then the words. In a window just wider than a phone's, with the menu open, it gives way: the menu has the same three. Who follows it by the keys finds the focus on the switch of the next page.
 
-Tests: `unit:query-frame`, `unit:query-switch`, `unit:query-sheet`, `unit:query-of-all`, `e2e:query-frame`, `e2e:query-switch`, `golden:prom-page`, `golden:traces-find`.
+Tests: `unit:query-frame`, `unit:query-switch`, `unit:query-sheet`, `unit:query-of-all`, `unit:lists-width`, `unit:width-edge`, `unit:widths`, `e2e:query-frame`, `e2e:query-switch`, `golden:prom-page`, `golden:traces-find`.
 
 ## 5. Interfaces
 
@@ -1096,3 +1104,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.54-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |
 | 1.55-rc | 2027-01-01 | T09-022: a trace query is saved too |
 | 1.56-rc | 2027-01-01 | T09-029: patterns are lit too, matched by our own matcher in counted steps |
+| 1.57-rc | 2027-01-01 | T09-029: the texts are chips, one row is open; what is found out of sight isn't shown a second time. §4.12: the width of the lists, the room of what is asked |
