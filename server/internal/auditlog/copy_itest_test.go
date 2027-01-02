@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -515,6 +516,119 @@ func TestAuditCopySlowsNobody(t *testing.T) {
 		begin := time.Now()
 		if c.stop(); time.Since(begin) > 2*time.Second {
 			t.Errorf("the copy held the server's end up for %v", time.Since(begin))
+		}
+	})
+}
+
+// itest:audit-copy-poison (ENT-019): a line that the source refuses, whatever the answer, is found by halves and skipped once one after it is taken; until then it waits, and so do all of them if none is
+// taken. Nothing else is lost, and nothing comes twice.
+func TestAuditCopyPoison(t *testing.T) {
+	copyClusters(t, func(t *testing.T, e *copyEnv) {
+		first := e.copier(time.Hour)
+		first.stop()
+		var mu sync.Mutex
+		bad, all, status := map[string]bool{}, false, pulsusfake.LogsAnswer{}
+		e.src.Answer = func(_ int, lines []pulsusfake.LogLine) pulsusfake.LogsAnswer {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, l := range lines {
+				var c gotLine
+				if json.Unmarshal([]byte(l.Body), &c) == nil && (all || bad[c.ID]) {
+					a := status
+					if a.Status == 0 {
+						a.Rejected = len(lines)
+					}
+					return a
+				}
+			}
+			return pulsusfake.LogsAnswer{}
+		}
+		refuse := func(a pulsusfake.LogsAnswer, every bool, ids ...string) {
+			mu.Lock()
+			defer mu.Unlock()
+			status, all = a, every
+			for _, x := range ids {
+				bad[x] = true
+			}
+		}
+		id := func(at time.Time, i int) string { return strconv.FormatInt(at.UnixMicro()+int64(i), 10) }
+		now := func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+		skipped, sent := 0, 0
+		holds := func(ids ...string) {
+			t.Helper()
+			lines, times := e.got()
+			if len(lines) != sent || len(times) != sent || e.cursor("skipped") != strconv.Itoa(skipped) {
+				t.Errorf("%d lines of %d entries and %s skipped, want %d and %d", len(lines), len(times), e.cursor("skipped"), sent, skipped)
+			}
+			for _, x := range ids {
+				if times[x] != 0 {
+					t.Errorf("%s was taken", x)
+				}
+			}
+		}
+		for i, a := range []pulsusfake.LogsAnswer{{Status: 400}, {Status: 422}, {Status: 413}, {}} {
+			at := now()
+			refuse(a, false, id(at, 0), id(at, 299), id(at, 300))
+			e.many(500, at, time.Microsecond)
+			c := e.copier(time.Hour)
+			skipped, sent = skipped+3, sent+497
+			e.until("all others", e.has(sent))
+			e.until("the mark is at the end", func() bool { return e.cursor("last_at = (SELECT max(at) FROM audit_events)") == "true" })
+			holds(id(at, 0), id(at, 299), id(at, 300))
+			if c.did(c.entries, "skipped") != 3 || c.did(c.entries, "sent") != 497 || c.log.count("why=refused") != 2 || c.log.count(id(at, 299)) != 1 || c.log.count(id(at, 300)) != 1 || e.cursor("failures") != "0" {
+				t.Errorf("case %d: %s", i, c.log.b.String())
+			}
+			c.stop()
+		}
+
+		// The newest one waits, until there is one after it that is taken.
+		e.copier(time.Hour)
+		at := now()
+		refuse(pulsusfake.LogsAnswer{Status: 400}, false, id(at, 1))
+		e.many(2, at, time.Microsecond)
+		sent++
+		e.until("it waits", func() bool { return e.cursor("failures") >= "2" })
+		holds(id(at, 1))
+		e.many(1, now(), 0)
+		skipped, sent = skipped+1, sent+1
+		e.until("the next one", e.has(sent))
+		e.until("it is noted", func() bool { return e.cursor("failures") == "0" })
+		holds(id(at, 1))
+
+		// All of them: then it is the source, or what is in front of it.
+		refuse(pulsusfake.LogsAnswer{Status: 400}, true)
+		asked := len(e.src.Heads())
+		e.many(20, now(), time.Microsecond)
+		e.until("they wait", func() bool { return e.cursor("failures") == "1" })
+		if n := len(e.src.Heads()) - asked; n > 5+10 {
+			t.Errorf("%d requests for 20 entries that are refused", n)
+		}
+		e.until("they wait on", func() bool { return e.cursor("failures") >= "2" })
+		holds()
+		refuse(pulsusfake.LogsAnswer{}, false)
+		sent += 20
+		e.until("all are sent", e.has(sent))
+		holds()
+	})
+}
+
+// An entry whose change is so large that it is read alone is skipped like any other.
+func TestAuditCopyPoisonLarge(t *testing.T) {
+	copyClusters(t, func(t *testing.T, e *copyEnv) {
+		first := e.copier(time.Hour)
+		first.stop()
+		e.write(1, time.Now())
+		e.write(1, time.Now())
+		e.src.Answer = func(n int, _ []pulsusfake.LogLine) pulsusfake.LogsAnswer {
+			if n == 1 {
+				return pulsusfake.LogsAnswer{Status: 400}
+			}
+			return pulsusfake.LogsAnswer{}
+		}
+		e.copier(time.Hour, func(p *copyLimits) { p.diffs = 1 }) // each is too large to be read with another
+		e.until("it is skipped", func() bool { return e.cursor("skipped") == "1" })
+		if lines, _ := e.got(); len(lines) != 1 {
+			t.Errorf("%d lines", len(lines))
 		}
 	})
 }
