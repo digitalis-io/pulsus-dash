@@ -15,6 +15,7 @@ import type { LogRow } from './logBuffer';
 import { linePartsOf, LinePartsContext, LineRoomContext } from './lineParts';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
+import { hasOwnTime } from './ownTime';
 import { PRETTY_MAX_LINES } from './structured';
 import styles from './LogStream.module.css';
 
@@ -163,8 +164,8 @@ function DupesBadge({
 
 /**
  * A row's content: the hidden "selected", the level tag (or, with `level` `none`, the level name
- * for screen readers only, #298), the disclosure slot (T26-007), the timestamp, the saved row
- * labels and the line (or its printed JSON, T26-009: a text node, never HTML); a dedupe group's
+ * for screen readers only, #298), the disclosure slot (T26-007), the timestamp of a line that has
+ * no time of its own at its start (T26-070), the saved row labels and the line (or its printed JSON, T26-009: a text node, never HTML); a dedupe group's
  * badge follows the timestamp (T26-024).
  */
 export function LogRowContent(props: {
@@ -190,7 +191,9 @@ export function LogRowContent(props: {
 }): JSX.Element {
   const { row, tz, match, mute, rowLabels } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
-  const time = formatLogTime(Number(row.tsNs / 1_000_000n), tz);
+  const atMs = Number(row.tsNs / 1_000_000n);
+  const isTimed = hasOwnTime(row.line, atMs);
+  const time = isTimed ? '' : formatLogTime(atMs, tz);
   const text = props.text ?? row.line;
   const lineRef = useRef<HTMLSpanElement>(null);
   const { lit } = useContext(LinePartsContext);
@@ -216,9 +219,11 @@ export function LogRowContent(props: {
         <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
       )}
       {props.slot}
-      <span className={cx(styles['ts'])}>
-        {props.rangeMs === undefined ? time : shortLogTime(time, props.rangeMs)}
-      </span>
+      {!isTimed && (
+        <span className={cx(styles['ts'])} data-log-time="">
+          {props.rangeMs === undefined ? time : shortLogTime(time, props.rangeMs)}
+        </span>
+      )}
       {props.dupes !== undefined && props.dupes > 1 && (
         <DupesBadge n={props.dupes} similar={props.dupesSimilar ?? false} />
       )}

@@ -39,7 +39,7 @@ import { NoData } from '../kit/NoData';
 import { nothingIn } from './useKeptEmpty';
 import { formatClockMs } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
-import { font, size } from '../styles/tokens';
+import { font, size, space } from '../styles/tokens';
 import { RowEstimates } from './estimates';
 import { useListAnnouncer } from '../widgets/lists/announce';
 import { expandOf } from './expand';
@@ -87,6 +87,8 @@ const NO_ROWS = matchSequence([], 0);
 const noBaselineChange = (): void => undefined;
 /** The gutter and timestamp, before any line is mounted to measure. */
 const LINE_INSET_PX = 240;
+/** The stored time before a line (`formatLogTime`) and the gap behind it. */
+const TIME_PX = '2026-01-01 00:58:20.000'.length * COLUMN_PX + space['2'];
 
 /** The shown list's position (#379): its top row's index, the px of it above the top, and its
  *  ordinal (the head sentinel stands for the row before the first held one; null on the derived
@@ -441,7 +443,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
 
   // The columns per line (§3.7): the viewport's width less the first mounted line's inset in its
   // row (the gutter and the timestamp), the same with or without wrap, so a wrap change starts
-  // from the right estimate.
+  // from the right estimate. It counts the timestamp also where the line has its own (T26-070): one
+  // width for all rows, whichever is the first, and never too wide.
   const viewportEl = useRef<HTMLDivElement | null>(null);
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const attach = win.viewportRef;
@@ -457,10 +460,12 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     const line = listRef.current?.querySelector<HTMLElement>('[data-log-line]');
     const inset =
       line !== null && line !== undefined && line.offsetLeft > 0 ? line.offsetLeft : LINE_INSET_PX;
-    const width = (viewportEl.current?.clientWidth ?? 0) - inset;
+    const isTimed = line?.parentElement?.querySelector('[data-log-time]') === null;
+    const width =
+      (viewportEl.current?.clientWidth ?? 0) - inset - (isTimed && !compact ? TIME_PX : 0);
     const next = Math.max(1, Math.floor(width / COLUMN_PX));
     if (next !== perLine) setPerLine(next);
-  }, [wrap, perLine, win.window.first, win.window.end]);
+  }, [wrap, compact, perLine, win.window.first, win.window.end]);
 
   // The reader's direction also from wheel and key input, which counts at an end where nothing
   // moves: the tail prefetches unless the reader last moved up, the head only after the reader
