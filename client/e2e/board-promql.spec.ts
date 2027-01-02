@@ -484,7 +484,7 @@ test.describe('e2e:lazy-load retry', () => {
       const retry = page.getByRole('button', { name: 'Retry' });
       await expect(retry).toBeVisible();
       await page.unroute(words);
-      const query = page.waitForRequest((r) => r.url().endsWith('/query/promql/range'), {
+      const query = page.waitForRequest((r) => r.url().includes('/query/promql/range'), {
         timeout: 10_000,
       });
       await retry.click();
