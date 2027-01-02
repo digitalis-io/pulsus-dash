@@ -60,11 +60,12 @@ test.describe('e2e:series-shown on a board (fake)', () => {
           kind: 'line',
           legend,
           shown: 'top10',
+          legendFormat: '{{pod}}',
           options: { stack: 'normal' },
           fields: {
             overrides: [
               {
-                match: { by: 'regex', pattern: '.*pod-[0-9]*[13579].*' },
+                match: { by: 'regex', pattern: 'pod-[0-9][13579]' },
                 set: { style: { transform: 'negativeY' } },
               },
             ],
