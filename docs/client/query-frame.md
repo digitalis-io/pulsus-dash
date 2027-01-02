@@ -41,6 +41,7 @@ A section with a list, and one with a chart:
 | `isFolded`, `onToggle` | With `onToggle` it has the arrow |
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
+| `isTitleCut` | In a narrow head the title gives way to the actions; it has to end in an ellipsis, and say itself whole on pointing |
 | `over` | A field over the title, as the search |
 
 ## Other pages of these parts

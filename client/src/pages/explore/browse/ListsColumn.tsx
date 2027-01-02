@@ -51,6 +51,9 @@ export function ListsColumn(p: {
     };
   }, []);
 
+  // Gone in the middle of a drag, which ends with it.
+  useEffect(() => undragListsWidth, []);
+
   useEffect(() => {
     const el = lists.current;
     if (!isWhole || el === null) return undefined;

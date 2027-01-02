@@ -147,6 +147,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
   return (
     <ListSection
       isFirst
+      isTitleCut
       hue={HUES.label}
       title={<ByMenu {...p} words={words} />}
       count={uncounted === null && !found.isLong ? nValues : null}
@@ -320,7 +321,7 @@ function ByMenu({
         aria-label={tf('by.label', { by: words })}
         data-by=""
       >
-        <b>{words}</b>
+        <b title={words}>{words}</b>
         <Icon name="chevron-down" />
       </Button>
       <Popover placement="bottom start">
