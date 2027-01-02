@@ -39,8 +39,8 @@ var auditTables = map[string]auditTable{
 		rest: "org_id id path managed_by owner_team_id"},
 	"saved_queries": {kind: "saved_query", tells: map[string]string{"title": "title", "spec": "spec", "owner_id": "area"}, rest: "org_id id uid etag lang created_by created_by_kind updated_at updated_by updated_by_kind"},
 	"annotations":   {kind: "annotation", tells: map[string]string{"id": "id", "at": "at", "end_at": "end_at", "kind": "kind", "text": "text", "tags": "tags", "entity": "entity"}, rest: "org_id entity_key author_id author_kind created_at"},
-	"alert_rules": {kind: "alert_rule", tells: map[string]string{"paused": "paused"}, acts: map[string]string{"deleted_at": "alert_rule.delete alert_rule.restore alert_rule.import.restore"},
-		rest: "org_id id uid folder_id owner_sa_id owner_team_id title kind head_version etag shard managed_by last_eval_at last_eval_status eval_epoch starts_fresh notify_revision"},
+	"alert_rules": {kind: "alert_rule", tells: map[string]string{"paused": "paused", "folder_id": "folder"}, acts: map[string]string{"deleted_at": "alert_rule.delete alert_rule.restore alert_rule.import.restore"},
+		rest: "org_id id uid owner_sa_id owner_team_id title kind head_version etag shard managed_by last_eval_at last_eval_status eval_epoch starts_fresh notify_revision"},
 	"alert_rule_versions": {kind: "alert_rule", tells: map[string]string{"spec": ""}, rest: "org_id rule_id version schema_version content_hash author_id author_kind author_name created_at source effective_at"},
 	"contact_points": {kind: "contact_point", tells: map[string]string{"uid": "uid", "name": "name", "integrations": "integrations", "delivery": "delivery", "templates": "templates", "is_default": "isDefault", "is_fallback": "isFallback", "is_heartbeat": "isHeartbeat"},
 		acts: map[string]string{"deleted_at": "contact_point.delete"}, rest: "org_id id version created_at updated_at managed_by counts_since receiver_revision fallback_generation"},
@@ -49,7 +49,7 @@ var auditTables = map[string]auditTable{
 	"notification_policies": {kind: "notification_policy", tells: map[string]string{"version": "to"}, rest: "org_id tree created_at created_by created_by_kind"},
 	// What its rules look for isn't told on purpose, only which were changed.
 	"redaction_policies": {kind: "redaction_policy", tells: map[string]string{"version": "to", "doc": "protectedKeys"}, rest: "org_id schema_version updated_at updated_by updated_by_kind"},
-	"retention_policies": {kind: "retention_policy", tells: map[string]string{"rclass": "to"}, acts: map[string]string{"converged_at": "retention_policy.update retention_policy.converge"}, rest: "org_id domain changed_at changed_by floor_min moved_rows purged_rows back_until back_floor"},
+	"retention_policies": {kind: "retention_policy", tells: map[string]string{"rclass": "to"}, rest: "org_id domain converged_at changed_at changed_by floor_min moved_rows purged_rows back_until back_floor"},
 	"silences": {kind: "silence", tells: map[string]string{"scope": "scope", "reason": "reason", "schedule": "schedule", "last_end": "until"}, acts: map[string]string{"ended_at": "silence.end"},
 		rest: "org_id id uid etag alert_keys created_at created_by created_by_kind updated_at updated_by updated_by_kind ended_by ended_by_kind wake_pending"},
 	// A person's name and address aren't in the log on purpose: that they changed is, and the page looks up what they are now.
@@ -245,7 +245,7 @@ func nothing(v any) bool {
 // value is a column as diffs have it.
 func (c *auditDone) value(table, column string, v any) any {
 	switch table + "." + column {
-	case "boards.folder_id", "folders.parent_id":
+	case "boards.folder_id", "alert_rules.folder_id", "folders.parent_id":
 		return c.uid("folders", v)
 	case "folders.owner_id", "saved_queries.owner_id":
 		if v == nil {
@@ -333,10 +333,11 @@ func (c *auditDone) told() {
 				switch {
 				case r.about(en) && slices.Contains(strings.Fields(t.acts[col]), en[0]),
 					r.about(en) && tells && (hasMember(diffs[i], member) || diffs[i] == nil && (c.private || slices.Contains(noDiff, en[0]))),
-					r.about(en) && (member == "folder" || member == "parent") && hasMember(diffs[i], "area"), // from one area to the other: not where there, on purpose
-					r.about(en) && r.op == "+" && col == "uid",                                               // the entry has it as what it is about
-					r.about(en) && r.op == "+" && member == "area" && diffs[i] != nil,                        // only what is in Shared is told
-					r.about(en) && (r.table == "users" || r.table == "service_accounts") && r.op == "+",      // without the name and with the role; being active goes without saying
+					r.about(en) && (member == "folder" || member == "parent") && hasMember(diffs[i], "area"),                     // from one area to the other: not where there, on purpose
+					r.about(en) && r.op == "+" && col == "uid",                                                                   // the entry has it as what it is about
+					r.about(en) && r.op == "+" && member == "area" && diffs[i] != nil,                                            // only what is in Shared is told
+					r.about(en) && (r.table == "users" || r.table == "service_accounts") && r.op == "+",                          // without the name and with the role; being active goes without saying
+					r.table == "alert_rules" && r.op == "+" && col == "folder_id" && c.value(r.table, col, r.now[col]) == "root", // only files have another
 					carries && (carried == "" || diffs[i] == nil):
 					ok = true
 				case carries:
@@ -429,7 +430,12 @@ func (c *auditDone) patch(en []string, ops []any, tell func(string, ...any)) {
 			tell("the diff of %s says that %s is %v, and it is %v", en[0], k, got[k], v)
 		}
 	}
-	columns := slices.Collect(maps.Values(auditTables[map[string]string{"board": "boards", "alert_rule": "alert_rules"}[strings.Split(en[1], ":")[0]]].tells)) // told has these
+	var columns []string // told has these
+	for _, t := range auditTables {
+		if kind, _, _ := strings.Cut(en[1], ":"); t.kind == kind {
+			columns = slices.AppendSeq(columns, maps.Values(t.tells))
+		}
+	}
 	for k, v := range now {
 		if len(c.about(en)) == 1 && !slices.Contains(what, k) && !same(was[k], v) && !(nothing(was[k]) && nothing(v)) && k != "uid" && k != "area" && !slices.Contains(columns, k) {
 			tell("the diff of %s doesn't say that %s is %v", en[0], k, v)

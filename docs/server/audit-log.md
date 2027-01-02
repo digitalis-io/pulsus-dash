@@ -221,16 +221,24 @@ A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check fo
 
 `TestAuditEveryChange` carries out each step against a whole server, as a person and with a token, and a few as anybody while there is no sign-in. It compares
 
-- the entries: action, resource, subject, version, who, with which token, from which address, by which request, and that the diff says something;
-- **the rows that change**, by a trigger on every table: the step names each one (`rows`), so a second change beside the first is told whatever entry is there. With `DASH_AUDIT_ROWS_OUT=1` the log has what each step changed. Read it before you enter it.
+- the entries: action, resource, subject, version, who, with which token, from which address, by which request;
+- **the rows that change**, by a trigger on every table: the step names each one and, of a row that was there, the columns that somebody decides about: `~users:$user(display_name)`. So a second change beside the first is told, whatever entry is there,
+  in the same row too. With `DASH_AUDIT_ROWS_OUT=1` and `-v` the test's log has what each step changed, in the form of `rows`, and what its entries say. Read it before you enter it;
+- **what the diff says** with those rows: a patch, applied to what was, has to give what is, and each member of an object has to be as the row is. What changed and no entry tells is an error, and so is what an entry tells and nothing changed;
+- that all of a step, its rows and its entries, is in one transaction.
+
+**Where a column is told** is in `auditTables` (`auditdiff_itest_test.go`), and a new column of its tables has to be entered there: in `tells` with the member of the diff, in `acts` with the actions that say it by themselves, or in `rest` if nobody decides about it.
+A table whose rows only follow from what is told is in `auditFollows`. A member of a diff that no column has is in `auditAlso`, with what it has to be.
 
 First it tries the step in every way that must leave nothing: by somebody who may not, of something that isn't there, with an old version, with a wrong body, and while the log takes no entry, which must undo the change. What only reads must answer and change nothing; `unanswered` has those that can't here, and why.
 
-**What may change without an entry** is in `unrecorded`, and in `byServer` for what a server does for itself (`store.WithSystem`): evaluating, delivering, opening incidents. In the transaction of a request the same tables are held to the step. A new table is held to an entry without being entered anywhere.
+**What may change without an entry** is in `unrecorded`, and in `byServer` for what a server does for itself (`store.WithSystem`): evaluating, delivering, opening incidents. In the transaction of a request the same tables are held to the step, and who took or resolved an incident (`byPeople`) needs an entry whoever writes it. In a transaction in which the server makes a key of its own only the rows of keys are excused. A new table is held to an entry without being entered anywhere.
 
 **What it doesn't see:**
 
 - a change that no step, command or server makes in the test: a route that changes something only with a certain body needs a step for it;
+- the members that `auditAlso` has without a check, such as which routes of the notification policy changed, and columns in `rest`: a writer's own test has to hold them;
+- what isn't told on purpose: names and e-mail addresses of people, names of service accounts and tokens, what rules of the redaction policy look for, and in which folder something is that went from one area to the other;
 - `TRUNCATE` and dropped partitions, which fire no row trigger;
 - the first `migrate`: it makes the organisation and its tenant before anybody can read a log, and leaves no entry.
 

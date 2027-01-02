@@ -306,7 +306,11 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 				return err
 			}
 		}
-		ev, err := s.event(rc, "board.create", uid, id, 1, unless(personal, diff))
+		told, err := spec.PatchWith(diff, map[string]any{"op": "add", "path": "/folder", "value": in}) // as board.move has it
+		if err != nil {
+			return err
+		}
+		ev, err := s.event(rc, "board.create", uid, id, 1, unless(personal, told))
 		if err != nil {
 			return err
 		}

@@ -319,8 +319,7 @@ func (e *auditEnv) run(x auditStep, viewer auditCaller) {
 	mark, last := e.begin(name)
 	code, h, b := e.ask(x, e.who, args, body, e.tagOf(x))
 	if code < 200 || code > 299 {
-		e.errorf("%s: %d %s", name, code, b)
-		t.FailNow() // what comes after it needs it
+		t.Fatalf("%s: %d %s", name, code, b) // what comes after it needs it
 	}
 	for k, where := range x.save {
 		if strings.HasPrefix(where, "SELECT ") {
@@ -690,7 +689,7 @@ func (e *auditEnv) would(what, tells, sql, undo string, do func()) {
 // watched is what reviewers got past this test with, each of which it has to tell.
 func (e *auditEnv) watched(viewer auditCaller) {
 	users := api + "/users"
-	rename := auditStep{route: "PATCH " + users + "/{id}", args: "$account", etag: users + "#$account", body: `{"name":"Kim $n"}`, want: []string{"user.update user:$account"}, rows: "~users:$account(display_name)"}
+	rename := auditStep{route: "PATCH " + users + "/{id}", args: "$account", etag: users + "#$account", body: `{"name":"Kim $n","password":"` + benPass + `"}`, want: []string{"user.update user:$account"}, rows: "~users:$account(display_name)"}
 	e.vars["account"] = storetest.QueryString(e.t, e.db.SuperURL, "SELECT id::text FROM users WHERE email = 'viewer@example.org'")
 	step := func(n string) func() { return func() { e.vars["n"] = n; e.run(rename, viewer) } }
 	const on = " FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION audit_mutant()"
@@ -801,6 +800,10 @@ func auditSteps() []auditStep {
 		{route: "DELETE " + rules + "/{uid}", args: "i-$w", etag: rules + "/i-$w", want: []string{"alert_rule.delete alert_rule:i-$w"}, rows: "-alert_rule_links:i-$w ~alert_rules:i-$w(deleted_at) ~rule_pause_spans:i-$w"},
 		{route: "POST " + rules + "/import", file: rules + "/export", was: "r-$w", is: "i-$w", same: true, want: []string{"alert_rule.import.restore alert_rule:i-$w"}, rows: "+alert_rule_deletions:i-$w +alert_rule_links:i-$w +alert_rule_versions:i-$w +rule_pause_spans:i-$w ~alert_rules:i-$w(deleted_at) ~alert_instances:i-$w?"},
 		{route: "POST " + rules + "/import", file: rules + "/export", was: "Imported $w", is: "Twice $w", want: []string{"alert_rule.import.update alert_rule:i-$w", "alert_rule.import.update alert_rule:r-$w"}, rows: "+alert_rule_links:i-$w +alert_rule_links:r-$w +alert_rule_versions:i-$w +alert_rule_versions:r-$w -alert_rule_links:i-$w -alert_rule_links:r-$w ~alert_rules:i-$w ~alert_rules:r-$w"},
+		// In a folder, and back at the top as any rule that is made anew.
+		{route: "POST " + rules + "/import", file: rules + "/export", was: "\"r-$w\"\n  folder: \"root\"", is: "\"n-$w\"\n  folder: \"g-$w\"", want: []string{"alert_rule.import.create alert_rule:n-$w"}, rows: "+alert_rule_links:n-$w +alert_rule_versions:n-$w +alert_rules:n-$w +rule_pause_spans:n-$w"},
+		{route: "DELETE " + rules + "/{uid}", args: "n-$w", etag: rules + "/n-$w", want: []string{"alert_rule.delete alert_rule:n-$w"}, rows: "-alert_rule_links:n-$w ~alert_rules:n-$w(deleted_at) ~rule_pause_spans:n-$w"},
+		{route: "POST " + rules, query: "?paused=true", body: `{"uid":"n-$w","spec":` + auditRule + `}`, want: []string{"alert_rule.restore alert_rule:n-$w"}, rows: "+alert_rule_deletions:n-$w +alert_rule_versions:n-$w +rule_pause_spans:n-$w ~alert_rules:n-$w(deleted_at,folder_id)"},
 
 		{route: "POST " + points, body: hook("1", ""), want: []string{"secret.set secret:*", "contact_point.create contact_point:cp-${w}1"}, rows: "+contact_points:cp-${w}1 +data_keys:*? +notify_integration_hosts:cp-${w}1 +secrets:cp-${w}1 ~contact_points:cp-${w}1(integrations)"},
 		{route: "POST " + points, body: hook("2", "$default"), want: []string{"secret.set secret:*", "contact_point.create contact_point:cp-${w}2"}, rows: "+contact_points:cp-${w}2 +notify_integration_hosts:cp-${w}2 +notify_route_state:? +secrets:cp-${w}2 ~contact_points:cp-${w}2(integrations) ~notify_route_state:?"},
@@ -822,8 +825,8 @@ func auditSteps() []auditStep {
 		{route: "POST " + silences + "/{uid}/end", args: "s-$w", etag: silences + "/s-$w", body: `{"which":"all"}`, want: []string{"silence.end silence:s-$w"}, rows: "~silence_windows:s-$w ~silences:s-$w(ended_at,last_end)"},
 		{route: "POST " + silences, body: `{"uid":"w-$w","scope":{"rules":["r-$w"]},"schedule":{"minutes":60},"reason":"work"}`, want: []string{"silence.create silence:w-$w"}, rows: "+silence_windows:w-$w +silences:w-$w"},
 		{route: "POST " + silences + "/{uid}/end", args: "w-$w", etag: silences + "/w-$w", body: `{"which":"window"}`, want: []string{"silence.end silence:w-$w"}, rows: "~silence_windows:w-$w ~silences:w-$w(ended_at,last_end)"},
-		{route: "PUT " + api + "/redaction-policy", etag: api + "/redaction-policy", body: `{"schemaVersion":1,"protectedKeys":["k$w"]}`, want: []string{"redaction_policy.$first redaction_policy:$org"}, rows: "${new}redaction_policies:"},
-		{route: "PUT " + api + "/retention/{domain}", args: "alert_history", body: `{"class":$class}`, want: []string{"retention_policy.update retention_policy:alert_history"}, rows: "+retention_policies:alert_history? ~retention_policies:alert_history(converged_at,rclass)"},
+		{route: "PUT " + api + "/redaction-policy", etag: api + "/redaction-policy", body: `{"schemaVersion":1,"protectedKeys":["k$w"]}`, want: []string{"redaction_policy.$first redaction_policy:$org"}, rows: "$redacted"},
+		{route: "PUT " + api + "/retention/{domain}", args: "alert_history", body: `{"class":$class}`, want: []string{"retention_policy.update retention_policy:alert_history"}, rows: "+retention_policies:alert_history? ~retention_policies:alert_history(rclass)"},
 		{route: "GET " + api + "/audit/export", query: "?format=jsonl&from=$now", want: []string{"audit.export organisation:$org"}, rows: ""},
 	}
 }
@@ -985,7 +988,7 @@ func TestAuditEveryChange(t *testing.T) {
 		e.run(auditStep{route: "POST " + api + "/alerting/rules", body: `{"uid":"fire-$w","spec":` + strings.NewReplacer("Rule", "Firing", "1m", "30s").Replace(auditRule) + `}`, want: []string{"alert_rule.create alert_rule:fire-$w"}, rows: "+alert_rule_versions:fire-$w +alert_rules:fire-$w"}, viewer)
 	}
 	as("p")
-	e.vars["first"], e.vars["class"], e.vars["default"], e.vars["holder"], e.vars["new"] = "create", "6", `,"isDefault":true`, "cp-p2", "+"
+	e.vars["first"], e.vars["class"], e.vars["default"], e.vars["holder"], e.vars["redacted"] = "create", "6", `,"isDefault":true`, "cp-p2", "+redaction_policies:"
 	all(person, auditSteps())
 	// How long the log itself is kept, which no token may change: longer, and back, which has to be confirmed.
 	all(person, []auditStep{{route: "PUT " + api + "/retention/{domain}", args: "audit", body: `{"class":25}`, want: []string{"retention_policy.update retention_policy:audit"}, rows: "+retention_policies:audit ~retention_policies:audit(rclass)"}})
@@ -993,9 +996,9 @@ func TestAuditEveryChange(t *testing.T) {
 	if m := regexp.MustCompile(`"confirm":"([^"]+)"`).FindSubmatch(ask); m != nil {
 		e.vars["confirm"] = string(m[1])
 	}
-	all(person, []auditStep{{route: "PUT " + api + "/retention/{domain}", args: "audit", body: `{"class":13,"confirm":"$confirm"}`, want: []string{"retention_policy.update retention_policy:audit"}, rows: "~retention_policies:audit(converged_at,rclass)"}})
+	all(person, []auditStep{{route: "PUT " + api + "/retention/{domain}", args: "audit", body: `{"class":13,"confirm":"$confirm"}`, want: []string{"retention_policy.update retention_policy:audit"}, rows: "~retention_policies:audit(rclass)"}})
 	as("t")
-	e.vars["first"], e.vars["class"], e.vars["default"], e.vars["holder"], e.vars["new"] = "update", "25", "", "cp-p1", "~"
+	e.vars["first"], e.vars["class"], e.vars["default"], e.vars["holder"], e.vars["redacted"] = "update", "25", "", "cp-p1", "~redaction_policies:(doc,version)"
 	all(token, auditSteps())
 	all(person, auditRoles())
 
@@ -1058,7 +1061,7 @@ func TestAuditEveryChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.Close()
-	e.command("the daily purge", func() []string { return []string{"retention_policy.converge retention_policy:alert_history"} }, "~retention_policies:alert_history(converged_at)", func() error {
+	e.command("the daily purge", func() []string { return []string{"retention_policy.converge retention_policy:alert_history"} }, "~retention_policies:alert_history", func() error {
 		r, err := retention.New(app, nil, nil).Converge(store.WithSystem(itestCtx(t)))
 		if err == nil && r.Converged == 0 {
 			err = errors.New("nothing converged")

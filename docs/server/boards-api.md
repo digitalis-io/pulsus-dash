@@ -1931,7 +1931,7 @@ change, so the two commit or roll back together (T11-006, T06-004):
 
 | `action` | When | `diff` |
 |---|---|---|
-| `board.create` | `POST` | `[{"op":"add","path":"","value":<spec>}]` |
+| `board.create` | `POST` | `[{"op":"add","path":"","value":<spec>},{"op":"add","path":"/folder","value":<uid>}]`, the folder as `board.move` has it |
 | `board.update` | a `PUT` that changed the spec | the RFC 6902 JSON Patch from the previous spec to the new one |
 | `board.delete` | `DELETE` | none (`NULL`) |
 | `board.uid.free`, `folder.uid.free` | a create under the uid of a deleted one, before its `create`; the uid is the event's `resource_id` | `test`, then `replace`, of `/uid` with the deleted one's new uid; for a folder also `add` of `/rules`, the uids of the alert rules that moved |
