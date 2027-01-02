@@ -31,6 +31,7 @@ import {
   seriesOf,
   withEarlier,
   withLimit,
+  withOneInTooltip,
   type Merged,
 } from './several';
 import { useEarlier, useMerged, useWhole, type EarlierLines, type Runs } from './useSeveral';
@@ -185,7 +186,7 @@ export function useDrawing(p: DrawingInput): Drawing {
       const at = formatValue(line, axisUnit(out.spec, drawing.units.value));
       out = withLimit(out, line, tq('limit.label', { value: at }));
     }
-    return out;
+    return withOneInTooltip(out);
   }, [drawing, cmp, ago, earlier.series, line]);
   const missing = useMemo(() => {
     const { of, series } = earlier.read;

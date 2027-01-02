@@ -93,6 +93,8 @@ export interface EngineFrame {
   setSelection(s: FrameSelection | null, o?: { readonly cut?: boolean }): void;
   /** The host's emphasised series (#535); null = none. */
   setEmphasis?(key: string | null): void;
+  /** One dot on the crosshair (T27-016). */
+  setOneDot?(one: boolean): void;
   resize(cssW: number, cssH: number, dpr: number): void;
   setCamera(c: CameraState): void;
   /** The hover and the box band (plan #68 C2b §4.2). */
@@ -216,6 +218,7 @@ export class WasmFrame implements EngineFrame {
   private selection: FrameSelection | null | undefined = undefined;
   /** The last emphasised series posted (#535). */
   private emphasis: string | null = null;
+  private oneDot = false;
   /** The last completed presentation's stage, and its listeners (plan #68 C2a2 §3.3). */
   private stageNow: StageModel | null = null;
   private readonly stageCbs = new Set<(s: StageModel | null) => void>();
@@ -508,6 +511,13 @@ export class WasmFrame implements EngineFrame {
     if (this.disposed || key === this.emphasis) return;
     this.emphasis = key;
     this.post({ t: 'emphasis', id: this.id, key });
+  }
+
+  /** One dot on the crosshair (T27-016): a `one-dot` message, unless it is so already. */
+  setOneDot(one: boolean): void {
+    if (this.disposed || one === this.oneDot) return;
+    this.oneDot = one;
+    this.post({ t: 'one-dot', id: this.id, one });
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {

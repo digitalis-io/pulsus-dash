@@ -15,7 +15,7 @@ use dash_marks::desc::{DrawList, MarkItem};
 use dash_marks::line::{Renderer, RendererOptions};
 use dash_scales::Range64;
 use dash_scales::encode::{axis_map, choose_encoding, is_far};
-use dash_scene::hover::{HoverAt, hover_at, overlay_item};
+use dash_scene::hover::{Dots, HoverAt, hover_at, overlay_item};
 use dash_scene::{
     Band, Camera, PlotCamera, SelectionIn, Size64, Theme, ValueRange, Viewport, VisSpec, YRange,
 };
@@ -458,7 +458,8 @@ pub fn page_overlay_list(
         {
             dash_scene::emphasise_2d(&mut list, key, theme);
         }
-        list.items.push(overlay_item(p, h.as_ref(), o.box_x, theme));
+        list.items
+            .push(overlay_item(p, h.as_ref(), Dots::All, o.box_x, theme));
     }
     list
 }

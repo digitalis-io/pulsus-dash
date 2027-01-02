@@ -1227,13 +1227,13 @@ A line panel's `vis.options.tooltip` ([board spec v32](../server/boards-api.md#l
 chooses what the crosshair tooltip's card shows and in which order. `withStyle`
 (`boards/panelRun.ts`) resolves it over the default (`vis/tooltip.ts` `resolveTooltip`; absent =
 `{ mode: 'all', sort: 'desc' }`, `TOOLTIP_DEFAULT`) onto the line `VisSpec` as `tooltip`, and
-isolation keeps it. Every other kind, Explore and the alert previews read the default
-(`tooltipOf`).
+isolation keeps it. The PromQL page sets `single` on its lines, bars and heatmap
+(`withOneInTooltip`, `explore/prom/several.ts`); every other chart reads the default (`tooltipOf`).
 
 | Mode | 2D pointer | 2D keyboard | 3D (`lanes3d`) |
 |---|---|---|---|
 | `all` | every row in `sort` order; the 20-row window follows the pointer, mirrored for `asc` | the window around the selected row, in `sort` order | the lane row, the time, up to 5 near lanes in `sort` order, "+N more" |
-| `single` | the time and `singleRow`: the hovered line's row (`lane`), else the `nearest` row; no stacked total, no row range; neither: no card | the time and the selected row | the lane row and the time only |
+| `single` | `singleRow` in the detail card (below): the hovered line's row (`lane`), else the `nearest` row; no stacked total, no row range; neither: no card | the same of the selected row | the same of the lane |
 | `hidden` | no card | no card | no card |
 
 - **One order.** `sortedRows(rows, sort)` (`chartText.ts`): `desc` by value descending, `asc`
@@ -1256,6 +1256,30 @@ isolation keeps it. Every other kind, Explore and the alert previews read the de
   0's. `dash-scene::hover::nearest_row` is the port, and the click (`pickItem`, `pick_item`) picks
   the same row; `unit:hover-parity` checks both on `hover.json`'s H1–H5 (a tie, a stack, two axis
   groups, a right-axis series first).
+- **The reach.** The hover's `nearest` is at most `NEAREST_PX` (40) from the pointer's y; a click still takes the
+  nearest whatever the distance. Of stacked bars it is the segment under the pointer, else the one with the nearest
+  edge (`segmentAt`, the click's too); of a heatmap its bucket. Both are Canvas 2D's alone.
+- **The detail card** (`SeriesDetailCard`, `seriesDetail.ts`). The value large with its swatch, the time, a head, the
+  labels, and the copy hint. The labels come from the frame's data, not from the row's name: `facts` holds, once per
+  `FrameData`, each key's labels and the names whose values differ. Those come first (`pod`, `container`, `namespace`,
+  `instance`, then by name), then the shared ones in `text-muted`; `id`, `image`, `name` and `uid` over 40 characters, or
+  a path, last. Values lose their middle over 72 characters, those four over 40, and take two rows at most. The values window
+  (**C**) has the same order (`DetailLabel.key`). The head is what stands round the label set in the row's name (the query's letter, `1d earlier`) and
+  the metric when metrics differ or there is a letter; a legend's own name stays as it is.
+- **Pairs.** `TooltipSpec.pairs` (key to key, both ways) names a line's own line of another time; its value is a row.
+- **Same value.** `sameValue` counts the other unstacked lines with the same drawn value on the same axis.
+- **The place and the size.** `placeBeside` (`readout.ts`, `near: 'window'`): right of the pointer and the crosshair, left of
+  both when there is no room, narrower down to 220 px before it goes over or under the pointer and the dot
+  (`TimeHoverEvent.pointY`, 32 px from the one and 12 from the other). `roomFor` says how large it may be there, and
+  `fitLabels` hides the last labels until the card, as drawn, is no higher, and writes how many there are beyond those (14 at
+  most). It works on the page between the card's drawing and its placing: a second render would come after it. A change of side is a cut.
+  What follows the pointer glides with `FOLLOW_TAU_MS` (14), so it is in place about 50 ms after the pointer rests.
+- **One dot.** `ChartFrame` calls `setOneDot(true)` in `single`: the crosshair has the dot of the hovered line, else of
+  the nearest row, and from the keyboard of the host's emphasised series (`dotOf`; the engine's `Dots::one`). The same series
+  stands out and is reported to the table (`emphasisKey` with the mode), so the card, the dot, the line and the row are of one.
+  Of bars the row is lit; no segment is drawn otherwise.
+- **Hovered values.** The legend's values (`useHoveredValues`) and the PromQL page's lit row are set in a transition:
+  a long table renders after the card, and only for where the pointer is by then.
 - **3D rows.** The engine's 3D hover takes the picked sample's time, and its rows are every drawn
   lane's (beyond the 2D cap and on a late axis group too, `rows_at_3d`), each at its sample nearest
   that time within half its own mean step, the picked lane's always; the keyboard's 3D hover keeps
@@ -1271,7 +1295,7 @@ isolation keeps it. Every other kind, Explore and the alert previews read the de
   `&rightFirst=1` (`line-multi`'s first series on a right axis with every second sample dropped,
   and a click selects its series) for `e2e:panel-tooltip`'s engine leg.
 
-Gates: `unit:tooltip-options`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`
+Gates: `unit:tooltip-options`, `unit:tooltip-single`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`
 (Chromium: the Canvas 2D board and the engine leg on lavapipe), `e2e:keyboard` (K8),
 `golden:panel-style-editor`.
 

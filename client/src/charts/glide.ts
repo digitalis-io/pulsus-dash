@@ -7,6 +7,8 @@
 
 /** The time in which the distance left falls to a third (ms): smooth, without trailing. */
 const TAU_MS = 38;
+/** That of what follows the pointer itself, frame by frame: in place about 50 ms after it rests. */
+export const FOLLOW_TAU_MS = 14;
 /** At rest within this distance (CSS px). */
 const REST_PX = 0.2;
 /** The longest frame counted: after a stall it eases on instead of leaping. */
@@ -19,6 +21,7 @@ interface Glide {
   toY: number;
   raf: number;
   at: number;
+  tau: number;
 }
 
 const glides = new WeakMap<HTMLElement, Glide>();
@@ -35,12 +38,12 @@ export function placeAt(el: HTMLElement, x: number, y: number): void {
   const g = glides.get(el);
   if (g !== undefined && g.raf !== 0) cancelAnimationFrame(g.raf);
   const [rx, ry] = [Math.round(x), Math.round(y)];
-  glides.set(el, { x: rx, y: ry, toX: rx, toY: ry, raf: 0, at: 0 });
+  glides.set(el, { x: rx, y: ry, toX: rx, toY: ry, raf: 0, at: 0, tau: TAU_MS });
   write(el, rx, ry);
 }
 
 /** Sends `el` to (x, y) from where it is; one never placed is put there at once. */
-export function glideTo(el: HTMLElement, x: number, y: number): void {
+export function glideTo(el: HTMLElement, x: number, y: number, tau = TAU_MS): void {
   const g = glides.get(el);
   if (g === undefined || !moves()) {
     placeAt(el, x, y);
@@ -48,11 +51,12 @@ export function glideTo(el: HTMLElement, x: number, y: number): void {
   }
   g.toX = Math.round(x);
   g.toY = Math.round(y);
+  g.tau = tau;
   if (g.raf !== 0 || (g.x === g.toX && g.y === g.toY)) return;
   const step = (now: number): void => {
     const dt = g.at === 0 ? 1000 / 60 : Math.min(MAX_FRAME_MS, Math.max(0, now - g.at));
     g.at = now;
-    const k = 1 - Math.exp(-dt / TAU_MS);
+    const k = 1 - Math.exp(-dt / g.tau);
     g.x += (g.toX - g.x) * k;
     g.y += (g.toY - g.y) * k;
     if (Math.abs(g.toX - g.x) < REST_PX && Math.abs(g.toY - g.y) < REST_PX) {

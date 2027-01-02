@@ -44,7 +44,7 @@ use std::sync::atomic::Ordering;
 
 use dash_gpu::Tier;
 use dash_marks::boxes::{BoxData, BoxDraw, BoxPipelines, BoxRenderer};
-use dash_marks::line::{Pending, Renderer, RendererOptions, RendererPipelines, Sync};
+use dash_marks::line::{Parts, Pending, Renderer, RendererOptions, RendererPipelines, Sync};
 use dash_marks::{DrawList, DrawnEvent};
 use dash_protocol::{Status, caps, off};
 use dash_scene::Theme;
@@ -96,6 +96,8 @@ struct FrameGpu {
 /// What a frame draws: a chart, or a scene of boxes (ADR-0100).
 enum Picture<'a> {
     List(&'a DrawList),
+    /// Under a pointer on T2: the layer build, what stays and what moves, and the whole.
+    Kept(u64, &'a dash_scene::Kept, &'a DrawList),
     Boxes(&'a BoxDraw),
 }
 
@@ -512,6 +514,15 @@ pub fn frame_set_emphasis(id: u32, key: Option<String>) {
     with(|e| {
         e.dirty.insert(id);
         e.frames.set_emphasis(id, key.as_deref());
+    });
+}
+
+/// One dot on the crosshair, the tooltip's series', or every row's (T27-016). No layer build.
+#[wasm_bindgen]
+pub fn frame_set_one_dot(id: u32, one: bool) {
+    with(|e| {
+        e.dirty.insert(id);
+        e.frames.set_one_dot(id, one);
     });
 }
 
@@ -1185,6 +1196,7 @@ impl Engine {
         out.append(&mut self.queued);
         let mut presented = false;
         self.frames.set_now(now_ms);
+        self.frames.set_keeps(self.gpu.shared.is_some());
         for id in std::mem::take(&mut self.dirty) {
             if self.failed.contains(&id) || !self.gpus.contains_key(&id) {
                 continue;
@@ -1218,7 +1230,12 @@ impl Engine {
             let Some(p) = self.frames.submit(id) else {
                 continue;
             };
-            match self.draw(id, &Picture::List(&list)) {
+            let kept = self.frames.take_kept(id);
+            let picture = match kept.as_ref() {
+                Some((build, k)) => Picture::Kept(*build, k, &list),
+                None => Picture::List(&list),
+            };
+            match self.draw(id, &picture) {
                 Ok(Some(_)) => {
                     presented = true;
                     done.push((id, p));
@@ -1485,7 +1502,7 @@ fn paint(
 ) -> (Option<DrawnEvent>, bool) {
     let format = target.format;
     match what {
-        Picture::List(list) => {
+        Picture::List(_) | Picture::Kept(..) => {
             // #613: a surface configured again in another format gets a new renderer.
             let r = Renderer::ensure(
                 &mut fg.renderer,
@@ -1495,7 +1512,18 @@ fn paint(
                 Engine::renderer_options(),
                 |r| r.set_text(Some(text.clone())),
             );
-            let d = r.render(ctx, list, target);
+            let d = match what {
+                Picture::Kept(build, k, whole) => {
+                    let parts = Parts {
+                        under: &k.under,
+                        over: &k.over,
+                        whole,
+                    };
+                    r.render_kept(ctx, (*build, k.variant), &parts, target)
+                }
+                Picture::List(list) => r.render(ctx, list, target),
+                Picture::Boxes(_) => None,
+            };
             (d, r.text_waiting())
         }
         Picture::Boxes(draw) => {

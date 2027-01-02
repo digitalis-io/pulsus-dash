@@ -200,6 +200,12 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 
 **The table** begins with the highest value now; its heads sort it.
 
+### The tooltip
+
+`withOneInTooltip` gives the plan's line, bars or heatmap the boards' tooltip in `single`
+([charts](charts.md#tooltip-mode-and-sort-t27-016)), with each line and its own of an earlier time as `pairs`
+(`earlierKey` both ways). It is the last step of `useDrawing`, and a panel made with **Add to a board** doesn't take it along.
+
 ### Reads
 
 | Read | When | Kept |

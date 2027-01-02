@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { endGlide, glideTo, placeAt } from './glide';
+import { endGlide, FOLLOW_TAU_MS, glideTo, placeAt } from './glide';
 
 const at = (el: HTMLElement): number[] => el.style.translate.split(' ').map((s) => parseFloat(s));
 
@@ -37,6 +37,14 @@ describe('unit:glide', () => {
     // It never stops or turns back, and no step is far from the pointer's own.
     expect(Math.min(...steps)).toBeGreaterThan(2);
     expect(Math.max(...steps)).toBeLessThan(6.5);
+  });
+
+  it('what follows the pointer itself is in place three frames after it rests', () => {
+    const el = document.createElement('div');
+    placeAt(el, 0, 0);
+    glideTo(el, 200, 0, FOLLOW_TAU_MS);
+    for (let k = 0; k < 3; k++) frame();
+    expect(at(el)[0]).toBeGreaterThan(190);
   });
 
   it('lands on the whole pixel and asks for no more frames', () => {

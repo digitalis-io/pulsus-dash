@@ -114,7 +114,7 @@ Up to six queries fit. A heatmap shows one query only, so it isn't offered here.
 
 Both are under **+ Function**, and change nothing in the text of the query.
 
-- **earlier** (under *Time*) draws the same lines of a day ago, dashed and in the same colours. Click `1d` for another time, such as `7d`. The tooltip shows both values. If the lines of then take longer than three seconds, the page says so and has a **Stop** for them alone. Under the query it says when some lines had no data then, or are gone now; those aren't drawn. It works on a line chart, and with every query. For the change in % choose `/ offset`.
+- **earlier** (under *Time*) draws the same lines of a day ago, dashed and in the same colours. Click `1d` for another time, such as `7d`. The tooltip has the value of both times. If the lines of then take longer than three seconds, the page says so and has a **Stop** for them alone. Under the query it says when some lines had no data then, or are gone now; those aren't drawn. It works on a line chart, and with every query. For the change in % choose `/ offset`.
 - **limit** (under *With a number*) draws a line at a number. It begins at the highest last value on the axis on the left (bars have one axis for all); type over it. The number is as the source has it, so 130000000 for 124 MiB; the line says it in the unit of the axis on the left. It works on lines and bars.
 
 ### In a narrow window, and on a phone
@@ -239,6 +239,18 @@ The chart and the table show at most 60 series of each query, the highest. The h
 - When the data source refuses the query as too broad, the button stands at the error. Of a query with fewer than 1,000 series the page tries shorter pieces of the time range first, and says so. That can take a minute or more: **Stop** ends it, and nothing more is read until you press **Read again** or **Run**, refresh, or ask for something else. Lines from before stay meanwhile, dimmed, and the page says that they are old.
 - A **heatmap**, also one that *Auto* chose, needs all buckets, so nothing is left out. What limits it is what limits one on a board: the data source, and 5 million points.
 - **Create alert** takes the query as it is, with all its series, and says so. A panel that you **Add to a board** gets the same top, `topk(…)` in its query; of a query that chooses a top itself it shows all lines, and the page says so before. If the data source doesn't give all series, a board can't choose the same lines: a panel then has the highest at each moment.
+
+### What a line is
+
+Point at a line, a bar or a cell of a heatmap: the card beside the pointer is about that one alone. It has
+
+- the **value**, with the line's colour, and the time;
+- the **labels**, one in a row: first those that tell this line from the others on the chart, `pod`, `container`, `namespace` and `instance` before the rest, then, paler, those that all lines share. A long `id`, `image`, `name` or `uid` comes last, without its middle. Up to 14 are listed, fewer where the window has no room for them; under them it says how many more there are. **All labels** over the table has them all;
+- the query's letter and its metric, when there are several;
+- its value at the earlier time, when [the same lines of then](#beside-yesterday-or-a-limit) are drawn;
+- **+2 more with this value**, when other lines lie on this one just there. The table, or **↑** and **↓** on the chart, take you to each of them.
+
+The line in hand stands out, has a dot on the crosshair, and its row in the table is lit; a row under the pointer lights its line the same way. Away from every line, by more than about 40 pixels, there is no card, only the crosshair and its time. With the keyboard, Tab to the chart: **←** and **→** go through the times, **↑** and **↓** through the lines. **C** opens the value as text to copy.
 
 ## The series table
 

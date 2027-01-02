@@ -575,6 +575,12 @@ pub struct Renderer {
     pub(super) fill_frame: u64,
     /// The last guides drawn from a resident buffer, and that buffer (#410 r3).
     pub(super) guide_cache: Option<(Vec<LineInstance>, wgpu::Buffer)>,
+    /// The pictures kept under a moving pointer (`still.rs`).
+    pub(super) stills: Vec<super::still::Still>,
+    pub(super) still_draws: u64,
+    /// The layer build whose pictures the device refused.
+    pub(super) no_stills: Option<u64>,
+    pub(super) fail_still: bool,
 }
 
 /// The fields of a `MarkItem::Line`.
@@ -811,6 +817,10 @@ impl Renderer {
                 .create_view(&Default::default()),
             fill_frame: 0,
             guide_cache: None,
+            stills: Vec::new(),
+            still_draws: 0,
+            no_stills: None,
+            fail_still: false,
             view_buf,
             compute,
             instances,
@@ -859,6 +869,18 @@ impl Renderer {
         list: &DrawList,
         target: &mut dyn FrameTarget,
     ) -> Option<DrawnEvent> {
+        self.stills.clear();
+        self.render_over(ctx, None, list, target)
+    }
+
+    /// [`Self::render`] over the picture `under` in place of the clear colour.
+    pub(super) fn render_over(
+        &mut self,
+        ctx: &GpuContext,
+        under: Option<&wgpu::TextureView>,
+        list: &DrawList,
+        target: &mut dyn FrameTarget,
+    ) -> Option<DrawnEvent> {
         self.release_unreferenced(list);
         self.draws = 0;
         self.error = None;
@@ -891,6 +913,9 @@ impl Renderer {
             dash_base: 0,
             guides_resident: false,
         };
+        if let Some(under) = under {
+            self.blit(ctx, &mut f, under);
+        }
         let complete = self.draw(ctx, &mut f, None);
         let drawn = (complete && !list.items.is_empty()).then_some(DrawnEvent {
             css_width: list.css.0,
@@ -1579,7 +1604,7 @@ impl Renderer {
     }
 
     /// The next pass's load: the clear for the frame's first pass, then `Load`.
-    fn load_op(f: &mut Frame) -> wgpu::LoadOp<wgpu::Color> {
+    pub(super) fn load_op(f: &mut Frame) -> wgpu::LoadOp<wgpu::Color> {
         let c = f.list.clear.to_f32().map(f64::from);
         let load = if f.first {
             wgpu::LoadOp::Clear(wgpu::Color {

@@ -9,6 +9,7 @@
 import { useCallback, useId, useState, type Ref } from 'react';
 import type {
   FieldFormats,
+  FrameData,
   HoverRow,
   HoverEvent,
   PlotRect,
@@ -46,6 +47,9 @@ import { shapeProps } from './Swatch';
 import { hasOwnStyles, styleFor, type SwatchShape } from '../vis/style';
 import { swatchPaint, type ColourScale } from './colourScale';
 import { CopyHint } from './CopyHint';
+import { grabRow, storedUnit } from './grabRow';
+import { otherTime, seriesDetail } from './seriesDetail';
+import { SeriesDetailCard } from './SeriesDetailCard';
 import { useValueGrab } from './valueGrab';
 
 export interface ChartTooltipProps {
@@ -95,6 +99,12 @@ export interface ChartTooltipProps {
   readonly mode?: TooltipMode;
   /** T27-016: the rows' order; absent = `desc`. */
   readonly sort?: TooltipSort;
+  /** Each line's own line of another time (`TooltipSpec.pairs`): in `single` its value stands under the line's. */
+  readonly pairs?: Readonly<Record<string, string>> | undefined;
+  /** The chart's data: in `single` the labels of the one series (`seriesDetail`). */
+  readonly data?: FrameData | null;
+  /** The rows are lines: in `single`, those that lie on the one shown are counted. */
+  readonly lines?: boolean;
   /** No more than the time as the clock has it and the rows that are not 0: for a small chart of counts. */
   readonly plain?: boolean;
   readonly ref?: Ref<HTMLDivElement>;
@@ -180,6 +190,29 @@ export function stackedTotal(rows: readonly { readonly value: number }[]): numbe
   return rows.reduce((s, r) => (Number.isNaN(r.value) ? s : s + r.value), 0);
 }
 
+/** How many other lines have the value of `one` at this time, on its axis: they lie on it. */
+function sameValue(
+  rows: readonly HoverRow[],
+  one: HoverRow,
+  pair: HoverRow | undefined,
+  stacked: boolean | ((key: string) => StackStyle | null),
+  sides: StackSides | null,
+): number {
+  const isPiled = (r: HoverRow): boolean =>
+    typeof stacked === 'function' ? stacked(r.key) !== null : stacked;
+  if (isPiled(one)) return 0;
+  const isRight = (r: HoverRow): boolean => sides?.right.has(r.key) === true;
+  const at = one.drawn ?? one.value;
+  return rows.filter(
+    (r) =>
+      r !== one &&
+      r !== pair &&
+      (r.drawn ?? r.value) === at &&
+      !isPiled(r) &&
+      isRight(r) === isRight(one),
+  ).length;
+}
+
 export function ChartTooltip({
   title = '',
   note = null,
@@ -198,6 +231,9 @@ export function ChartTooltip({
   emphasis = null,
   mode = 'all',
   sort = 'desc',
+  pairs,
+  data = null,
+  lines = false,
   plain = false,
   ref,
 }: ChartTooltipProps) {
@@ -221,10 +257,14 @@ export function ChartTooltip({
     laneKey === undefined || shown === null ? null : nearestLanes(shown.rows, laneKey, sort);
   // `single` in 2D (T27-016): the one row, no stacked total and no row range.
   const one =
-    mode === 'single' && shown !== null && shown.tMs !== null && !('item' in shown)
-      ? singleRow(shown, ordered, selected)
-      : null;
-  const rows = one === null ? ordered : [one];
+    mode !== 'single' || shown === null || shown.tMs === null || 'item' in shown
+      ? null
+      : lanes3d
+        ? (nearby?.lane ?? null)
+        : singleRow(shown, ordered, selected);
+  const pairKey = one === null ? undefined : pairs?.[one.key];
+  const pair = pairKey === undefined ? undefined : ordered.find((r) => r.key === pairKey);
+  const rows = one === null ? ordered : pair === undefined ? [one] : [one, pair];
   const drawn =
     plain && !keyboard && rows.some((r) => r.value !== 0)
       ? rows.filter((r) => r.value !== 0)
@@ -259,12 +299,16 @@ export function ChartTooltip({
           timeZone,
           // Every row, not only the 20 the card has room for.
           rows: [
-            ...rows.map((r) => ({
-              name: r.name,
-              value: r.value,
-              shown: rowValueText(r.value, unit, formats?.[r.key]),
+            ...rows.map((r) => {
+              const format = formats?.[r.key];
+              return grabRow(data, r, rowValueText(r.value, unit, format), format?.unit ?? unit);
+            }),
+            ...totals.map((x) => ({
+              ...x,
+              shown: formatValue(x.value, x.unit),
+              unit: storedUnit(x.unit),
+              isTotal: true as const,
             })),
-            ...totals.map((x) => ({ ...x, shown: formatValue(x.value, x.unit) })),
           ],
           // A state timeline's card has lines and no rows: its text as it stands.
           lines:
@@ -295,6 +339,8 @@ export function ChartTooltip({
     },
     [plotY, plotH],
   );
+  const same = one !== null && lines ? sameValue(ordered, one, pair, stacked, sides) : 0;
+  const detail = one === null ? null : seriesDetail(data, one);
   const grid = tooltipGrid(n, globalThis.innerWidth, height);
   const { columns } = grid;
   const label = one === null && nearby === null ? rowLabels(rows) : null;
@@ -305,54 +351,64 @@ export function ChartTooltip({
     emphasis === null || listed.some((r) => r.key === emphasis)
       ? undefined
       : rows.find((r) => r.key === emphasis);
-  const row = (r: HoverRow, selectedRow: boolean) => {
+  const swatch = (r: HoverRow) => {
     const paint = swatchPaint(scale, r.value);
     return (
-      <div
-        key={r.key}
-        className={cx(styles['row'])}
-        data-row=""
-        data-selected={selectedRow ? '' : undefined}
-        data-hovered={emphasis !== null && r.key === emphasis ? '' : undefined}
-      >
-        <span
-          {...shapeProps(
-            shapeOf(r.key),
-            cx(
-              styles['swatch'],
-              paint === null && r.colourIndex !== null
-                ? styles[`s${String(r.colourIndex + 1)}`]
-                : undefined,
-              paint?.kind === 'state' ? styles['swatchState'] : undefined,
-              paint?.kind === 'state' ? StateEncoding[paint.state].className : undefined,
-            ),
-          )}
-          data-band={paint?.kind === 'state' ? paint.state : undefined}
-          ref={(el) => {
-            // The ramp's colour at the value, through CSSOM (T01-010).
-            if (el !== null) {
-              el.style.backgroundColor = paint?.kind === 'colour' ? paint.colour : '';
-            }
-          }}
-        />
-        <span className={cx(styles['name'])} data-name="">
-          {label?.values.get(r.key) ?? r.name}
-          {paint?.kind === 'state' && (
-            <span
-              className={cx(styles['band'], StateEncoding[paint.state].className)}
-              data-band-name=""
-            >
-              {' '}
-              {paint.text}
-            </span>
-          )}
-        </span>
-        <span className={cx(styles['value'])} data-value="">
-          {rowValueText(r.value, unit, formats?.[r.key])}
-        </span>
-      </div>
+      <span
+        {...shapeProps(
+          shapeOf(r.key),
+          cx(
+            styles['swatch'],
+            paint === null && r.colourIndex !== null
+              ? styles[`s${String(r.colourIndex + 1)}`]
+              : undefined,
+            paint?.kind === 'state' ? styles['swatchState'] : undefined,
+            paint?.kind === 'state' ? StateEncoding[paint.state].className : undefined,
+          ),
+        )}
+        data-band={paint?.kind === 'state' ? paint.state : undefined}
+        ref={(el) => {
+          // The ramp's colour at the value, through CSSOM (T01-010).
+          if (el !== null) {
+            el.style.backgroundColor = paint?.kind === 'colour' ? paint.colour : '';
+          }
+        }}
+      />
     );
   };
+  const band = (r: HoverRow) => {
+    const paint = swatchPaint(scale, r.value);
+    return (
+      paint?.kind === 'state' && (
+        <span
+          className={cx(styles['band'], StateEncoding[paint.state].className)}
+          data-band-name=""
+        >
+          {' '}
+          {paint.text}
+        </span>
+      )
+    );
+  };
+  const text = (r: HoverRow): string => rowValueText(r.value, unit, formats?.[r.key]);
+  const row = (r: HoverRow, selectedRow: boolean) => (
+    <div
+      key={r.key}
+      className={cx(styles['row'])}
+      data-row=""
+      data-selected={selectedRow ? '' : undefined}
+      data-hovered={emphasis !== null && r.key === emphasis ? '' : undefined}
+    >
+      {swatch(r)}
+      <span className={cx(styles['name'])} data-name="">
+        {label?.values.get(r.key) ?? r.name}
+        {band(r)}
+      </span>
+      <span className={cx(styles['value'])} data-value="">
+        {text(r)}
+      </span>
+    </div>
+  );
   return (
     <div
       ref={ref}
@@ -372,7 +428,26 @@ export function ChartTooltip({
       {shown !== null && 'item' in shown && shown.item.kind === 'segment' && (
         <StateLines item={shown.item} unit={unit} timeZone={timeZone} />
       )}
-      {shown !== null && nearby !== null && (
+      {shown !== null && one !== null && detail !== null && (
+        <SeriesDetailCard
+          time={shown.tMs === null ? '' : timeText(shown.tMs)}
+          steps={steps}
+          isLane={lanes3d}
+          isSelected={keyboard}
+          isHovered={emphasis === one.key}
+          swatch={swatch(one)}
+          value={text(one)}
+          band={band(one)}
+          detail={detail}
+          pair={
+            pair === undefined
+              ? null
+              : { swatch: swatch(pair), value: text(pair), when: otherTime(data, pair) }
+          }
+          same={same}
+        />
+      )}
+      {shown !== null && one === null && nearby !== null && (
         <>
           <div className={cx(styles['row'], styles['laneRow'])} data-lane-row="">
             <span
@@ -396,81 +471,83 @@ export function ChartTooltip({
           <div className={cx(styles['time'])} data-time="">
             {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
-          {mode !== 'single' &&
-            nearby.near.map((r) => (
-              <div key={r.key} className={cx(styles['row'])} data-row="">
-                <span
-                  {...shapeProps(
-                    shapeOf(r.key),
-                    cx(
-                      styles['swatch'],
-                      r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
-                    ),
-                  )}
-                />
-                <span className={cx(styles['name'])} data-name="">
-                  {r.name}
-                </span>
-                <span className={cx(styles['value'])} data-value="">
-                  {rowValueText(r.value, unit, formats?.[r.key])}
-                </span>
-              </div>
-            ))}
-          {mode !== 'single' && nearby.more > 0 && (
+          {nearby.near.map((r) => (
+            <div key={r.key} className={cx(styles['row'])} data-row="">
+              <span
+                {...shapeProps(
+                  shapeOf(r.key),
+                  cx(
+                    styles['swatch'],
+                    r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
+                  ),
+                )}
+              />
+              <span className={cx(styles['name'])} data-name="">
+                {r.name}
+              </span>
+              <span className={cx(styles['value'])} data-value="">
+                {rowValueText(r.value, unit, formats?.[r.key])}
+              </span>
+            </div>
+          ))}
+          {nearby.more > 0 && (
             <div className={cx(styles['range'])} data-more="">
               {t('chart.tooltip.more', { count: nearby.more })}
             </div>
           )}
         </>
       )}
-      {shown !== null && nearby === null && !('item' in shown && shown.item.kind === 'segment') && (
-        <>
-          <div className={cx(styles['time'])} data-time="" ref={measure}>
-            {shown.tMs === null ? '' : timeText(shown.tMs)}
-          </div>
-          {label !== null && label.label !== '' && (
-            <div className={cx(styles['range'])} data-label="">
-              {label.label}
+      {shown !== null &&
+        one === null &&
+        nearby === null &&
+        !('item' in shown && shown.item.kind === 'segment') && (
+          <>
+            <div className={cx(styles['time'])} data-time="" ref={measure}>
+              {shown.tMs === null ? '' : timeText(shown.tMs)}
             </div>
-          )}
-          {steps !== undefined && (
-            <div className={cx(styles['range'])} data-steps="">
-              {t('chart.highestOf', { n: steps })}
+            {label !== null && label.label !== '' && (
+              <div className={cx(styles['range'])} data-label="">
+                {label.label}
+              </div>
+            )}
+            {steps !== undefined && (
+              <div className={cx(styles['range'])} data-steps="">
+                {t('chart.highestOf', { n: steps })}
+              </div>
+            )}
+            <div
+              className={cx(styles['rows'])}
+              data-columns={columns}
+              ref={(el) => {
+                el?.style.setProperty('--rows', String(Math.ceil(listed.length / columns)));
+              }}
+            >
+              {listed.map((r, k) => row(r, keyboard && start + k === selected))}
             </div>
-          )}
-          <div
-            className={cx(styles['rows'])}
-            data-columns={columns}
-            ref={(el) => {
-              el?.style.setProperty('--rows', String(Math.ceil(listed.length / columns)));
-            }}
-          >
-            {listed.map((r, k) => row(r, keyboard && (one !== null || start + k === selected)))}
-          </div>
-          {(plain ? [] : totals).map((x) => (
-            <div key={x.name} className={cx(styles['row'])} data-stacked-total="">
-              <span {...shapeProps(shapes === null ? null : 'none', styles['swatch'])} />
-              <span className={cx(styles['name'])}>{x.name}</span>
-              <span className={cx(styles['value'])}>{formatValue(x.value, x.unit)}</span>
-            </div>
-          ))}
-          {listed.length < n && (
-            <div className={cx(styles['rest'])}>
-              <span className={cx(styles['range'])} data-range="">
-                {start === 0
-                  ? t('chart.tooltip.more', { count: n - end })
-                  : t('chart.tooltip.range', { from: start + 1, to: end, total: n })}
-              </span>
-              {apart !== undefined && (
-                <div className={cx(styles['apart'])} data-apart="">
-                  {row(apart, false)}
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      )}
-      {card && !plain && <CopyHint />}
+            {(plain ? [] : totals).map((x) => (
+              <div key={x.name} className={cx(styles['row'])} data-stacked-total="">
+                <span {...shapeProps(shapes === null ? null : 'none', styles['swatch'])} />
+                <span className={cx(styles['name'])}>{x.name}</span>
+                <span className={cx(styles['value'])}>{formatValue(x.value, x.unit)}</span>
+              </div>
+            ))}
+            {listed.length < n && (
+              <div className={cx(styles['rest'])}>
+                <span className={cx(styles['range'])} data-range="">
+                  {start === 0
+                    ? t('chart.tooltip.more', { count: n - end })
+                    : t('chart.tooltip.range', { from: start + 1, to: end, total: n })}
+                </span>
+                {apart !== undefined && (
+                  <div className={cx(styles['apart'])} data-apart="">
+                    {row(apart, false)}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      {card && one === null && !plain && <CopyHint />}
     </div>
   );
 }
