@@ -105,6 +105,28 @@ describe('unit:sidebar-width sidebar', () => {
     expect(readSidebarWidth(localStorage).own).toBe(320);
   });
 
+  it('at its least width a drag to the left does nothing', async () => {
+    writeSidebarWidth(localStorage, { own: WIDTH_MIN, fit: null });
+    const { edge, width } = await open();
+    fireEvent.pointerDown(edge, { button: 0, clientX: 0 });
+    fireEvent.pointerMove(edge, { clientX: 60 });
+    fireEvent.pointerUp(edge, { clientX: 60 });
+    expect(width()).toBe(String(WIDTH_MIN));
+    expect(screen.getByRole('separator', { name: 'Sidebar width' })).toBeInTheDocument();
+  });
+
+  it('a drag that is taken away goes back to the width before it, also where nothing is kept', async () => {
+    const { edge, width } = await open();
+    fireEvent.keyDown(edge, { key: 'ArrowRight' });
+    expect(width()).toBe('220');
+    localStorage.clear();
+    fireEvent.pointerDown(edge, { button: 0, clientX: 0 });
+    fireEvent.pointerMove(edge, { clientX: 400 });
+    expect(width()).toBe('400');
+    fireEvent.pointerCancel(edge);
+    expect(width()).toBe('220');
+  });
+
   it('dragged to almost nothing it collapses, and expands to the width from before', async () => {
     writeSidebarWidth(localStorage, { own: 300, fit: null });
     const { edge } = await open();

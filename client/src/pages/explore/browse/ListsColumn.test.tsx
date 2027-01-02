@@ -42,14 +42,11 @@ afterEach(() => {
   delete (HTMLElement.prototype as Partial<HTMLElement>).setPointerCapture;
 });
 
+const cutShort = (e: HTMLElement | null) => {
+  e?.style.setProperty('text-overflow', 'ellipsis');
+};
 const Name = ({ text, ...part }: { readonly text: string } & Record<`data-${string}`, string>) => (
-  <span
-    data-name=""
-    ref={(e) => {
-      e?.style.setProperty('text-overflow', 'ellipsis');
-    }}
-    {...part}
-  >
+  <span data-name="" ref={cutShort} {...part}>
     {text}
   </span>
 );
@@ -106,6 +103,34 @@ describe('unit:lists-width', () => {
     fireEvent.pointerCancel(edge());
     expect(width()).toBe(400);
     expect(kept()).toEqual({ own: 400, fit: null });
+  });
+
+  it('a drag that is taken away goes back to the width before it, also where nothing is kept', () => {
+    draw();
+    fireEvent.keyDown(edge(), { key: 'End' });
+    fireEvent.keyDown(edge(), { key: 'ArrowLeft' });
+    localStorage.clear();
+    // Without a move there is nothing to go back from.
+    fireEvent.pointerDown(edge(), { button: 0, clientX: 632 });
+    fireEvent.pointerCancel(edge());
+    expect(width()).toBe(632);
+    fireEvent.pointerDown(edge(), { button: 0, clientX: 632 });
+    fireEvent.pointerMove(edge(), { clientX: 300 });
+    fireEvent.pointerMove(edge(), { clientX: 320 });
+    expect(width()).toBe(320);
+    fireEvent.pointerCancel(edge());
+    expect(width()).toBe(632);
+  });
+
+  it('with nothing cut the button changes nothing, and the own width is there after it', () => {
+    draw();
+    fireEvent.keyDown(edge(), { key: 'End' });
+    for (const isWhole of ['true', 'false', 'true', 'false']) {
+      fireEvent.click(button());
+      expect(button()).toHaveAttribute('aria-pressed', isWhole);
+      expect(width()).toBe(640);
+    }
+    expect(kept()).toEqual({ own: 640, fit: null });
   });
 
   it('the button, a double click and Enter show names whole, and the own width again', async () => {
@@ -192,12 +217,18 @@ describe('unit:lists-width', () => {
         </span>
         <Name text="one" />
         <span data-name="">wrapped</span>
+        <b data-name="" ref={cutShort}>
+          bold
+        </b>
       </aside>,
     );
     const lists = container.querySelector('aside');
     if (lists === null) throw new Error('no lists');
     whole = { begin: 320, end: 315, one: 330, wrapped: 500 };
     expect(widthOfLists(lists)).toBe(337);
+    // Whatever element has it: the names on traces are `b`.
+    whole = { bold: 350 };
+    expect(widthOfLists(lists)).toBe(352);
     whole = {};
     expect(widthOfLists(lists)).toBe(300);
   });

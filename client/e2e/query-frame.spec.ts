@@ -147,6 +147,74 @@ test.describe('e2e:query-frame', () => {
     ).toHaveCount(0);
   });
 
+  for (const [path, name] of [
+    ['promql', '[data-key] [data-main] span'],
+    ['logql', '[data-field] span'],
+    ['traceql', '[data-row] > b'],
+  ] as const)
+    test(`${path}: a long name is whole after a press on the button for whole names`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await open(page, url(path));
+      const lists = page
+        .locator('aside')
+        .filter({ has: page.getByRole('separator', { name: 'Width of the lists' }) });
+      await lists.locator(name).first().waitFor();
+      // The first that can be cut gets more letters than fit.
+      const long = await lists.locator(name).evaluateAll((all) => {
+        const one = all.find((e) => getComputedStyle(e).textOverflow === 'ellipsis');
+        if (one === undefined) return false;
+        one.textContent = 'a-long-name-'.repeat(5);
+        one.setAttribute('data-long', '');
+        return one.scrollWidth > one.clientWidth;
+      });
+      expect(long).toBe(true);
+      await lists.getByRole('button', { name: 'Show whole names' }).click();
+      await expect
+        .poll(() =>
+          lists.locator('[data-long]').evaluate((e) => Math.max(0, e.scrollWidth - e.clientWidth)),
+        )
+        .toBe(0);
+    });
+
+  test('what the log page suggests lies over the edge of the lists; the menu’s edge lights up alone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, url('logql', '{service_name="stub"}'));
+    const edge = page.getByRole('separator', { name: 'Width of the lists' });
+    await page.getByRole('combobox', { name: 'Search the logs' }).click();
+    const options = page.getByRole('listbox', { name: 'Suggestions' }).getByRole('option');
+    await expect(options.nth(5)).toBeVisible();
+    const under = await edge.evaluate((e) => {
+      const at = e.getBoundingClientRect();
+      const x = at.left + at.width / 2;
+      const over = [...document.querySelectorAll('[role="option"]')].filter((o) => {
+        const r = o.getBoundingClientRect();
+        return r.right > x && r.bottom > at.top;
+      });
+      return over.map((o) => {
+        const r = o.getBoundingClientRect();
+        return o.contains(document.elementFromPoint(x, r.top + r.height / 2));
+      });
+    });
+    expect(under.length).toBeGreaterThan(0);
+    expect(under).not.toContain(false);
+    await page.keyboard.press('Escape');
+
+    const menu = await page.getByRole('separator', { name: 'Sidebar width' }).boundingBox();
+    if (menu === null) throw new Error('no edge');
+    const light = () => edge.evaluate((e) => getComputedStyle(e, '::after').opacity);
+    await page.mouse.move(menu.x + 2, 600);
+    await page.mouse.down();
+    await page.mouse.move(menu.x + 42, 600, { steps: 4 });
+    await expect(page.locator('[data-resizing]')).toHaveCount(1);
+    await animationsDone(page);
+    expect(await light()).toBe('0');
+    await page.mouse.up();
+  });
+
   for (const theme of ['dark', 'light'] as const)
     test(`folded and open, ${theme}: nothing that axe finds`, async ({ page }) => {
       await page.addInitScript((t) => {

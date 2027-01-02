@@ -4,7 +4,16 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/types';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { box, lines, newText, open, press, queryOf, undoKey } from '../../test/logPageSteps';
+import {
+  answer,
+  box,
+  lines,
+  newText,
+  open,
+  press,
+  queryOf,
+  undoKey,
+} from '../../test/logPageSteps';
 import { flush, installLogsLayout, logsUrl, setDraft, textbox } from '../../test/logsPageKit';
 
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -425,11 +434,114 @@ describe('unit:log-line-texts', () => {
     expect(field()).toHaveValue('(');
     await act(() => s.router.navigate(-1));
     await flush();
-    expect(lines()).toEqual([expect.stringMatching(/^contains [ab]$/)]);
+    // The step before the choice.
+    expect(queryOf(s)).toBe(`${Q} |= "b"`);
+    expect(lines()).toEqual(['contains b']);
     isEmptyRow();
     await act(() => s.router.navigate(`${logsUrl(`${Q} != "other"`)}&saved=u1.e1`));
     await flush();
     expect(lines()).toEqual(['doesn’t contain other']);
+    isEmptyRow();
+  });
+
+  it.each(['a field', 'Aa'])(
+    'Escape in %s throws away what was typed and runs nothing, also in a row that stays open',
+    async (where) => {
+      const from = async () => {
+        if (where === 'Aa') {
+          act(() => {
+            within(row(0)).getByRole('button', { name: 'Aa, capitals count' }).focus();
+          });
+        }
+        await userEvent.keyboard('{Escape}');
+        await flush();
+      };
+      const s = await open(`${Q} |~ "("`);
+      await userEvent.click(field());
+      write('good');
+      await from();
+      expect(queryOf(s)).toBe(`${Q} |~ "("`);
+      expect(field()).toHaveValue('(');
+      expect(chip('matches the pattern (')).toHaveFocus();
+      cleanup();
+
+      const t = await open(`${Q} |~ "\\\\y"`, false);
+      await t.logs
+        .at(-1)
+        ?.reject(new ApiError('queryInvalid', 'bad regex: \\y unrecognized escape sequence'));
+      await flush();
+      await userEvent.click(field());
+      write('good');
+      await from();
+      expect(queryOf(t)).toBe(`${Q} |~ "\\\\y"`);
+      expect(field()).toHaveValue('\\y');
+      cleanup();
+
+      // A new one that is wrong.
+      const u = await open(Q);
+      await add();
+      await choose('matches the pattern');
+      await userEvent.click(field());
+      write('(');
+      await from();
+      expect(queryOf(u)).toBe(Q);
+      isEmptyRow();
+      expect(newText()).toHaveFocus();
+      expect(newText()).toHaveValue('');
+    },
+  );
+
+  it('without an empty row to go to the focus goes to the one that is open, and comes back from nowhere later', async () => {
+    const s = await open(`${Q} |~ "took" |= "x"`);
+    await openChip('matches the pattern took');
+    write('took (');
+    act(() => {
+      screen.getByRole('button', { name: 'Remove “contains x”' }).focus();
+    });
+    await userEvent.keyboard('{Enter}');
+    await flush();
+    expect(queryOf(s)).toBe(`${Q} |~ "took"`);
+    expect(field()).toHaveValue('took (');
+    expect(field()).toHaveFocus();
+    write('took2');
+    act(() => {
+      textbox().focus();
+    });
+    await flush();
+    expect(queryOf(s)).toBe(`${Q} |~ "took2"`);
+    isEmptyRow();
+    expect(textbox()).toHaveFocus();
+  });
+
+  it('a chip opens by the first Enter, also after a press on another’s ×', async () => {
+    await open(`${Q} |= "a" |= "b"`);
+    await openChip('contains a');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove “contains b”' }));
+    await flush();
+    isEmptyRow();
+    act(() => {
+      chip('contains a').focus();
+    });
+    await userEvent.keyboard('{Enter}');
+    await flush();
+    expect(field()).toHaveValue('a');
+    expect(field()).toHaveFocus();
+  });
+
+  it('a row that the source refused stays under the focus when a later answer is good', async () => {
+    const s = await open(`${Q} |~ "a+"`, false);
+    await s.logs.at(-1)?.reject(new ApiError('queryInvalid', 'bad regex: a+ is refused'));
+    await flush();
+    await userEvent.click(field());
+    await press('Refresh now');
+    await answer(s);
+    await flush();
+    expect(field()).toHaveValue('a+');
+    expect(field()).toHaveFocus();
+    act(() => {
+      textbox().focus();
+    });
+    await flush();
     isEmptyRow();
   });
 

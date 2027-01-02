@@ -10,8 +10,8 @@ afterEach(() => {
   delete (HTMLElement.prototype as Partial<HTMLElement>).setPointerCapture;
 });
 
-/** A column from 100 to 400, and its edge. */
-function draw() {
+/** A column that begins at 100, and its edge. */
+function draw(width = 300) {
   const told: unknown[][] = [];
   const tell =
     (what: string) =>
@@ -22,7 +22,7 @@ function draw() {
     <aside>
       <WidthEdge
         label="Width"
-        value={300}
+        value={width}
         min={180}
         max={640}
         of={(e) => e.closest('aside')}
@@ -37,7 +37,7 @@ function draw() {
   const edge = screen.getByRole('separator', { name: 'Width' });
   const column = edge.closest('aside');
   if (column === null) throw new Error('no column');
-  column.getBoundingClientRect = () => new DOMRect(100, 0, 300, 500);
+  column.getBoundingClientRect = () => new DOMRect(100, 0, width, 500);
   return { edge, told };
 }
 
@@ -67,6 +67,27 @@ describe('unit:width-edge', () => {
         ['drag', 280],
         ['drop', at - 20 - 100],
       ]);
+      cleanup();
+    }
+  });
+
+  it('a drag begins where the width can change: beyond a bound it does nothing', () => {
+    const { edge, told } = draw(180);
+    fireEvent.pointerDown(edge, { button: 0, clientX: 280 });
+    fireEvent.pointerMove(edge, { clientX: 150 });
+    fireEvent.pointerUp(edge, { clientX: 150 });
+    expect(told).toEqual([['drop', null]]);
+  });
+
+  it('only the edge that is dragged says so, as long as it is', () => {
+    for (const end of ['pointerUp', 'pointerCancel'] as const) {
+      const { edge } = draw();
+      expect(edge).not.toHaveAttribute('data-dragging');
+      fireEvent.pointerDown(edge, { button: 0, clientX: 400 });
+      fireEvent.pointerMove(edge, { clientX: 450 });
+      expect(edge).toHaveAttribute('data-dragging');
+      fireEvent[end](edge, { clientX: 450 });
+      expect(edge).not.toHaveAttribute('data-dragging');
       cleanup();
     }
   });
