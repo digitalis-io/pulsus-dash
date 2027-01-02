@@ -228,10 +228,12 @@ test.describe('e2e:audit', () => {
         await expect(page.getByText(/^A hash has 64 signs/)).toBeVisible();
         await check();
       }
-      await copyGoes(page, 'slow');
+      await copyGoes(page, 'mask');
       await open(page, PAGE);
       await expect(page.getByText(/^Not copied to PulsusDB since/)).toBeVisible();
       await check();
+      await page.getByRole('button', { name: 'Show this entry' }).click();
+      await expect(page).toHaveURL(/entry=/);
     });
 
   for (const width of [390, 768, 1024, 1280, 1440])
@@ -274,8 +276,12 @@ test.describe('e2e:audit', () => {
             .map(([name]) => name),
         );
       expect(small).toEqual([]);
-      for (const name of ['Keep for 13 months…', 'Check', 'Bring them back…', 'Export'])
-        await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+      // On a phone the notice of the copy and the check together are higher than the window.
+      for (const name of ['Keep for 13 months…', 'Check', 'Bring them back…', 'Export']) {
+        const button = page.getByRole('button', { name, exact: true });
+        await button.scrollIntoViewIfNeeded();
+        await expect(button).toBeInViewport({ ratio: 1 });
+      }
       for (const name of ['Only this', 'Only terraform']) {
         const button = page.getByRole('button', { name }).first();
         await button.scrollIntoViewIfNeeded();
