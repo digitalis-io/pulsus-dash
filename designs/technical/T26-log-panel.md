@@ -265,7 +265,8 @@ mounted rows and the cache. A fling over 10⁶ held lines with the minimap and p
 **MUST** — A row whose line begins with a time of its own shows the line as written, without the stored timestamp before it; the
 text starts in the timestamp's place. Any other row shows the stored timestamp. This holds for every log list, with and without
 wrap and prettify, and on a phone. A line begins with a time when one stands first, or after brackets, a level, terminal colours
-or a syslog priority only, or in a time field among the first five fields of a JSON or logfmt line. It need not equal the stored
+or a syslog priority only, in a time field among the first five fields of a JSON or logfmt line, or in the brackets of an access log (common or combined
+form: address or host, ident and user, a virtual host perhaps before them, and the request in quotes after the time). It need not equal the stored
 one. Digits alone count only within a day of the stored time, and a time of day without a day only as loggers write it, so that
 no id, number or duration is taken for a time. At most 240 characters of a line are read, and only of rows that are drawn. The
 Inspector, and the name of an open row's tree, keep the stored timestamp.

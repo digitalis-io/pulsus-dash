@@ -11,7 +11,7 @@ const LINES = [
   '    at com.example.orders.Http.handle(Http.java:77)',
   'level=info ts=2026-01-01T23:59:59.96Z caller=head.go:512 msg="checkpoint done" took=3.2s',
   '{"time":"2026-01-01T23:59:59.955Z","level":"info","msg":"request served","status":200}',
-  '[01/Jan/2026:23:59:59 +0000] "GET /api/cart HTTP/1.1" 200 512',
+  '10.0.0.7 - - [01/Jan/2026:23:59:59 +0000] "GET /api/cart HTTP/1.1" 200 512',
   '\u001b[2m2026-01-01T23:59:59.951Z\u001b[0m \u001b[32m INFO\u001b[0m orders::http: listening on port 9000',
   'Jan  1 23:59:59 node-2 kernel: eth0: link is up',
   '1767311999.948 [7] connection accepted from 10.0.0.7',

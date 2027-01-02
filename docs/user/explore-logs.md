@@ -255,7 +255,8 @@ The **Log lines** card lists the lines, **newest first** by default.
   zone. A line without one has the time it was stored with in front, in your time zone. A time counts when it stands first
   or right after a level (`2026-01-01T12:00:00Z …`, `[01/Jan/2026:12:00:00 +0000] …`, `INFO 2026-01-01 12:00:00 …`,
   `Jan  1 12:00:00 …`), or in a time field among the first five of a JSON or logfmt line (`{"time":"…"`, `level=info ts=…`).
-  A time further on does not, such as the one behind the address in an access log. Press a line to see its stored time in
+  The time of an access log counts too, behind the address and the user (`10.0.0.7 - - [01/Jan/2026:12:00:00 +0000] "GET …`).
+  A time further on in the text does not. Press a line to see its stored time in
   the Inspector.
 - **Expanding a line.** A line that is JSON (an object or an array) or logfmt (`key=value` pairs,
   such as `level=info msg="cache refresh" took=3.20ms`) has a **›** after its level glyph. Press it

@@ -45,6 +45,16 @@ const BEFORE = `(?:${CODE}|<\\d{1,3}>(?:1\\s)?|[\\s\\[\\](<>|:*-]|${LEVEL}){0,16
 const START = new RegExp(`^${BEFORE}(?:(?:${DATED})${DATED_END}|${UNDATED}|${DIGITS})`, 'i');
 const VALUE = new RegExp(`^(?:(?:${DATED})${DATED_END}|${DIGITS})`, 'i');
 
+/** An address, or a host with a dot or a port. */
+const HOST = '(?=\\S{0,80}[.:]\\S)\\S{1,80}';
+/** The fields of an access log before its time: a virtual host perhaps, the address or host, the ident and the user. */
+const CALLER = `(?:(?:\\S{1,80}\\s)?(?:${HOST}\\s\\S{1,64}|-\\s-)|\\S{1,80}\\s-)\\s\\S{1,64}`;
+/** The common and the combined form: the request in quotes comes right after the time. */
+const ACCESS = new RegExp(
+  `^${CALLER}\\s\\[${DD}/${MONTH}/\\d{4}:${EXACT}\\s[+-]\\d{4}\\]\\s"`,
+  'i',
+);
+
 const NAME = /^(?:@?t|ts|@?time(?:_?stamp)?|date(?:_?time)?|asctime|(?:log|event)_?time)$/i;
 const JSON_FIELD = /[\s,]{0,8}"([^"\\]{1,40})"\s{0,4}:\s{0,4}(?:"([^"\\]{0,80})"|([\w.+-]{1,40}))/y;
 const LOGFMT_FIELD = /\s{0,8}([\w.@-]{1,40})=(?:"([^"\\]{0,80})"|([^\s"]{0,80})(?!\S))/y;
@@ -62,7 +72,7 @@ function isTime(re: RegExp, text: string, atMs: number): boolean {
 /** `atMs`: the stored time of the line. */
 export function hasOwnTime(line: string, atMs: number): boolean {
   const head = line.length > READ ? line.slice(0, READ) : line;
-  if (isTime(START, head, atMs)) return true;
+  if (isTime(START, head, atMs) || ACCESS.test(head)) return true;
   const open = /^\s{0,8}\{/.exec(head);
   const field = open === null ? LOGFMT_FIELD : JSON_FIELD;
   field.lastIndex = open?.[0].length ?? 0;
