@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.325-rc · 2027-01-02 |
+| **Version** | 1.326-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1415,6 +1415,7 @@ the merge train), nightly (release blocker).
 | `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused` | #992: A whole sentence for every action, named and not; the exact change as each kind of diff has it: what is now, what was only where that is known, what is empty, times and pairs only where there are some, how much is left out; every place in every spec of the API by its right number or name; refused attempts, one and many, known, unknown and of others, their reasons and addresses | PR | yes |
 | `unit:audit-page`, `unit:audit-links` | #992: The list by day, older ones, each filter asked for once, a late answer, failed reads, a silence that is withheld, whose Personal area a thing is in beside what was changed, no permission, sign-in off, the export and its end; the ways in from a board, a rule, a user, an account and a token | PR | yes |
 | `unit:audit-keep` | #992, ENT-017: A shorter time is sent as sure only after it was told what goes, from when, how many and for how many days it comes back; asked anew for another choice and after a change by somebody else, and never done the other way round; lost, late and old answers; the way back after a reload and for others; no button without the permission, and a 403 | PR | yes |
+| `unit:change-dialog` | #877, #992: the dialog of one change: the pressed button keeps the focus while it is sent; a refusal gives it to its field, else to what is said, never to what can't be seen; a question is read once | PR | yes |
 | `unit:audit-check-page`, `unit:audit-check-text` | #992, ENT-017: The check of the log on its page: all parts once, one that began anew, stopped and gone on, a lost answer, another check in between; unbroken, entries to look at and each fault in the command's words; never "Unbroken" before the end, no last hash after a fault; a noted hash | PR | yes |
 | `e2e:audit` | #992, ENT-018: on the stub: by the keyboard from Admin to the exact change and to one thing; the saved file; a shorter time told, hidden and brought back; the log checked, stopped and compared with a noted hash; axe in both themes; nothing wider than the window, and no button under 24 px, at 390, 768, 1024, 1280 and 1440 px | PR | yes |
 | `e2e:audit-http` | #992, ENT-018: with the server and PostgreSQL, sign-in on: a board that a person makes and deletes and a program changes is found by each filter, and is in the export; a shorter time is told, done, seen in another window and brought back; the log is checked, and a noted hash found after more was written | PR | yes |
@@ -2552,3 +2553,4 @@ Meta-testing:
 | 1.323-rc | 2027-01-02 | §7.1 `itest:audit-old-personal`, `itest:audit-sign-in-guard`, `itest:audit-only-reads`, `itest:audit-viewer`; `itest:audit-personal`, `itest:personal-audit`, `itest:saved-queries-audit` and `golden:audit` turned round (ADR-0106) |
 | 1.324-rc | 2027-01-02 | §7.1 `unit:audit-page`, `itest:audit-export-thing` without what is withheld of Personal areas (ADR-0106); `unit:audit-words` in whose Personal area; `itest:policy-audit` the order |
 | 1.325-rc | 2027-01-02 | §7.1 `unit:map-chips`; `e2e:service-map` the shares at three widths |
+| 1.326-rc | 2027-01-02 | §7.1 `unit:change-dialog` |
