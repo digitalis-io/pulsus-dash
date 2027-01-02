@@ -195,6 +195,20 @@ Everything goes through `views`, the one place that decides what may be said, th
 
 A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check for other sites lets every GET pass, and this one writes. `none` may ask, as for writes: somebody typed the address or kept it. Programs don't send the header.
 
+## Its lines
+
+With `log.audit` set ([for operators](../operations/audit-lines.md)) every server runs an `auditlog.Lines` (`auditlog/lines.go`), which looks every 5 s, and every second while there is more. One transaction does it all:
+
+1. It counts the entries after the time in [`audit_line_cursors`](database.md#schema-migration-60) (`store/auditlines.go`), and is done if there are none.
+2. It locks that row; while another server has it, it leaves the work to that one (`SKIP LOCKED`).
+3. It reads the next entries with `AuditLinks` (200, or 1 MB of diffs) and tells them by `views`. `copyLine` fills a struct of its own, so a new field of a view is in no line before somebody puts it there, and into `docs/operations/audit-lines.md`.
+4. It writes the lines: to the file, and waits for the disk; or to the logger's own stream, each line in one call and past its level.
+5. It moves the time in the cursor, and commits.
+
+- **Nothing is missed:** `at` is given under the audit lock, which is held until the commit, and always rises. So once an entry can be seen, all before it can, and the cursor needs no more than its time.
+- **Nothing waits for it:** it takes none of the log's locks. PostgreSQL ends the transaction if the writing takes more than 10 s, so a disk that hangs doesn't keep the others from it; the lines may then come twice.
+- **A line never fails for what is in its entry:** what can't be masked is left out (`withheld`), and a line over 15 KB is made shorter (`left_out`).
+
 ## A new action
 
 1. Add it to `core.AuditActions`, with its kind of resource and its kind of change. An integration test whose database has an action that isn't there fails; names
@@ -202,6 +216,7 @@ A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check fo
 2. Add it to `AuditAction` in `api/openapi.yaml`, a new kind to `AuditKind`; `TestAuditEnums` compares them.
 3. Use the audit helper of the package. In `boards`, `contacts` and `savedqueries` the subject is a parameter; `uuid.Nil` is for a kind that has none.
 4. Put no secret into the diff, and only what may be read by every administrator. Labels of alerts are masked by the redaction policy wherever they are shown: if the diff has some, `auditlog/mask.go` must mask them.
+5. Give it its sentence on both sides: in `client/src/i18n/messages.audit.ts` for the page and in `auditlog/words.go` for [the lines](#its-lines), and in `wire/fixtures/audit/sentences.json` with a name and without. `TestAuditSentences` and `sentences.test.ts` fail until all three agree.
 
 | Kind of change | For |
 |---|---|
@@ -244,8 +259,8 @@ First it tries the step in every way that must leave nothing: by somebody who ma
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestAuditHashStored`, `TestAuditHashForm`, `TestAuditMatchOfOld`, `TestSpelled`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalTold`, `TestAuditOldPersonalEntries`, `TestAuditKeepsSignInGuard`, `TestAuditOpensNothingElse`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere`, `TestAuditCheckRoute` (`gateway`); `TestAuditCheck`, `TestAuditCheckOld`, `TestAuditCheckBeside`, `TestAuditCheckMany`, `TestAuditCheckBefore`, `TestAuditCheckLate`, `TestAuditCheckBetween`, `TestAuditCheckAllAnew`, `TestAuditCheckExpect` (`auditlog`); `TestAuditCheckCommand` (`cmd/pulsus-dash`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestAuditRoutes`, `TestAuditCommands`, `TestAuditEveryChange`, `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalTold`, `TestAuditOldPersonalEntries`, `TestAuditKeepsSignInGuard`, `TestAuditOpensNothingElse`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere`, `TestAuditCheckRoute` (`gateway`); `TestAuditCheck`, `TestAuditCheckOld`, `TestAuditCheckBeside`, `TestAuditCheckMany`, `TestAuditCheckBefore`, `TestAuditCheckLate`, `TestAuditCheckBetween`, `TestAuditCheckAllAnew`, `TestAuditCheckExpect` (`auditlog`); `TestAuditCheckCommand` (`cmd/pulsus-dash`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestAuditRoutes`, `TestAuditCommands`, `TestAuditEveryChange`, `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter; `TestCopyLineFields`, `TestAuditSentences`, `TestLineFile`, `TestAuditLinesOrder`, `TestAuditLinesAway`, `TestAuditLinesTwice` and `TestAuditLinesWithheld` in `auditlog`, `TestAuditLinesCursor` in `store`, `TestAuditLinesOnlyWhenConfigured` in `cmd/pulsus-dash`, where `TestAuditEveryChange` also holds every line against its entry, and `TestAuditLinesRules` in `alerting/eval`.
 
 ## Designs
 
-ENT-017 and ENT-018 in [11](../../designs/product/11-enterprise.md); §4.7, T11-013 and T11-017 in [T11](../../designs/technical/T11-postgres-schema.md).
+ENT-017, ENT-018 and ENT-019 in [11](../../designs/product/11-enterprise.md); §4.7, T11-013 and T11-017 in [T11](../../designs/technical/T11-postgres-schema.md).

@@ -112,6 +112,7 @@ by `_`. The ones a deployment sets:
 | `server.trusted_proxies` | `PULSUS_DASH_SERVER_TRUSTED_PROXIES` | signing in | the CIDRs of the proxies in front, or an empty list for none ([sign-in](sign-in.md#servertrusted_proxies)) |
 | `bootstrap.sign_in` | `PULSUS_DASH_BOOTSTRAP_SIGN_IN` | the first `migrate`, optional | `true` by default: a new installation starts with [sign-in](sign-in.md) on. An installation that exists isn't changed by it, and an older release refuses it |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
+| `log.audit` | `PULSUS_DASH_LOG_AUDIT` | optional | `stream` or the absolute path of a file: the [audit log as lines](audit-lines.md) for your log collector. Off by default |
 | `selftelemetry.*` | `PULSUS_DASH_SELFTELEMETRY_…` | optional | the server's own profiles, off by default ([guide](self-profiles.md)) |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |

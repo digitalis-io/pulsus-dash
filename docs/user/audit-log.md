@@ -48,6 +48,8 @@ There are ways in from elsewhere, each called **Show in the audit log**:
 What people do in their Personal area is here in full, as everything else: the name of the board, folder or query, and what was changed. "Now in the Personal area of Ada" stands beside it, also beside changes from before Ada took the thing there; open the row to see what was moved where. Of what was deleted there it says "last in". Only Ada has **Open**: reading here opens nothing.
 The product tells people so where it says that only they can open something.
 
+An operator may also let the log go as lines to your other logs ([for operators](../operations/audit-lines.md)). Everybody who may query those then reads who did what, with the names of what is in Personal areas; the exact change stays here.
+
 ## When a change isn't shown
 
 - **"The log has nothing more about it":** there is no more to say, or the entry is from before the log told what is done in Personal areas. That can't be added later. The name that the thing has now is there, if it can be told which one it was, and of a board the short facts.

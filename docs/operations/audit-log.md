@@ -1,7 +1,7 @@
 # The audit log's indexes
 
 The audit log has an entry for every change, and its table has one partition for each month. This page is for whoever upgrades a server whose log is large. What an
-entry holds is on [the server's page](../server/audit-log.md).
+entry holds is on [the server's page](../server/audit-log.md), and how your log collector gets the entries on [the audit log as lines](audit-lines.md).
 
 ## Migration 57 stops: `audit_index_size`
 
