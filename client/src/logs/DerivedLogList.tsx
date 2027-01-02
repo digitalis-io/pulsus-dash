@@ -507,7 +507,8 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
           dupes={seq.countAt(index)}
           dupesSimilar={dedupe !== 'exact'}
           nested={(wrap && compact !== 'cut') || prettyMark === 'long'}
-          {...(compact === null ? {} : { rangeMs: pager.input.toMs - pager.input.fromMs })}
+          rangeMs={pager.input.toMs - pager.input.fromMs}
+          isShort={compact !== null}
         />
       </div>
     );

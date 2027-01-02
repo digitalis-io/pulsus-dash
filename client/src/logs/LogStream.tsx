@@ -790,7 +790,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           rowLabels={rowLabels}
           prettify={prettify}
           nested={wrapLines || prettyMark === 'long'}
-          {...(compact ? { rangeMs } : {})}
+          rangeMs={rangeMs}
+          isShort={compact}
         />
       </div>,
     );

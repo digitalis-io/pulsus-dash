@@ -262,14 +262,15 @@ mounted rows and the cache. A fling over 10⁶ held lines with the minimap and p
 `bench:log-scroll` criteria.
 
 #### T26-012 — A line's own time
-**MUST** — A row whose line begins with a time of its own shows the line as written, without the stored timestamp before it; the
-text starts in the timestamp's place. Any other row shows the stored timestamp. This holds for every log list, with and without
-wrap and prettify, and on a phone. A line begins with a time when one stands first, or after brackets, a level, terminal colours
-or a syslog priority only, in a time field among the first five fields of a JSON or logfmt line, or in the brackets of an access log (common or combined
-form: address or host, ident and user, a virtual host perhaps before them, and the request in quotes after the time). It need not equal the stored
-one. Digits alone count only within a day of the stored time, and a time of day without a day only as loggers write it, so that
-no id, number or duration is taken for a time. At most 240 characters of a line are read, and only of rows that are drawn. The
-Inspector, and the name of an open row's tree, keep the stored timestamp.
+**MUST** — A row whose line begins with its own time shows the line as written, without the stored timestamp before it; the text
+starts in the timestamp's place. Any other row shows the stored timestamp. This holds for every log list, with and without wrap
+and prettify, and on a phone. The own time stands first, or after brackets, a level, a thread, a process, terminal colours, a
+syslog priority or the caller of an access log only, or in a time field among the first five of a JSON or logfmt line. It ends
+within the first 60 letters, which are in sight on a phone. It is near the stored time: within a day, or, without a day, within
+30 s of the same time of day but for whole quarters of an hour between zones. One without a day counts only in a list whose range
+is a day at most. So another date, an id or a number leaves the stored timestamp in front, and a duration does but by chance.
+At most 240 characters of a line are read, and only of rows that are drawn. The Inspector, and the name of an open row's tree,
+keep the stored timestamp.
 
 #### T26-020 — The shown list is a pipeline
 **MUST** — The shown list is: the held rows, then Filter lines' matches when it has text (#288),

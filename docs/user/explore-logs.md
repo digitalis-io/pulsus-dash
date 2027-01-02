@@ -251,13 +251,17 @@ The **Log lines** card lists the lines, **newest first** by default.
   was written. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the
   glyph.
-- **Time.** A line that begins with a time of its own shows that one alone, exactly as written: it is not put into your time
-  zone. A line without one has the time it was stored with in front, in your time zone. A time counts when it stands first
-  or right after a level (`2026-01-01T12:00:00Z …`, `[01/Jan/2026:12:00:00 +0000] …`, `INFO 2026-01-01 12:00:00 …`,
-  `Jan  1 12:00:00 …`), or in a time field among the first five of a JSON or logfmt line (`{"time":"…"`, `level=info ts=…`).
-  The time of an access log counts too, behind the address and the user (`10.0.0.7 - - [01/Jan/2026:12:00:00 +0000] "GET …`).
-  A time further on in the text does not. Press a line to see its stored time in
-  the Inspector.
+- **Time.** A line that begins with its own time shows that one alone, exactly as written: it is not put into your time zone,
+  so beside lines without one it can be in another. Any other line has the time it was stored with in front, in your time
+  zone. An opened line has the stored time in the Inspector, also when the list doesn't show it.
+  - A time counts at the very start or after a level, a thread in brackets, a process or the address of an access log
+    (`2026-01-01T12:00:00Z …`, `INFO  [main] 2026-01-01 12:00:00 …`, `Jan  1 12:00:00 …`, `10.0.0.7 - - [01/Jan/2026:12:00:00 +0000] "GET …`),
+    and in a time field among the first of a JSON or logfmt line (`{"time":"…"`, `level=info ts=…`).
+  - It has to end within the first 60 letters, so that it is in sight on a phone too.
+  - It has to be near the stored time: within a day, or, written without its day, at the same time of the day in some time
+    zone. Otherwise it is something else, such as how long a step took or when a certificate ends, and both show.
+  - A time without its day (`12:00:00 INFO …`) is enough in a time range of a day at most. In a longer one the stored time
+    stays in front, which has the day.
 - **Expanding a line.** A line that is JSON (an object or an array) or logfmt (`key=value` pairs,
   such as `level=info msg="cache refresh" took=3.20ms`) has a **›** after its level glyph. Press it
   to show the line's fields under it, one per row; press it again to hide them. It never opens the

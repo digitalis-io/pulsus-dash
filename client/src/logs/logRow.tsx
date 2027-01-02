@@ -186,13 +186,15 @@ export function LogRowContent(props: {
   /** The line can scroll inside its row (wrapped, or printed past 100 lines): it takes the wheel
    *  and drags first (`data-log-nested`, T26-062). */
   readonly nested?: boolean;
-  /** On a phone: the range the time is of, for a short one. */
+  /** The range that the list is of: a time without its day is enough in one of a day (T26-012). */
   readonly rangeMs?: number;
+  /** On a phone: the stored time is as short as the range allows. */
+  readonly isShort?: boolean;
 }): JSX.Element {
-  const { row, tz, match, mute, rowLabels } = props;
+  const { row, tz, match, mute, rowLabels, rangeMs = Infinity } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
   const atMs = Number(row.tsNs / 1_000_000n);
-  const isTimed = hasOwnTime(row.line, atMs);
+  const isTimed = hasOwnTime(row.line, atMs, rangeMs);
   const time = isTimed ? '' : formatLogTime(atMs, tz);
   const text = props.text ?? row.line;
   const lineRef = useRef<HTMLSpanElement>(null);
@@ -221,7 +223,7 @@ export function LogRowContent(props: {
       {props.slot}
       {!isTimed && (
         <span className={cx(styles['ts'])} data-log-time="">
-          {props.rangeMs === undefined ? time : shortLogTime(time, props.rangeMs)}
+          {props.isShort === true ? shortLogTime(time, rangeMs) : time}
         </span>
       )}
       {props.dupes !== undefined && props.dupes > 1 && (

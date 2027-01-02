@@ -16,6 +16,10 @@ const LINES = [
   'Jan  1 23:59:59 node-2 kernel: eth0: link is up',
   '1767311999.948 [7] connection accepted from 10.0.0.7',
   'order 1234567890 is paid',
+  'INFO  [main] 2026-01-01 23:59:59,944 Server.java:12 - ready',
+  '{"level":"info","logger":"com.example.orders.Service","message":"order 42 was placed","time":"2026-01-01T23:59:59.94Z"}',
+  '00:03:12.345 total for 7 steps',
+  '2026-03-01T00:00:00Z is when the certificate ends',
 ] as const;
 
 export const ownTimeLine = (i: number): string => LINES[i % LINES.length] ?? '';
