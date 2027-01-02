@@ -144,7 +144,7 @@ type AuditFilter struct {
 	Actor, Token, Subject uuid.UUID
 	Changes               []AuditChange
 	Kinds                 []string // of resource
-	// Resource: of a board, folder, contact point or saved query the thing in Shared that has the uid now, and not an earlier one.
+	// Resource: of a board, folder, contact point or saved query the thing that has the uid now, in whichever area, and not an earlier one.
 	Resource         *AuditResource
 	From, To, Before time.Time // at >= From, < To, < Before
 }
@@ -157,13 +157,21 @@ type AuditView struct {
 	AuditEvent // Actor with its names; Diff is masked, and there in AuditLog.AuditEntry alone
 	Change     AuditChange
 	// Name is the thing's name now, "" if it has none or nobody can tell. Exists: it isn't deleted, so that a link leads somewhere; nil for a kind that isn't
-	// looked up, of which nobody can say.
+	// looked up, or of an old entry that could be about another, of which nobody can say.
 	Name   string
 	Exists *bool
-	// Withheld: the thing isn't for everybody to see now, or nobody can tell. Then there is no Name, Facts, Values and Diff, and HasDiff is false.
+	// Owner is whose Personal area the thing is in now, nil if it is in none.
+	Owner *AuditOwner
+	// Withheld: a silence, while the redaction policy that masks it can't be used. Then there is no Name, Facts, Values and Diff, and HasDiff is false.
 	Withheld, HasDiff bool
 	// Facts is what the version of a board changed, as BoardVersionInfo.Changes. Values is the members of the diff that AuditValues names. Both are JSON or nil.
 	Facts, Values []byte
+}
+
+// AuditOwner is a person; Name is "" if nobody knows it.
+type AuditOwner struct {
+	ID   uuid.UUID
+	Name string
 }
 
 // AuditLog reads the audit log for whoever holds PermAuditRead.
@@ -242,7 +250,7 @@ type AuditCheck struct {
 	Expected       time.Time
 }
 
-// AuditPages gives the next entries of an export with their diffs, the newest first, as they are to be told at that moment, and whether there are more. It holds
+// AuditPages gives the next entries of an export with their diffs, the newest first, with the names of that moment, and whether there are more. It holds
 // none of the entries that it gave, and nothing open between two calls.
 type AuditPages func(ctx context.Context) ([]AuditView, bool, error)
 

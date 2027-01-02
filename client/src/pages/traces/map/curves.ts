@@ -50,7 +50,7 @@ export function pointAt(c: Curve, t: number): readonly [x: number, y: number] {
 const STEPS = 24;
 
 /** How far `x`, `y` is from the curve, px; no nearer than `within`: Infinity. */
-function distance(c: Curve, x: number, y: number, within: number): number {
+export function distance(c: Curve, x: number, y: number, within: number): number {
   const xs = [c[0], c[2], c[4], c[6]];
   const ys = [c[1], c[3], c[5], c[7]];
   // A curve stays within its four points.

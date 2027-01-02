@@ -391,7 +391,8 @@ func TestMissedRangeLongGap(t *testing.T) {
 			e := newIEnv(t, c)
 			id := e.createRule(t, defaultSpec())
 			hook := &fencedHook{}
-			a := e.start(t, nodeOpts{fenced: func(d leader.FencedDB) leader.FencedDB { hook.inner = d; return hook }})
+			rl := &reloads{}
+			a := e.start(t, nodeOpts{reader: rl.wrap, fenced: func(d leader.FencedDB) leader.FencedDB { hook.inner = d; return hook }})
 			const iv = 30 * time.Second
 			T0 := newest(id, iv, base)
 			a.waitCommit(id, T0)
@@ -399,16 +400,14 @@ func TestMissedRangeLongGap(t *testing.T) {
 			failing.Store(true)
 			hook.set(func(int) error {
 				if failing.Load() {
+					// Forces the order that used to fail: the test sees the call before the evaluator sees it fail.
+					time.Sleep(50 * time.Millisecond)
 					return errors.New("writes failing (test)")
 				}
 				return nil
 			}, false)
-			// Each step is 2 s past its tick: past the 1 s retry of a failed commit even when the
-			// clock moved before the evaluator handled the failure.
 			for _, k := range []int{50, 101} {
-				n := hook.calls()
-				e.clock.Set(T0.Add(time.Duration(k)*iv + 2*time.Second))
-				waitFor(t, 10*time.Second, "a failed write", func() bool { return hook.calls() > n })
+				e.failWrite(t, hook, rl, T0.Add(time.Duration(k)*iv+2*time.Second))
 			}
 			failing.Store(false)
 			last := T0.Add(101 * iv)

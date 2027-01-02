@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -38,6 +39,40 @@ func TestReplayHours(t *testing.T) {
 		want := []time.Time{h0, h0.Add(time.Hour)}
 		if len(db.hours) != 2 || !db.hours[0].Equal(want[0]) || !db.hours[1].Equal(want[1]) {
 			t.Errorf("recorded hours %v, want %v once each", db.hours, want)
+		}
+	})
+}
+
+// TestCommitFailsPastNextTick: a write that fails only when the next tick is due already holds the
+// rule back for the 1 s retry from then, and no longer: the next tick runs, late, and the one whose
+// write failed is missed (T16-011, T16-037).
+func TestCommitFailsPastNextTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const iv = 30 * time.Second
+		db := newFakeDB()
+		id := db.addRule(t, uuid.UUID{}, defaultSpec())
+		T1 := grid(id, iv, time.Now().Add(time.Second))
+		db.setMark(id, T1.Add(-iv))
+		var failed time.Time
+		db.writeHook = func(n int) (bool, error) {
+			if n > 1 {
+				return true, nil
+			}
+			time.Sleep(iv + time.Second) // the clock goes past T2 while the write is under way
+			failed = time.Now()
+			return false, errors.New("connection lost")
+		}
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 2})
+		time.Sleep(time.Until(T1))
+		T2 := T1.Add(iv)
+		h.until(time.Minute, "T2's commit", func() bool { return h.committed(id, T2) })
+		got := h.infosOf(id)
+		if len(got) != 1 || got[0].Started.Before(failed.Add(time.Second)) || got[0].Started.After(failed.Add(2*time.Second)) {
+			t.Errorf("commits %+v, want one of %v started 1 to 2 s after the failure at %v", got, T2, failed)
+		}
+		st := db.statsOf(id)
+		if len(st) != 1 || st[0].Missed == nil || st[0].Missed.N != 1 || !st[0].Missed.First.Equal(T1) {
+			t.Errorf("stats %+v, want T1 alone missed", st)
 		}
 	})
 }

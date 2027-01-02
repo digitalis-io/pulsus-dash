@@ -92,7 +92,7 @@ describe('unit:board-history-page: the rows', () => {
       'Moved from Personal to PlatformCMCy Moreau09:14',
     ]);
     expect(await list()).toHaveTextContent(
-      'Versions 1 and 2 were written in Personal. Only their author sees them.',
+      'Versions 1 and 2 were written in Personal. Only their author can open them.',
     );
   });
 
@@ -195,7 +195,7 @@ describe('unit:board-history-page: the rows', () => {
     const mine = { private: true };
     openWith(answer([version(3, { ...mine, others: true }), version(2, mine), version(1, mine)]));
     expect(await list()).toHaveTextContent(
-      'Versions 1 and 2 were written in Personal. Only you see them.',
+      'Versions 1 and 2 were written in Personal. Only you can open them.',
     );
   });
 

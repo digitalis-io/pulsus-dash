@@ -398,8 +398,8 @@ func TestServiceAccountsAPI(t *testing.T) {
 				t.Error("a secret is in the log or the database")
 			}
 		}
-		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_events WHERE resource_kind IN ('service_account', 'token') AND diff::text ~* 'terraform|laptop|cleo'"); n != 0 {
-			t.Errorf("%d events have a name", n)
+		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_events WHERE resource_kind IN ('service_account', 'token') AND NOT diff ? 'name' AND action NOT LIKE '%.update'"); n != 0 {
+			t.Errorf("%d events lack the name", n)
 		}
 	})
 }

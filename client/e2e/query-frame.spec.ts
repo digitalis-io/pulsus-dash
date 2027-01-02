@@ -178,6 +178,48 @@ test.describe('e2e:query-frame', () => {
         .toBe(0);
     });
 
+  test('traces: the title of the list gives way to the buttons in its head, and is whole on pointing at it', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, url('traceql'));
+    const edge = page.getByRole('separator', { name: 'Width of the lists' });
+    const head = page.locator('aside').filter({ has: edge }).locator('section').first();
+    const title = head.locator('[data-by] > b');
+    await expect(title).toHaveText('service.name');
+    const cut = () => title.evaluate((e) => e.scrollWidth - e.clientWidth);
+    /** Which buttons of the head can't be pressed in their middle. */
+    const lost = () =>
+      head.evaluate((h) =>
+        [...(h.querySelector('h2')?.parentElement?.querySelectorAll('button') ?? [])]
+          .filter((b) => {
+            const r = b.getBoundingClientRect();
+            return !b.contains(
+              document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+            );
+          })
+          .map((b) => b.getAttribute('aria-label')),
+      );
+    expect(await lost()).toEqual([]);
+    expect(await cut()).toBe(0);
+    await edge.focus();
+    await page.keyboard.press('Home');
+    await expect(edge).toHaveAttribute('aria-valuenow', '180');
+    expect(await lost()).toEqual([]);
+    await page.evaluate(() => {
+      localStorage.removeItem('pulsus-dash.queryWidth');
+    });
+    await page.reload();
+    await expect(edge).toHaveAttribute('aria-valuenow', '336');
+    await expect(title).toHaveText('service.name');
+    await title.evaluate((e) => {
+      e.textContent = 'a.long.name.'.repeat(5);
+    });
+    expect(await cut()).toBeGreaterThan(0);
+    expect(await lost()).toEqual([]);
+    await expect(title).toHaveAttribute('title', 'service.name');
+  });
+
   test('what the log page suggests lies over the edge of the lists; the menu’s edge lights up alone', async ({
     page,
   }) => {

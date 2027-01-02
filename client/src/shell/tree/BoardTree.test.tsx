@@ -378,9 +378,11 @@ describe('unit:folder-dialogs', () => {
     expect(d).toHaveTextContent('Its 2 folders move to “Shared”.');
     expect(await within(d).findByText('2 alert rules keep this folder’s name.')).toBeVisible();
     await user.click(within(d).getByRole('button', { name: 'Delete folder' }));
-    expect(await within(d).findByRole('alert')).toHaveTextContent(
-      '“Shared” already has a folder “Kafka”. Rename or move one of the two first.',
-    );
+    await waitFor(() => {
+      expect(document.activeElement).toHaveTextContent(
+        '“Shared” already has a folder “Kafka”. Rename or move one of the two first.',
+      );
+    });
     await user.click(within(d).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();

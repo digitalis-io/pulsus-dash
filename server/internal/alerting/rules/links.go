@@ -87,9 +87,10 @@ const (
 // source ("" is 'ui'), the head, the link rows (their states against the boards of locks, #579),
 // one audit event of action with the diff, and a notification at commit. A restore (#682) brings
 // the deleted rule back with the version instead of moving its head (RestoreRule: its evaluation epoch
-// moved; a rule no longer deleted is core.ErrImportChanged), paused with an open pause span unless live.
+// moved; a rule no longer deleted is core.ErrImportChanged), paused with an open pause span unless live, and the diff tells which. told is what the diff
+// tells besides.
 func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, uid string, n int64,
-	old, next rulespec.Rule, action string, locks store.LinkLocks, source string, restore restoreAs) error {
+	old, next rulespec.Rule, action string, locks store.LinkLocks, source string, restore restoreAs, told ...map[string]any) error {
 	canon, err := rulespec.Canonical(next)
 	if err != nil {
 		return err
@@ -100,6 +101,12 @@ func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *sto
 	}
 	diff, err := spec.Diff(oldCanon, canon)
 	if err != nil {
+		return err
+	}
+	if restore != restoreNone {
+		told = append(told, map[string]any{"op": "replace", "path": "/paused", "value": restore == restorePaused})
+	}
+	if diff, err = spec.PatchWith(diff, told...); err != nil {
 		return err
 	}
 	rows, err := linkstate.RuleRows(ctx, tx, locks, id, next)

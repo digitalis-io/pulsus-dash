@@ -3,7 +3,7 @@
  * hand, what was chosen stays, back again, and the next visit stands at once. In the engine's suite.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { leg } from './engine.ts';
+import { leg, tierOf } from './engine.ts';
 import { searchOf, waitReady } from './helpers.ts';
 
 const PAGE =
@@ -11,7 +11,7 @@ const PAGE =
 const scene = (page: Page) => page.locator('[data-box-scene]');
 const side = (page: Page) => page.getByRole('complementary', { name: 'On the map' });
 
-/** Not `open`: its fixed clock holds the engine's frames. */
+/** Not `open`: its fixed clock holds the engine's frames. The address asks for the engine: the server's build has Canvas 2D. */
 async function goTo(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await waitReady(page, url);
@@ -26,7 +26,7 @@ test('e2e:landscape stands up, is pressed and turned, and lies down with what wa
   await leg(info, async () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await goTo(page, PAGE);
+    await goTo(page, `${PAGE}${tierOf(info).query}`);
     await page.getByRole('radio', { name: '3D' }).click();
     await stands(page);
     await page.waitForTimeout(1_000);
@@ -53,7 +53,7 @@ test('e2e:landscape stands up, is pressed and turned, and lies down with what wa
     );
     await page.getByRole('radio', { name: '3D' }).click();
     await stands(page);
-    await goTo(page, PAGE);
+    await goTo(page, `${PAGE}${tierOf(info).query}`);
     await stands(page);
     expect(errors).toEqual([]);
   });
@@ -65,7 +65,7 @@ test('e2e:landscape the key under the map is in sight below the line about the e
   test.setTimeout(120_000);
   await leg(info, async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await goTo(page, `${PAGE}&view=3d&mode=st`);
+    await goTo(page, `${PAGE}&view=3d&engine=wasm&mode=st`);
     await stands(page);
     const line = await page.locator('[data-engine-mode-banner]').boundingBox();
     const key = await page

@@ -56,7 +56,7 @@ RETURNING b.id;
 -- event the head decides: it must be everybody's or the viewer's own, by more than having been live.
 -- folder is where it is, or comes back to: the top of its area when its folder is deleted. private: it is deleted and in Shared, but its deletion isn't everybody's: d tells
 -- that from the viewer's own. link_taken: it got another uid since it was deleted. The uid
--- it had is that of the last event of the live board, which is its deletion if that has one; without any event the audit entry of the uid that it gave up tells, if it was in Shared.
+-- it had is that of the last event of the live board, which is its deletion if that has one; without any event the audit entry of the uid that it gave up tells.
 SELECT b.id, b.uid, b.title, b.head_version, b.etag, b.folder_id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal,
   (CASE WHEN f.owner_id IS NOT NULL AND (f.parent_id IS NULL OR f.deleted_at IS NOT NULL) THEN 'personal' WHEN f.deleted_at IS NOT NULL THEN 'root' ELSE f.uid END)::text AS folder,
   (b.deleted_at IS NOT NULL AND f.owner_id IS NULL AND NOT d.everybodys)::boolean AS private,

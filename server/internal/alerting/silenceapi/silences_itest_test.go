@@ -705,8 +705,13 @@ func TestSilenceEndWindowOrAll(t *testing.T) {
 	clusters(t, func(t *testing.T, e *env) {
 		shop(e)
 		now := time.Now().UTC()
-		daily := fmt.Sprintf(`{"repeat":{"zone":"UTC","unit":"day","every":1,"start":"%s","end":"%s","endDay":1,"firstDay":"%s","lastDay":"%s"}}`,
-			now.Add(-time.Hour).Format("15:04"), now.Add(-2*time.Hour).Format("15:04"), now.Add(-time.Hour).Format(time.DateOnly), now.AddDate(0, 0, 9).Format(time.DateOnly))
+		// A day long but for an hour, from an hour ago: it ends on the next day, unless it began in the first hour of this one.
+		start, end, endDay := now.Add(-time.Hour).Format("15:04"), now.Add(-2*time.Hour).Format("15:04"), 1
+		if end > start {
+			endDay = 0
+		}
+		daily := fmt.Sprintf(`{"repeat":{"zone":"UTC","unit":"day","every":1,"start":"%s","end":"%s","endDay":%d,"firstDay":"%s","lastDay":"%s"}}`,
+			start, end, endDay, now.Add(-time.Hour).Format(time.DateOnly), now.AddDate(0, 0, 9).Format(time.DateOnly))
 		s := e.add("nightly", `{"rules":["disk"]}`, daily)
 		if s.str("state") != "active" {
 			t.Fatalf("it is %v", s)
@@ -734,6 +739,9 @@ func TestSilenceEndWindowOrAll(t *testing.T) {
 		e.slept()
 		if o := e.do("POST", route+"/nightly/end", `{"which":"all"}`, 200); o.str("state") != "ended" || !e.waking("nightly") {
 			t.Errorf("all of it ended: %v", o)
+		}
+		if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT string_agg(diff->>'which', ', ' ORDER BY at) FROM audit_events WHERE action = 'silence.end'"); got != "window, all" {
+			t.Errorf("the audit log says that these ended: %s", got)
 		}
 		// The only window of a one-off is all of it.
 		e.add("once", `{"rules":["disk"]}`, forHour)

@@ -58,7 +58,8 @@ describe('unit:deleted-boards', () => {
     await waitFor(() => {
       expect(locationOf(router)).toMatch(/^\/t\/demo\/deleted-boards\?from=/);
     });
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Deleted boards');
+    // The heading is the header's: it is that of the page before until this one has told its title.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Deleted boards' })).toBeVisible();
     await user.click(await press('Checkout latency', 'Bring back'));
     const link = await within(await line('Checkout latency')).findByRole('link', {
       name: 'Checkout latency',
@@ -105,7 +106,7 @@ describe('unit:deleted-boards', () => {
     expect(ads).toHaveTextContent('Link is taken by “Search”');
     expect(ads).toHaveTextContent('Shared / Shop / AdsFolder is gone');
     expect(within(ads).getByRole('button', { name: 'Bring back… “Ads”' })).toBeVisible();
-    expect(await line('Old')).toHaveTextContent('Only you see it');
+    expect(await line('Old')).toHaveTextContent('Only you can open it');
     // What happened to it is in its history.
     expect(
       within(await line('Campaigns')).getByRole('link', { name: 'Campaigns' }),

@@ -39,11 +39,10 @@ func (q *Queries) AuditLock(ctx context.Context, dollar_1 pgtype.UUID) error {
 
 const auditSubjectOf = `-- name: AuditSubjectOf :one
 SELECT x.id::uuid AS id FROM (
-  SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
-   WHERE $1::text = 'board' AND b.org_id = $2 AND b.uid = $3::text AND f.owner_id IS NULL
-  UNION ALL SELECT f.id FROM folders f WHERE $1::text = 'folder' AND f.org_id = $2 AND f.uid = $3::text AND f.owner_id IS NULL
+  SELECT b.id FROM boards b WHERE $1::text = 'board' AND b.org_id = $2 AND b.uid = $3::text
+  UNION ALL SELECT f.id FROM folders f WHERE $1::text = 'folder' AND f.org_id = $2 AND f.uid = $3::text
   UNION ALL SELECT c.id FROM contact_points c WHERE $1::text = 'contact_point' AND c.org_id = $2 AND c.uid = $3::text
-  UNION ALL SELECT q.id FROM saved_queries q WHERE $1::text = 'saved_query' AND q.org_id = $2 AND q.uid = $3::text AND q.owner_id IS NULL) x
+  UNION ALL SELECT q.id FROM saved_queries q WHERE $1::text = 'saved_query' AND q.org_id = $2 AND q.uid = $3::text) x
 `
 
 type AuditSubjectOfParams struct {
@@ -52,8 +51,8 @@ type AuditSubjectOfParams struct {
 	Uid   string
 }
 
-// audience: shared
-// The thing in Shared that has the uid now, deleted or not, for the filter of the audit log: everybody who may read that gets the same.
+// audience: system
+// The thing that has the uid now, deleted or not and in whichever area, for the filter of the audit log, which tells everything to whoever may read it (ADR-0106).
 func (q *Queries) AuditSubjectOf(ctx context.Context, arg AuditSubjectOfParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, auditSubjectOf, arg.Kind, arg.OrgID, arg.Uid)
 	var id pgtype.UUID
@@ -81,7 +80,7 @@ func (q *Queries) BoardIDByUID(ctx context.Context, arg BoardIDByUIDParams) (pgt
 }
 
 const boardOfUID = `-- name: BoardOfUID :one
-SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal
+SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted
 FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 WHERE b.org_id = $1 AND b.uid = $2 AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)
 `
@@ -93,9 +92,8 @@ type BoardOfUIDParams struct {
 }
 
 type BoardOfUIDRow struct {
-	ID       pgtype.UUID
-	Deleted  bool
-	Personal bool
+	ID      pgtype.UUID
+	Deleted bool
 }
 
 // audience: viewer
@@ -103,7 +101,7 @@ type BoardOfUIDRow struct {
 func (q *Queries) BoardOfUID(ctx context.Context, arg BoardOfUIDParams) (BoardOfUIDRow, error) {
 	row := q.db.QueryRow(ctx, boardOfUID, arg.OrgID, arg.Uid, arg.Viewer)
 	var i BoardOfUIDRow
-	err := row.Scan(&i.ID, &i.Deleted, &i.Personal)
+	err := row.Scan(&i.ID, &i.Deleted)
 	return i, err
 }
 
@@ -324,6 +322,52 @@ func (q *Queries) InsertBoardVersion(ctx context.Context, arg InsertBoardVersion
 		arg.RestoredFrom,
 	)
 	return err
+}
+
+const leaverBoards = `-- name: LeaverBoards :many
+SELECT b.uid, b.title FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+ WHERE b.org_id = $1 AND CASE WHEN $2::text = '' THEN f.owner_id = $3::uuid AND b.deleted_at = now()
+   ELSE b.deleted_at IS NULL AND f.owner_id IS NULL AND starts_with(f.path, $2::text) END
+ ORDER BY b.title, b.uid LIMIT $4
+`
+
+type LeaverBoardsParams struct {
+	OrgID pgtype.UUID
+	Path  string
+	Owner pgtype.UUID
+	Most  int32
+}
+
+type LeaverBoardsRow struct {
+	Uid   string
+	Title string
+}
+
+// audience: system
+// The boards that this transaction has just shared into the folder of the path, or deleted in the Personal area of the user if that is ”, for the entry of the audit log.
+func (q *Queries) LeaverBoards(ctx context.Context, arg LeaverBoardsParams) ([]LeaverBoardsRow, error) {
+	rows, err := q.db.Query(ctx, leaverBoards,
+		arg.OrgID,
+		arg.Path,
+		arg.Owner,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaverBoardsRow
+	for rows.Next() {
+		var i LeaverBoardsRow
+		if err := rows.Scan(&i.Uid, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listBoards = `-- name: ListBoards :many

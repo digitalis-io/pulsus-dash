@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuditAction, AuditEntry } from '../../../api/audit';
 import { auditActions, auditKinds, auditThings } from '../../../i18n/messages.audit';
 import { AUDIT_KINDS } from '../../../state/useAuditParams';
-import { beside, pageOf, reasonOf, sentence } from './auditText';
+import { beside, pageOf, place, reasonOf, sentence } from './auditText';
 import { thing } from './words';
 import { ApiError } from '../../../api/types';
 
@@ -64,6 +64,7 @@ describe('unit:audit-words', () => {
   it.each<[string, string, Record<string, unknown>, string]>([
     ['user.update', 'user', { role: ['viewer', 'admin'] }, 'from Viewer to Admin'],
     ['user.update', 'user', { active: false, name: true }, 'disabled, a new name'],
+    ['user.update', 'user', { name: ['Vic', 'Vi'] }, 'from “Vic” to “Vi”'],
     ['user.update', 'user', { active: true }, 'enabled'],
     ['silence.create', 'silence', { until: Date.UTC(2026, 10, 19, 15, 0) }, 'until 15:00'],
     ['silence.end', 'silence', { until: 1 }, ''],
@@ -83,7 +84,7 @@ describe('unit:audit-words', () => {
 
   it('leads to what is there and has a page', () => {
     const at = (kind: string, id: string, exists?: boolean) =>
-      pageOf({ kind, id, ...(exists === undefined ? {} : { exists }) });
+      pageOf({ kind, id, ...(exists === undefined ? {} : { exists }) }, 'ada');
     expect(at('board', 'a/b', true)).toBe('board/a%2Fb');
     expect(at('alert_rule', 'r', true)).toBe('alerts/rules/r');
     expect([at('board', 'a', false), at('secret', 's', true), at('annotation', 'n')]).toEqual([
@@ -91,6 +92,30 @@ describe('unit:audit-words', () => {
       null,
       null,
     ]);
+  });
+
+  it('a thing of somebody’s Personal area opens to them alone', () => {
+    const resource = { kind: 'board', id: 'b', exists: true, owner: { id: 'ada', name: 'Ada' } };
+    expect([pageOf(resource, 'ada'), pageOf(resource, 'ben')]).toEqual(['board/b', null]);
+  });
+
+  it('with sign-in off everybody has the one Personal area, whose owner the server names by another id', () => {
+    const owner = { id: '00000000-0000-0000-0000-000000000001', name: 'Local user' };
+    const resource = { kind: 'board', id: 'b', exists: true, owner };
+    expect([pageOf(resource, 'local'), pageOf(resource, 'ada')]).toEqual(['board/b', null]);
+    const ofAda = { ...resource, owner: { id: 'ada', name: 'Ada' } };
+    expect(pageOf(ofAda, 'local')).toBeNull();
+  });
+
+  it('says whose Personal area a thing is in now, or was in last', () => {
+    const at = (exists: boolean, name: string) =>
+      place({ kind: 'board', id: 'b', exists, owner: { id: 'ada', name } });
+    expect([at(true, 'Ada'), at(true, ''), at(false, 'Ada')]).toEqual([
+      'now in the Personal area of Ada',
+      'now in the Personal area of somebody',
+      'last in the Personal area of Ada',
+    ]);
+    expect(place({ kind: 'board', id: 'b', exists: true })).toBe('');
   });
 
   it('finds the reason of a refusal', () => {

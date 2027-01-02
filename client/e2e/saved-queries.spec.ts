@@ -351,6 +351,7 @@ test.describe('e2e:saved-queries between people', () => {
     await openForm(ben);
     await expect(form(ben).getByRole('radio', { name: 'Only you' })).toBeChecked();
     await expect(form(ben)).not.toContainText('Not private yet.');
+    await expect(form(ben)).toContainText('Only you can open it.');
     await ben.keyboard.type(`Ben ${mark}`);
     await ben.keyboard.press('Enter');
     await expect(line(ben)).toContainText(`Ben ${mark} · Personal`);

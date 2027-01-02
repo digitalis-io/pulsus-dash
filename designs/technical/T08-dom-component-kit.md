@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2027-01-01 |
+| **Version** | 1.32-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -269,7 +269,7 @@ pub enum Route {
   supported and no reduced transparency or forced colours apply, otherwise opaque `surface-1`; both
   have a `hairline` edge (VL-017 as amended by #282). Wall mode hides them.
 - The **sidebar** lists the destinations that exist at the build and that the user's role may open
-  (Boards; Query → PromQL, Logs; Alerts and Investigations when they exist; Admin for
+  (Boards; Service map; Query → PromQL, LogQL, TraceQL; Alerts and Investigations when they exist; Admin for
   administrators) and marks the current route. Its collapsed state is a user preference (`Prefs`).
   Below 480 px it is a sheet (VL-017): the page header's button opens a modal dialog "Menu" with the same
   sidebar, always whole, without its collapse and width controls; it reads and writes neither. A sidebar that was beside the page stays
@@ -284,6 +284,10 @@ pub enum Route {
   ARIA tree pattern, nested, with one tab stop; a board's row holds a real link. The tree is a lazy
   chunk that loads when the browser is idle, and the space of its rows is kept from the last visit.
   It has at most the height left by the groups below it and scrolls by itself, with edges that fade.
+  The line under it, in the 6 px gap above the Service map, is a window splitter, the kit's `WidthEdge` turned (IA-021): with a height
+  of the person's own the tree is as high as that, with few rows too, and the entries below scroll in the rest. The tree keeps three rows
+  (84 px) at least, the gap and the entries below it five (140 px); ↑ and ↓ move it by 8 px, with Shift by 32 px, Home and End go to the
+  bounds, Enter and a double click to the usual height. The collapsed rail and the phone's sheet have neither the line nor that height.
   Rows are 28 px, 12 px of indent per level; folders are two-layer accent glyphs whose front opens;
   the guides beside the rows are lit on the way to the current board. Exactly one row carries the
   current fill: the board's, or Boards when a closed folder hides it, which then has a softer mark.
@@ -1021,3 +1025,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.29-rc | 2027-01-01 | §4.7: the lists under Alerts are built of the kit's parts |
 | 1.30-rc | 2027-01-01 | §4.7: the layers of a section; what comes out of one is in the top layer. Icons in forced colours |
 | 1.31-rc | 2027-01-01 | §4.7: all pages under Alerts are built of the kit's parts |
+| 1.32-rc | 2027-01-02 | §4.3: the line under the boards in the sidebar; the Service map is an entry of its own |

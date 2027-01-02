@@ -146,3 +146,18 @@ func TestDiffCases(t *testing.T) {
 		t.Errorf("Diff(nil, b) = %s, want %s", got, want)
 	}
 }
+
+// unit:board-spec: what is told beside the document stands behind its patch, and nothing more without any.
+func TestPatchWith(t *testing.T) {
+	const patch = `[{"op":"replace","path":"/x","value":0.10000000000000001}]`
+	if got, err := PatchWith([]byte(patch)); err != nil || string(got) != patch {
+		t.Errorf("without more: %s %v", got, err)
+	}
+	got, err := PatchWith([]byte(`[]`), map[string]any{"op": "add", "path": "/folder", "value": "root"})
+	if want := `[{"op":"add","path":"/folder","value":"root"}]`; err != nil || string(got) != want {
+		t.Errorf("got %s %v, want %s", got, err, want)
+	}
+	if _, err := PatchWith([]byte(`[`), map[string]any{}); err == nil {
+		t.Error("a broken patch is taken")
+	}
+}

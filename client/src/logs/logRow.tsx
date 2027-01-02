@@ -12,9 +12,10 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { shortLogTime } from './compactRow';
 import type { LogRow } from './logBuffer';
-import { linePartsOf, LinePartsContext, LineRoomContext } from './lineParts';
+import { linePartsOf, LinePartsContext, LineRoomContext, TimeRoomContext } from './lineParts';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
+import { hasOwnTime } from './ownTime';
 import { PRETTY_MAX_LINES } from './structured';
 import styles from './LogStream.module.css';
 
@@ -107,6 +108,22 @@ function RowLabels({
   );
 }
 
+const WIDE = /[\u1100-\uffff]/g;
+/** How many letters wide the labels and the count are, with the gaps behind them. */
+function lettersBefore(
+  names: readonly string[],
+  labels: Readonly<Record<string, string>>,
+  dupes: number,
+): number {
+  const text = names
+    .filter((n) => Object.hasOwn(labels, n))
+    .map((n) => `${n}=${labels[n] ?? ''}`)
+    .join(' ');
+  const wide = text.match(WIDE)?.length ?? 0;
+  const count = dupes > 1 ? COUNT.format(dupes).length + 4 : 0;
+  return (text === '' ? 0 : text.length + wide + 2) + count;
+}
+
 /** The line in its parts. Put together they are the line, codes and all. `turn`: more of it is lit than before. */
 const LineText = memo(function LineText({
   text,
@@ -163,8 +180,8 @@ function DupesBadge({
 
 /**
  * A row's content: the hidden "selected", the level tag (or, with `level` `none`, the level name
- * for screen readers only, #298), the disclosure slot (T26-007), the timestamp, the saved row
- * labels and the line (or its printed JSON, T26-009: a text node, never HTML); a dedupe group's
+ * for screen readers only, #298), the disclosure slot (T26-007), the timestamp of a line that has
+ * no time of its own at its start (T26-012), the saved row labels and the line (or its printed JSON, T26-009: a text node, never HTML); a dedupe group's
  * badge follows the timestamp (T26-024).
  */
 export function LogRowContent(props: {
@@ -185,12 +202,20 @@ export function LogRowContent(props: {
   /** The line can scroll inside its row (wrapped, or printed past 100 lines): it takes the wheel
    *  and drags first (`data-log-nested`, T26-062). */
   readonly nested?: boolean;
-  /** On a phone: the range the time is of, for a short one. */
+  /** The range that the list is of: a time without its day is enough in one of a day (T26-012). */
   readonly rangeMs?: number;
+  /** On a phone: the stored time is as short as the range allows. */
+  readonly isShort?: boolean;
 }): JSX.Element {
-  const { row, tz, match, mute, rowLabels } = props;
+  const { row, tz, match, mute, rowLabels, rangeMs = Infinity } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
-  const time = formatLogTime(Number(row.tsNs / 1_000_000n), tz);
+  const atMs = Number(row.tsNs / 1_000_000n);
+  const { letters, isShared } = useContext(TimeRoomContext);
+  const taken = isShared ? lettersBefore(rowLabels, row.stream.labels, props.dupes ?? 1) : 0;
+  // A printed field has a row of its own, which begins with up to 4 blanks and has one behind its name.
+  const indent = isShared && props.text !== undefined ? 5 : 0;
+  const isTimed = hasOwnTime(row.line, atMs, rangeMs, letters - taken - indent);
+  const time = isTimed ? '' : formatLogTime(atMs, tz);
   const text = props.text ?? row.line;
   const lineRef = useRef<HTMLSpanElement>(null);
   const { lit } = useContext(LinePartsContext);
@@ -216,9 +241,11 @@ export function LogRowContent(props: {
         <span className={cx(styles['srOnly'])}>{t(LEVEL_NAME[level])}</span>
       )}
       {props.slot}
-      <span className={cx(styles['ts'])}>
-        {props.rangeMs === undefined ? time : shortLogTime(time, props.rangeMs)}
-      </span>
+      {!isTimed && (
+        <span className={cx(styles['ts'])} data-log-time="">
+          {props.isShort === true ? shortLogTime(time, rangeMs) : time}
+        </span>
+      )}
       {props.dupes !== undefined && props.dupes > 1 && (
         <DupesBadge n={props.dupes} similar={props.dupesSimilar ?? false} />
       )}

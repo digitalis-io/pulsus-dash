@@ -427,7 +427,7 @@ interface LayerFrame {
 
 /**
  * The `layer.json` frame of gallery page `id` at the page's CSS width `w` (the canvas as the e2e
- * viewport lays it out: 1164 since #305's shell, #687), 240 high, DPR 1.
+ * viewport lays it out: 1155 beside the room of the page's scroll bar, VL-029), 240 high, DPR 1.
  */
 function layerFrame(id: string, w: number): LayerFrame {
   const rows = JSON.parse(readFileSync('../engine/fixtures/layer.json', 'utf8')) as {

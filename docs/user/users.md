@@ -94,7 +94,7 @@ Everybody's tokens, people's too, the next to end first. The search finds a toke
 ## The boards of somebody who left
 
 Personal boards are closed to everybody but their owner, to administrators too. That is a rule, not a safe: an administrator who gives somebody a
-new temporary password can sign in as them and open their boards. The person is signed out by it, and the audit log has it. When you disable somebody, their row says how many there
+new temporary password can sign in as them and open their boards. The person is signed out by it, and the audit log has it. The [audit log](audit-log.md) also says what people do in their Personal areas, with names and what they changed. When you disable somebody, their row says how many there
 are, and nobody can open them. They stay until you enable the person again, or choose in the menu of their row:
 
 | In the row's menu | What it does |
@@ -106,7 +106,7 @@ Both are asked first and only offered for somebody who is disabled. When another
 had in Shared aren't concerned.
 
 **Their personal saved queries stay** as long as the account does. Nobody else can see, open, share or delete them, and no page or command says how many there are. The audit log has who saved,
-changed or deleted one and when, with its uid, without its name or its text. They are there again when
+changed or deleted one and when, with its name and its text. They are there again when
 you enable the person. What the person shared is everybody's and stays usable.
 
 ## What it won't do

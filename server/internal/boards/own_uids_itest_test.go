@@ -146,8 +146,8 @@ func TestOwnUIDOutOfSight(t *testing.T) {
 			if got := board(u1, core.RootFolder, "gone") + folder(u1, core.RootFolder, "gone"); got != "" {
 				t.Errorf("the owner's deleted ones: %q", got)
 			}
-			if got := storetest.QueryString(t, e.db.SuperURL, "SELECT count(*) || ' ' || count(diff) FROM audit_events WHERE action LIKE '%.uid.free'"); got != "2 0" {
-				t.Errorf("audit of the freed private uids, with a diff: %s, want 2 0", got)
+			if got := storetest.QueryString(t, e.db.SuperURL, "SELECT count(*) || ' ' || count(diff) FROM audit_events WHERE action LIKE '%.uid.free'"); got != "2 2" {
+				t.Errorf("audit of the freed private uids, with a diff: %s, want 2 2", got)
 			}
 			// The uid behind an area is in no answer: whoever guesses it hears no more.
 			root := storetest.QueryString(t, e.db.SuperURL, "SELECT uid FROM folders WHERE owner_id = $1::uuid AND parent_id IS NULL", u1.Actor.ID.String())

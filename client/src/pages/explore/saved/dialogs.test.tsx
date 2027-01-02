@@ -88,6 +88,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     expect([name.selectionStart, name.selectionEnd]).toEqual([0, a.length]);
     expect(radios(d)).toEqual(['Only you', 'Everybody']);
     expect(within(d).getByRole('radio', { name: 'Only you' })).toBeChecked();
+    expect(d).toHaveTextContent(/Only you can open it\. What you do in it is in the .* audit log/);
     await p.user.keyboard('Mine{Enter}');
     await noDialog();
     await says('Mine · Personal');

@@ -1,0 +1,10 @@
+{
+  "name": "logs-own-time-1h",
+  "provenance": {"synthetic": "five lines with a time of their own, in other places of the line, and one without, in 12:00-13:00, for e2e:board-logql-own-time (T26-012)"},
+  "match": {"method": "GET", "paths": ["/api/logs/v1/query_range"], "query": "{app=\"owntime\"}", "form": {"end": "1767272400000000000", "limit": "1001", "direction": "backward"}},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-logs-own-time-1h-1"},
+    "body": {"status":"success","data":{"resultType":"streams","encodingFlags":["categorize-labels"],"result":[{"stream":{"app":"owntime","pod":"owntime-7f9c"},"values":[["1767272100000000000","2026-01-01T12:55:00Z INFO request served in 12 ms, as it was the time before",{"structuredMetadata":{"detected_level":"info"}}],["1767272040000000000","{\"level\":\"info\",\"ts\":\"2026-01-01T12:54:00.971Z\",\"msg\":\"request served\"}",{"structuredMetadata":{"detected_level":"info"}}],["1767271980000000000","INFO  [Native-Transport-Requests-12] 2026-01-01 12:53:00,971 Server.java:12 - ready",{"structuredMetadata":{"detected_level":"info"}}],["1767271920000000000","shop.example:443 10.0.0.7 - - [01/Jan/2026:12:52:00 +0000] \"GET /api/cart HTTP/1.1\" 200 512",{"structuredMetadata":{"detected_level":"info"}}],["1767271860000000000","{\"severity\":\"INFO\",\"timestamp\":\"2026-01-01T12:51:00Z\",\"message\":\"ready\"}",{"structuredMetadata":{"detected_level":"info"}}],["1767271800000000000","a line without a time",{"structuredMetadata":{"detected_level":"info"}}]]}],"stats":{"streams":1,"entries":6}}}
+  }
+}

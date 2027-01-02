@@ -652,7 +652,7 @@ func canonical(t *testing.T, raw string) string {
 	return string(b)
 }
 
-// itest:saved-queries-audit (T11-017): one event a write, with a diff only of what is shared, and who made it.
+// itest:saved-queries-audit (T11-017): one event a write, with its diff in either area (ADR-0106), and who made it.
 func TestSavedQueriesAudit(t *testing.T) {
 	each(t, func(t *testing.T, e *env) {
 		ada, ben := e.user(t, "Ada", core.RoleEditor), e.user(t, "Ben", core.RoleEditor)
@@ -684,23 +684,27 @@ func TestSavedQueriesAudit(t *testing.T) {
 		}
 		e.mustMake(t, ben, "three", core.SavedQueryShared)
 
-		doc := func(title, text string) string {
-			return `{"area":"shared","spec":` + string(promql(text)) + `,"title":"` + title + `"}`
+		doc := func(area, title, text string) string {
+			return `{"area":"` + area + `","spec":` + string(promql(text)) + `,"title":"` + title + `"}`
 		}
-		shares := func(title, text string) string {
-			return `[{"op":"replace","path":"/area","value":"shared"},{"op":"add","path":"/spec","value":` + string(promql(text)) + `},{"op":"add","path":"/title","value":"` + title + `"}]`
+		made := func(doc string) string { return `[{"op":"add","path":"","value":` + doc + `}]` }
+		gone := func(doc string) string {
+			return `[{"op":"test","path":"","value":` + doc + `},{"op":"remove","path":""}]`
 		}
+		moved := func(area string) string { return `{"op":"replace","path":"/area","value":"` + area + `"}` }
+		title := func(s string) string { return `{"op":"replace","path":"/title","value":"` + s + `"}` }
+		text := func(s string) string { return `{"op":"replace","path":"/spec/queries/0/text","value":"` + s + `"}` }
 		want := [][3]string{
-			{"saved_query.create one", ada.name, ""},
-			{"saved_query.update one", ada.name, ""},
-			{"saved_query.update one", ada.name, shares("Open", "open")},
-			{"saved_query.update one", ben.name, `[{"op":"replace","path":"/title","value":"Ben's"}]`},
-			{"saved_query.update one", ben.name, `[{"op":"replace","path":"/area","value":"personal"},{"op":"remove","path":"/spec"},{"op":"remove","path":"/title"}]`},
-			{"saved_query.update one", ben.name, shares("Secret", "open")},
-			{"saved_query.delete one", ada.name, `[{"op":"test","path":"","value":` + doc("Secret", "open") + `},{"op":"remove","path":""}]`},
-			{"saved_query.create two", ben.name, ""},
-			{"saved_query.delete two", ben.name, ""},
-			{"saved_query.create three", ben.name, `[{"op":"add","path":"","value":` + doc("Query three", "three") + `}]`},
+			{"saved_query.create one", ada.name, made(doc("personal", "Query one", "one"))},
+			{"saved_query.update one", ada.name, "[" + text("secret") + "," + title("Secret") + "]"},
+			{"saved_query.update one", ada.name, "[" + moved("shared") + "," + text("open") + "," + title("Open") + "]"},
+			{"saved_query.update one", ben.name, "[" + title("Ben's") + "]"},
+			{"saved_query.update one", ben.name, "[" + moved("personal") + "," + title("Secret") + "]"},
+			{"saved_query.update one", ben.name, "[" + moved("shared") + "]"},
+			{"saved_query.delete one", ada.name, gone(doc("shared", "Secret", "open"))},
+			{"saved_query.create two", ben.name, made(doc("personal", "Query two", "two"))},
+			{"saved_query.delete two", ben.name, gone(doc("personal", "Query two", "two"))},
+			{"saved_query.create three", ben.name, made(doc("shared", "Query three", "three"))},
 		}
 		names := map[string]string{ada.rc.Actor.ID.String(): ada.name, ben.rc.Actor.ID.String(): ben.name}
 		rows := storetest.QueryRows(t, e.tdb.SuperURL, "SELECT action || ' ' || resource_id, actor_id::text, coalesce(diff::text, ''), resource_kind, request_id FROM audit_events WHERE action LIKE 'saved_query.%' ORDER BY at")

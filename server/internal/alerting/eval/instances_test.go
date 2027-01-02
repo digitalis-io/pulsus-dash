@@ -199,11 +199,15 @@ func TestMissingSeries(t *testing.T) {
 			return sq.fn(r, at)
 		}}, eval.Options{Workers: 2})
 		start := time.Now().Add(time.Millisecond)
+		// To tick i by way of each one before it, with passes only from when a tick is due until it is committed: 7 days of passes
+		// twice a second would take minutes.
+		at := map[uuid.UUID]int{}
 		step := func(id uuid.UUID, i int) {
 			t.Helper()
 			every := map[uuid.UUID]time.Duration{a: iv, q: slow}[id]
-			at := grid(id, every, start).Add(time.Duration(i) * every)
-			h.until(8*24*time.Hour, "tick", func() bool { return h.committed(id, at) })
+			for ; at[id] <= i; at[id]++ {
+				h.tickAt(id, grid(id, every, start).Add(time.Duration(at[id])*every))
+			}
 		}
 		state := func(id uuid.UUID) string {
 			_, st, ok := db.instance(id, jobA, false)

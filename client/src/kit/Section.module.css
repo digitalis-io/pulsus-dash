@@ -385,6 +385,24 @@
   min-width: 0;
 }
 
+/* The title gives way, once there is no count left that could. */
+.section[data-title-cut] .sectionTitle {
+  flex: 0 1 auto;
+}
+
+.section[data-title-cut] .sectionTitle > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.section[data-title-cut] .sectionCount {
+  flex-shrink: 1000000;
+}
+
+.section[data-title-cut] .sectionActions {
+  flex: none;
+}
+
 .section[data-filled] .sectionBody {
   display: flex;
   flex: 1;

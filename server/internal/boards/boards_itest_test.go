@@ -235,8 +235,9 @@ func TestAuditChain(t *testing.T) {
 				}
 			}
 			var create []map[string]any
-			if err := json.Unmarshal(evs[0].Diff, &create); err != nil || len(create) != 1 || create[0]["op"] != "add" || create[0]["path"] != "" {
-				t.Errorf("create diff = %s, want one add \"\" op", evs[0].Diff)
+			if err := json.Unmarshal(evs[0].Diff, &create); err != nil || len(create) != 2 || create[0]["op"] != "add" || create[0]["path"] != "" ||
+				create[1]["op"] != "add" || create[1]["path"] != "/folder" || create[1]["value"] != "root" {
+				t.Errorf("create diff = %s, want an add of the whole and the folder", evs[0].Diff)
 			}
 			for _, i := range []int{1, 2} {
 				var ops []any

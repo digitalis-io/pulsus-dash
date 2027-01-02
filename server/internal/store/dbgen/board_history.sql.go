@@ -449,7 +449,7 @@ type HistoryBoardRow struct {
 // event the head decides: it must be everybody's or the viewer's own, by more than having been live.
 // folder is where it is, or comes back to: the top of its area when its folder is deleted. private: it is deleted and in Shared, but its deletion isn't everybody's: d tells
 // that from the viewer's own. link_taken: it got another uid since it was deleted. The uid
-// it had is that of the last event of the live board, which is its deletion if that has one; without any event the audit entry of the uid that it gave up tells, if it was in Shared.
+// it had is that of the last event of the live board, which is its deletion if that has one; without any event the audit entry of the uid that it gave up tells.
 func (q *Queries) HistoryBoard(ctx context.Context, arg HistoryBoardParams) (HistoryBoardRow, error) {
 	row := q.db.QueryRow(ctx, historyBoard,
 		arg.OrgID,

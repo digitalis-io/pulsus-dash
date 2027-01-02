@@ -271,7 +271,10 @@ test.describe('e2e:panel-tooltip (engine)', () => {
       const all = await rows(p.frame);
       p = await at(page, `&tooltip=single${tier}`, engine, 0.5, 'top');
       await page.mouse.move(p.x, p.y);
-      await expect.poll(() => rows(p.frame)).toEqual([all[0]]);
+      // The rows of several have what tells them apart, one alone its whole name.
+      const [pod = '', value = ''] = all[0]?.split('=') ?? [];
+      expect(pod).toMatch(/^pod-\d+$/);
+      await expect.poll(() => rows(p.frame)).toEqual([`metric_0{pod="${pod}"}=${value}`]);
       await expect(p.frame).not.toHaveAttribute('data-emphasis');
 
       // A right-axis series first (its own times): the same picture as Canvas 2D's.

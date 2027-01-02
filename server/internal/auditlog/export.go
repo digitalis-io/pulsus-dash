@@ -75,7 +75,7 @@ func (s *Service) AuditExport(ctx context.Context, rc *core.RequestCtx, f core.A
 	if f.Before.IsZero() || f.Before.After(own.At) {
 		f.Before = own.At
 	}
-	// The thing whose uid the filter has is looked up once. Later it may leave Shared, or another may have its uid: the export goes on with this one, and views decides at each page what may be told of it.
+	// The thing whose uid the filter has is looked up once. Later another may have its uid: the export goes on with this one.
 	var thing uuid.UUID
 	return func(ctx context.Context) ([]core.AuditView, bool, error) {
 		var out []core.AuditView

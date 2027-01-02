@@ -209,7 +209,7 @@ func (s *Service) applyItem(ctx context.Context, rc *core.RequestCtx, tx *store.
 		if err != nil {
 			return 0, fmt.Errorf("rules: new rule id: %w", err)
 		}
-		_, err = s.insertRule(ctx, rc, tx, id, d.p, "/spec", locks, insertOpts{UID: d.parsed.UID, Folder: pl.folder, Paused: true,
+		_, err = s.insertRule(ctx, rc, tx, id, d.p, "/spec", locks, insertOpts{UID: d.parsed.UID, In: d.parsed.Folder, Folder: pl.folder, Paused: true,
 			Source: importSource, Action: "alert_rule.import.create"})
 		return 1, err
 	case core.ImportUpdate, core.ImportRestore:

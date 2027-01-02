@@ -3,6 +3,8 @@
 }
 
 .area {
+  /* Also with few rows, once a person has chosen the height. */
+  min-height: var(--tree-least, 0);
   max-height: var(--tree-height);
   overflow: hidden auto;
   overscroll-behavior: contain;

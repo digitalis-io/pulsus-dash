@@ -49,15 +49,21 @@ widget never reaches anything on this page.
 
 - **Its height.** `--tree-height` in `Sidebar.module.css`: 45 % of the menu, less where the entries of Query and Alerts would leave the view,
   and never under three rows. The sidebar counts those entries (`data-entries`, `--entries`), so a new one needs nothing here.
-  With today's seven the menu itself scrolls in windows lower than 549 px; with ten it would below 633 px. Starred and Recent
+  With today's seven the menu itself scrolls in windows lower than 555 px; with ten it would below 639 px. Starred and Recent
   come after them and may be out of view.
+- **A height of the person's own** (`BoardsHeight.tsx`). The line under the tree is the kit's `WidthEdge` with `isHeight`, in the 6 px gap above the
+  Service map. While there is such a height, `[data-sidebar-groups]` has `data-own` and `--boards-height`: the tree is that high, with few rows too,
+  and `[data-sidebar-rest]`, all entries below it, scrolls by itself. The style holds it between three rows and what leaves the entries below
+  five (`--rest-least`), so a lower window hides neither; the height itself stays as it was chosen, and `null` is the usual one. The edge measures the
+  same bounds for its values. A current entry that `[data-sidebar-rest]` cuts draws its own fill instead of the sliding one.
+  The collapsed rail and the phone's sheet have neither, and a window too low to change anything (about 420 px) has no line.
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
   Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
   so a folder the user closed stays closed. Its row is then `due`: once it is in the page, scrolled to the middle
   unless it is wholly in view (a row under a faded edge isn't), and forgotten if the user goes elsewhere first. `marked` is the board's row when it shows, `soft` the closed folder
   that hides it. The tree tells `Sidebar` whether it has the current row: then the sliding indicator is off and the
   row draws its own fill, else Boards is current.
-- **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the
+- **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the height the user gave the tree, the
   number of rows (the space kept until the tree is in). `sessionStorage` `pulsus-dash.boardTree.view`: the
   folders opened to show a board, and that board.
 - **After a change** `invalidateBoardFolders` reads the tree again and the rule list's Board filter, and other tabs
@@ -188,6 +194,7 @@ widget never reaches anything on this page.
   preview again before **Restore** works. `showPrivate` is sent if, and only if, the preview has said `private`, as the dialog then does too. A 409 without `current` is told by `hint.reason`.
 - **A question is answered by a press of its own** (`ChangeDialog`, `question`), in every dialog of this family. The text comes first and takes the focus after a refusal; the button has words of its own, is a new element, and works only once the text and all that belongs to it have been there for `ANSWER_MS`. Enter that repeats
   because it is held sends nothing. So a double click, a held key or a press begun before never agrees to what nobody has read. Move to… asks by it too for the held key and the moment; **Delete** of a board says **Delete anyway** when somebody saved meanwhile.
+- **The focus** stays on the pressed button while the change is sent. After a refusal it goes to the field that it is about, else to what is said of it (`Failure`); who sent it by Enter stays in the field. What has the focus, the question or the message, is read by its name and isn't news besides, so it is read once. A question that the server asked before the dialog was there (`isAsked`, as of a move by dragging) has the focus from the start.
 - **Undo** is a restore of the version that was live before, with the `etag` of the answer: if somebody has saved since, it changes nothing and says so.
 - **Shared parts.** The dialog is the board tree's `ChangeDialog`, whose `body` scrolls (`ModalDialog` with `scrolls`, and `DialogBody` in it) while the note and the buttons stay in sight, the line with **Undo** its `PageNote` (`shell/tree/`), as on the Boards page.
 - **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and more buttons at the end.

@@ -47,6 +47,8 @@ export interface SectionProps extends Omit<
   readonly isQuiet?: boolean;
   /** On a narrow page the actions go under the title, whole, where they have no room beside it. */
   readonly isWrapped?: boolean;
+  /** In a narrow head the title gives way, not the actions. What is in it has to end in an ellipsis. */
+  readonly isTitleCut?: boolean;
   /** A field over the title and the actions. */
   readonly over?: ReactNode;
   readonly children?: ReactNode;
@@ -66,6 +68,7 @@ export function Section({
   isFilled = false,
   isPadded = false,
   isWrapped = false,
+  isTitleCut = false,
   over,
   always,
   isQuiet = false,
@@ -86,6 +89,7 @@ export function Section({
       data-filled={isFilled ? '' : undefined}
       data-padded={isPadded ? '' : undefined}
       data-wrapped={isWrapped ? '' : undefined}
+      data-title-cut={isTitleCut ? '' : undefined}
       data-news={news === undefined ? undefined : isNews ? 'some' : 'none'}
       data-hue={hue}
       className={cx(styles['section'])}

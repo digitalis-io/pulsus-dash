@@ -83,7 +83,7 @@ func insertUser(ctx context.Context, tx *store.OrgTx, by core.Actor, u core.User
 	} else if !ok {
 		return errChanged
 	}
-	return audit(ctx, tx, by, "user.create", u.ID, requestID, map[string]any{"role": u.Role, "temporary": until != nil})
+	return audit(ctx, tx, by, "user.create", u.ID, requestID, map[string]any{"name": u.Name, "role": u.Role, "temporary": until != nil})
 }
 
 // InviteUser adds a user with a temporary password, valid 72 h, and returns it, this once. n.Password isn't read. own may be nil.
@@ -424,7 +424,7 @@ func (s *Service) write(ctx context.Context, tx *store.OrgTx, by core.Actor, old
 	}
 	diff := map[string]any{}
 	if u.Name != old.Name {
-		diff["name"] = true // not which: the log can't be corrected
+		diff["name"] = []string{old.Name, u.Name}
 	}
 	if u.Role != old.Role {
 		diff["role"] = []string{old.Role, u.Role}
@@ -612,7 +612,7 @@ func (s *Service) ShareBoards(ctx context.Context, by core.Actor, l Leavers, id 
 		if a, err = l.ShareLeaver(ctx, tx, by, u); err != nil {
 			return err
 		}
-		return audit(ctx, tx, by, "user.boards_share", u.ID, requestID, map[string]any{"folder": a.Folder, "boards": a.Boards})
+		return leaverAudit(ctx, tx, by, "user.boards_share", u.ID, requestID, a.Boards, a.Folder)
 	})
 	return v, a, err
 }
@@ -625,9 +625,25 @@ func (s *Service) DeleteBoards(ctx context.Context, by core.Actor, l Leavers, id
 		if n, err = l.DeleteLeaver(ctx, tx, u); err != nil {
 			return err
 		}
-		return audit(ctx, tx, by, "user.boards_delete", u.ID, requestID, map[string]any{"boards": n})
+		return leaverAudit(ctx, tx, by, "user.boards_delete", u.ID, requestID, n, "")
 	})
 	return v, n, err
+}
+
+// leaverAudit appends the event of the n boards of the user that were shared into the folder, or deleted if that is "", with the first of them by title.
+func leaverAudit(ctx context.Context, tx *store.OrgTx, by core.Actor, action string, user uuid.UUID, requestID string, n int64, folder string) error {
+	list, err := tx.LeaverBoards(ctx, user, folder)
+	if err != nil {
+		return err
+	}
+	diff := map[string]any{"boards": n, "list": list}
+	if folder != "" {
+		diff["folder"] = folder
+	}
+	if more := n - int64(len(list)); more > 0 {
+		diff["more"] = more
+	}
+	return audit(ctx, tx, by, action, user, requestID, diff)
 }
 
 func (s *Service) leaver(ctx context.Context, by core.Actor, id uuid.UUID, etag int64, f func(context.Context, *store.OrgTx, core.User) error) (core.UserView, error) {
