@@ -470,6 +470,125 @@ it('a long read says that it goes on in shorter pieces, and can be stopped', asy
   expect(screen.queryByText('Stopped.')).toBeNull();
 });
 
+/** A source that, from `hold` on, answers nothing of what `of` picks; the signals of what it was asked then. */
+const holding = (of: (r: RangeRequest) => boolean = () => true) => {
+  const api = new StubApi();
+  const real = api.queryRange.bind(api);
+  const open: AbortSignal[] = [];
+  let isHeld = false;
+  api.queryRange = async (t, r, signal) => {
+    if (isHeld && of(r) && signal !== undefined) {
+      open.push(signal);
+      await new Promise((_, no) => {
+        signal.addEventListener('abort', () => {
+          no(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    }
+    return real(t, r, signal);
+  };
+  return {
+    api,
+    open,
+    hold: (on: boolean) => {
+      isHeld = on;
+    },
+  };
+};
+const rest = () => act(() => new Promise((done) => setTimeout(done, 400)));
+const stop = () => screen.findByRole('button', { name: 'Stop' }, { timeout: 8000 });
+const isDimmed = () => document.querySelector('[data-old] [data-chart-frame]') !== null;
+
+it('Stop ends a read through the store too: nothing is asked any more, and the lines from before are told as such', async () => {
+  const h = holding();
+  const p = await open(url('up'), { api: h.api });
+  await heading('3 series');
+  h.hold(true);
+  // The answer was whole, so the store reads this, in parts.
+  await go(p, W0 - 97 * HOUR, W0 - HOUR);
+  await p.user.click(await stop());
+  expect(await screen.findByText('Stopped. These are the lines from before.')).toBeVisible();
+  await waitFor(() => {
+    expect(h.open.every((x) => x.aborted)).toBe(true);
+  });
+  const n = h.open.length;
+  expect(n).toBeGreaterThan(0);
+  await rest();
+  expect(h.open).toHaveLength(n);
+  expect(isDimmed()).toBe(true);
+  expect(document.querySelector('[data-save-notes]')).toHaveTextContent(
+    'The query was stopped before it had an answer.',
+  );
+  h.hold(false);
+  await p.user.click(screen.getByRole('button', { name: 'Read again' }));
+  await waitFor(() => {
+    expect(screen.queryByText(/^Stopped/)).toBeNull();
+    expect(isDimmed()).toBe(false);
+  });
+  expect(screen.queryByText(/before it had an answer/)).toBeNull();
+});
+
+it('another question after Stop is read, and so is the one before when somebody comes back to it', async () => {
+  const h = holding();
+  const p = await open(url('up'), { api: h.api });
+  await heading('3 series');
+  h.hold(true);
+  await go(p, W0 - 97 * HOUR, W0 - HOUR);
+  await p.user.click(await stop());
+  await screen.findByText(/^Stopped/);
+  h.hold(false);
+  await act(() => p.router.navigate(-1));
+  await waitFor(() => {
+    expect(screen.queryByText(/^Stopped/)).toBeNull();
+  });
+  const n = p.asked.length;
+  await act(() => p.router.navigate(1));
+  await waitFor(() => {
+    expect(p.asked.length).toBeGreaterThan(n);
+    expect(isDimmed()).toBe(false);
+  });
+  expect(screen.queryByText(/^Stopped/)).toBeNull();
+});
+
+it('of several only what was stopped is told of, at the chart and at Save', async () => {
+  const h = holding((r) => r.query.startsWith('stub_wide'));
+  h.hold(true);
+  const p = await open(url('up', '&q=stub_wide'), { api: h.api });
+  await p.user.click(await stop());
+  expect(await screen.findByText('Stopped.')).toBeVisible();
+  // The lines that show are of now.
+  expect(isDimmed()).toBe(false);
+  expect(document.querySelector('[data-save-notes]')).toHaveTextContent(
+    'Query B was stopped before it had an answer.',
+  );
+});
+
+it('an earlier time that takes long says so, and can be stopped and read again', async () => {
+  const h = holding((r) => r.toMs < W0 - 12 * HOUR);
+  h.hold(true);
+  const p = await open(url('up', '&cmp=1d'), { api: h.api });
+  await heading('3 series');
+  const note = () => document.querySelector('[data-earlier-note]');
+  expect(note()).toBeNull();
+  await p.user.click(await stop());
+  expect(note()).toHaveTextContent('The lines of 1d earlier weren’t read: it was stopped.');
+  expect(screen.queryByText(/^Stopped/)).toBeNull();
+  await waitFor(() => {
+    expect(h.open.every((x) => x.aborted)).toBe(true);
+  });
+  const n = h.open.length;
+  await rest();
+  expect(h.open).toHaveLength(n);
+  const again = screen.getByRole('button', { name: 'Read again' });
+  expect(again).toHaveFocus();
+  h.hold(false);
+  await p.user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(note()?.textContent ?? '').not.toMatch(/stopped/);
+  });
+  expect(p.asked.at(-1)?.toMs).toBeLessThan(W0 - 12 * HOUR);
+});
+
 it('a panel can’t show the same lines of a source that doesn’t give all, and the page says so', async () => {
   await open(url('stub_wide'), { top: inPart });
   await heading('60 of at least 5,000 series');
