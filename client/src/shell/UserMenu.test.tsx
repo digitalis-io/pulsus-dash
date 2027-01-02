@@ -351,6 +351,22 @@ describe('change password (#60)', () => {
     expect(await field('New password')).toHaveValue('');
   });
 
+  it('after too many wrong ones it says how long to wait', async () => {
+    const { user, field, send } = await open();
+    await user.type(await field('New password'), 'a new long one');
+    await user.type(await field('New password again'), 'a new long one');
+    answer.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { hint: { reason: 'sign_in.throttled' } } }), {
+        status: 429,
+        headers: { 'Retry-After': '900' },
+      }),
+    );
+    await send();
+    expect(
+      await screen.findByText(/Too many wrong passwords\. Try again in 15 minutes\./),
+    ).toBeInTheDocument();
+  });
+
   it('a refusal is at its field', async () => {
     const { user, field, send } = await open();
     await user.type(await field('New password'), 'short');

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { instant } from '../../dev/categorySynth';
 import type { Thresholds } from '../thresholds';
 import { cellText, DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from './model';
-import { NO_QUERY, tableView, type TableQuery } from './view';
+import { onTableMessage } from './table.worker';
+import { NO_QUERY, tableView, tableViewHere, type TableQuery } from './view';
+import { atOnce } from './viewCore';
 import { parseExpr } from './expr';
 
 const TH: Thresholds = {
@@ -91,7 +93,7 @@ describe('unit:table-view', () => {
     expect([v.total, v.shown]).toEqual([7, 2]);
   });
 
-  it('regex: compiled with u; an invalid or too long pattern is an error and filters nothing', () => {
+  it('regex: an invalid or too long pattern is an error and filters nothing', () => {
     const m = model();
     const ok = tableView(
       m,
@@ -108,6 +110,83 @@ describe('unit:table-view', () => {
       q({ filters: [{ field: 'host', op: 'regex', pattern: 'a'.repeat(257) }] }),
     );
     expect(long.errors[0]?.index).toBe(0);
+  });
+
+  it('regex: what isn’t known or is too much work is said, and filters nothing', () => {
+    const by = (m: ReturnType<typeof model>, pattern: string) =>
+      tableView(m, q({ filters: [{ field: 'host', op: 'regex', pattern }] }));
+    for (const pattern of ['(?=a)', '(a)\\1', '\\p{L}', '(a{100}){100}']) {
+      const v = by(model(), pattern);
+      expect([v.shown, v.errors.length]).toEqual([7, 1]);
+      expect(v.errors[0]?.message).toContain('can’t be used here');
+    }
+    const long = { ...model(), dict: model().dict.map((x) => `${x}${'a'.repeat(200_000)}`) };
+    const from = performance.now();
+    const v = by(long, '(\\w+\\s?)+(a|a)*a{100}:');
+    expect(performance.now() - from).toBeLessThan(2_000);
+    expect([v.shown, v.errors[0]?.message]).toEqual([7, expect.stringContaining('too much work')]);
+  });
+
+  it('regex: everyday patterns on a hundred thousand long texts, in the worker', () => {
+    const n = 100_000;
+    const texts = Array.from({ length: n }, (_, i) => {
+      const own = `request-${String(i)} ${i % 10 === 0 ? 'error' : 'done'} `;
+      return (
+        `${own}${'some words of it '.repeat(7)}`.slice(0, 110).padEnd(110, 'x') +
+        `-foo-${String(i).padStart(6, '0')}`
+      );
+    });
+    const host = Uint32Array.from({ length: n }, (_, i) => i + 1);
+    const m = {
+      ...model(),
+      n,
+      keys: texts,
+      dict: ['', ...texts],
+      num: new Map(),
+      str: new Map([['host', host]]),
+    };
+    const st = { models: new Map([[1, m]]) };
+    const shown = (pattern: string) => {
+      const filters = [{ field: 'host', op: 'regex', pattern }] as const;
+      const r = atOnce(
+        onTableMessage(st, { type: 'view', runId: 1, modelId: 1, q: q({ filters }) }),
+      );
+      return r !== null && 'issues' in r ? [r.shown, r.issues] : r;
+    };
+    expect(shown('.*foo')).toEqual([n, []]);
+    expect(shown('error')).toEqual([n / 10, []]);
+    expect(shown('\\w+-\\d+$')).toEqual([n, []]);
+    expect(shown('(request|[a-z0-9-]{1,40}-prod)\\.')).toEqual([0, []]);
+    const words = Array.from({ length: 20 }, (_, i) => `word${String(i)}x`).join('|');
+    expect(shown(`(${words})`)).toEqual([0, []]);
+  });
+
+  it('regex: what is done soon is done on the page, whatever the letters; the rest is for the worker', () => {
+    const n = 2_000;
+    const of = (text: (i: number) => string) => {
+      const dict = ['', ...Array.from({ length: n }, (_, i) => text(i))];
+      const host = Uint32Array.from({ length: n }, (_, i) => i + 1);
+      return {
+        ...model(),
+        n,
+        keys: dict.slice(1),
+        dict,
+        num: new Map(),
+        str: new Map([['host', host]]),
+      };
+    };
+    const by = (pattern: string) => q({ filters: [{ field: 'host', op: 'regex', pattern }] });
+    const japanese = of((i) => `リクエスト${String(i)}が失敗しました`.repeat(3));
+    expect(tableView(japanese, by('(?i)エラー')).errors).toEqual([]);
+    const names = of((i) => `web-service-with-a-long-name-${String(i).padStart(4, '0')}.internal`);
+    expect(tableView(names, by('[a-z0-9-]{1,40}-prod\\.')).errors).toEqual([]);
+    const long = of((i) => `${'a'.repeat(4_000)}${String(i)}`);
+    expect(tableViewHere(names, by('name'))?.shown).toBe(n);
+    expect(tableViewHere(long, by('a+b'))).toBeNull();
+    // All filters together have the page's time.
+    const one = { field: 'host', op: 'regex' as const, pattern: '(?:\\w?){25}:' };
+    expect(tableViewHere(names, q({ filters: [one] }))).not.toBeNull();
+    expect(tableViewHere(names, q({ filters: [one, one] }))).toBeNull();
   });
 
   it('cmp and between on numbers; nulls never match', () => {

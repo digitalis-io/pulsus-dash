@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -307,7 +308,13 @@ func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, devi
 		}
 		var wait time.Duration
 		for i, c := range a.counters {
+			if c.failed {
+				continue
+			}
 			w := c.wait(rows[i], a.at)
+			if w > 0 && c.hold > 0 {
+				w = c.holds(w, rows[i], rows[i+1], a.at)
+			}
 			if w > 0 {
 				s.refusals.add(c.Key, w)
 			}
@@ -320,7 +327,10 @@ func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, devi
 			return &ThrottledError{RetryAfter: wait}
 		}
 		for i, c := range a.counters {
-			a.counters[i].FailureCounter = c.count(rows[i], a.at)
+			a.counters[i].FailureCounter = rows[i]
+			if !c.failed {
+				a.counters[i].FailureCounter = c.count(rows[i], a.at)
+			}
 			if err := tx.SaveFailure(ctx, a.counters[i].FailureCounter); err != nil {
 				return err
 			}
@@ -354,7 +364,10 @@ func (a *attempt) settle(ctx context.Context, tx *store.OrgTx, success bool) err
 		return err
 	}
 	for i, c := range a.counters {
-		r := c.takeBack(rows[i], c.FailureCounter, a.at)
+		r := rows[i]
+		if !c.failed {
+			r = c.takeBack(r, c.FailureCounter, a.at)
+		}
 		if success && c.clears {
 			r.Failures = 0
 		}
@@ -370,6 +383,37 @@ func (s *Service) takeBack(ctx context.Context, a *attempt, success bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
 	if err := s.tx(ctx, a, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
+		s.o.Logger.WarnContext(ctx, "sign_in_counters", "error", err.Error())
+	}
+}
+
+// failed notes that the password was wrong, where a hold depends on it: the third is for 15 minutes only once three have failed. If that
+// can't be written, the attempt counts as failed after undecidedFor. It is the same for an e-mail that nobody has.
+func (s *Service) failed(ctx context.Context, a *attempt) {
+	i := slices.IndexFunc(a.counters, func(c counted) bool { return c.failed })
+	if i < 1 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
+	defer cancel()
+	err := s.tx(ctx, a, func(ctx context.Context, tx *store.OrgTx) error {
+		rows := []store.FailureCounter{a.counters[i-1].FailureCounter, a.counters[i].FailureCounter}
+		if err := tx.LockFailures(ctx, rows); err != nil {
+			return err
+		}
+		all, failed := rows[0], rows[1]
+		if all.First.Equal(a.counters[i-1].First) { // else it was cleared or forgotten since
+			if !failed.First.Equal(all.First) {
+				failed.Failures = 0
+			}
+			failed.Failures, failed.First, failed.Next = failed.Failures+1, all.First, all.Next
+		}
+		if err := tx.SaveFailure(ctx, all); err != nil { // deletes it if LockFailures had to make it
+			return err
+		}
+		return tx.SaveFailure(ctx, failed)
+	})
+	if err != nil {
 		s.o.Logger.WarnContext(ctx, "sign_in_counters", "error", err.Error())
 	}
 }
@@ -392,7 +436,11 @@ func (s *Service) check(ctx context.Context, a *attempt, password string) (bool,
 		s.takeBack(ctx, a, false)
 		return false, err
 	}
-	return ok && usable, nil
+	if !ok || !usable {
+		s.failed(ctx, a)
+		return false, nil
+	}
+	return true, nil
 }
 
 // hash is a new password's hash, through the gate.

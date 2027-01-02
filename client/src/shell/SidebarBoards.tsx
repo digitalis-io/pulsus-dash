@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { preloadRoute } from '../app/routeModules';
 import { useApi } from '../app/providers';
 import type { BoardRef } from '../api/types';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
 import { useShellRoute } from './useShellRoute';

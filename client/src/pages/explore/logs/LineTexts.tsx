@@ -1,10 +1,10 @@
 /**
- * Text in the lines (T09-029): a row for each filter of the line, read from the query's text. A person chooses what to look
- * for and writes it; `Enter`, leaving the row, the choice and *Aa* run it. What is surely wrong is said there and not sent.
- * There is always an empty row to type in, which asks for nothing.
+ * Text in the lines (T09-029): each filter of the line is a chip, read from the query's text, and one row is open above them:
+ * an empty one to type in, which asks for nothing, or in its place that of the chip that was pressed. A person chooses what to
+ * look for and writes it; `Enter`, leaving the row, the choice and *Aa* run it, and the first two fold it. What is surely
+ * wrong is said there and not sent, and its row stays open, as does that of a filter the source refused.
  */
 import {
-  memo,
   useEffect,
   useId,
   useLayoutEffect,
@@ -14,6 +14,7 @@ import {
   type FocusEvent,
   type JSX,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import type { Diagnostic } from '../../../editor/lang/types';
 import type { Edit } from '../../../editor/lang/logql/edit';
@@ -25,6 +26,7 @@ import {
   slotOf,
   type LineAsk,
   type LineKind,
+  type LineRow,
 } from '../../../editor/lang/logql/lineTexts';
 import { changesLine, readQuery } from '../../../editor/lang/logql/read';
 import {
@@ -34,13 +36,17 @@ import {
   type LineItem,
   type LineItems,
 } from '../../../explore/logs/lineItems';
+import { askWords, choiceOf, choiceWords, type Choice } from '../../../explore/logs/lineWords';
 import { useDraft, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
 import { t } from '../../../i18n/t';
+import { ChipRow } from '../../../kit/Bar';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { Select, type SelectOption } from '../../../kit/Select';
 import { Tip, useTip } from '../browse/Tip';
+import { useAfterPress } from './afterPress';
+import { LineChips } from './LineChips';
 import styles from './LineTexts.module.css';
 
 export interface LineTextsProps {
@@ -53,24 +59,17 @@ export interface LineTextsProps {
   readonly place: string;
   /** Another one when another query has come, which no row of the one before is for (`TextQuery.visit`). */
   readonly visit: () => string;
+  /** Where the focus goes when nothing here can take it. */
+  readonly onLeave: () => void;
+  /** What stands behind the chips of the texts, in their row. */
+  readonly children: ReactNode;
 }
 
 /** More rows than this scroll, so that the lines below keep their room. */
 const MOST_ROWS = 3;
 const CASE_KEY = 'pulsus-dash.logTextCase';
 const KINDS: readonly LineKind[] = ['text', 'pattern', 'address'];
-type Choice = `${LineKind}${'' | '.not'}`;
 const SIGN: Readonly<Record<LineKind, string>> = { text: 'ab', pattern: '.*', address: 'IP' };
-
-const choiceOf = (a: LineAsk): Choice => `${a.kind}${a.not ? '.not' : ''}`;
-const choiceWords = (c: Choice, several: boolean) => tl(`line.${c}${several ? '.n' : ''}`);
-
-function wordsOf(a: LineAsk): string {
-  const texts = a.texts.filter((x) => x.text !== '').map((x) => x.text);
-  return texts.length === 0
-    ? tl('line.new')
-    : `${choiceWords(choiceOf(a), texts.length > 1)} ${texts.join(` ${tl('line.or')} `)}`;
-}
 
 /** Whether a new row tells large from small letters: what was chosen last. */
 function startsAnyCase(): boolean {
@@ -135,7 +134,46 @@ function answerOf(items: readonly LineItem[], [d]: readonly Diagnostic[]) {
   return one === undefined || about.length > 1 ? null : { id: one.id, message };
 }
 
-export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element {
+/** What is surely wrong in a row, field by field, and the first of it. */
+function faultsIn(ask: LineAsk, row: LineRow | null, isChanged: boolean) {
+  const ran = row?.ask ?? null;
+  const several = ask.texts.length > 1;
+  // A field that is empty in the query as well is no fault, but says what it does.
+  const isEmpty = (x: LineAsk['texts'][number]) =>
+    x.text === '' &&
+    !(x.was !== undefined && ran?.texts[x.was]?.text === '' && ask.kind !== 'address');
+  const faults = ask.texts.map((x) =>
+    isEmpty(x)
+      ? several || row === null
+        ? null
+        : faultOf(ask.kind, '')
+      : x.text === ''
+        ? null
+        : faultOf(
+            ask.kind,
+            ask.kind === 'address' ? x.text.replace(/\s+/g, '') : x.text,
+            isChanged,
+          ),
+  );
+  const isBare = ask.texts.every(isEmpty);
+  const fault = faults.find((f) => f !== null) ?? (several && isBare ? 'empty' : null);
+  return { faults, fault, isEmpty, isBare };
+}
+
+/** The row that stands in place of the empty one: a press on its chip opened it, or a choice in the empty row. */
+interface Opened {
+  readonly id: number;
+  /** It was written in the empty row: the focus goes on to the next one. */
+  readonly isNew: boolean;
+}
+
+/** Where the focus goes with the next drawing: to a field of a row, the row to write in, or a part of a chip. */
+type Wish =
+  | { readonly to: 'next' }
+  | { readonly to: 'field'; readonly id: number; readonly k: number }
+  | { readonly to: 'words' | 'remove'; readonly id: number };
+
+export function LineTexts(p: LineTextsProps): JSX.Element {
   const { draft, onEdit } = p;
   // At once, not a moment later as the chips: a press that follows a run is about the row that came of it.
   const text = useDraft(draft, (d) => d);
@@ -160,32 +198,32 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   if (no === null) now = withBlank(now, slot);
   if (now !== state) setState(now);
   const items = no === null ? now.items : now.items.filter((i) => !isBlank(i));
+  const answer = answerOf(items, p.diagnostics);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  /** The row that has the focus, or gets it now. It stays, whatever an answer says of it meanwhile. */
+  const [held, setHeld] = useState<number | null>(null);
+  /** It can't be folded: it isn't run as it stands, something in it is wrong, or the source refused it. */
+  const isStuck = ({ id, row, draft: typed }: LineItem) =>
+    row !== null &&
+    (typed !== null ||
+      answer?.id === id ||
+      (row.ask !== null && faultsIn(row.ask, row, row.changed).fault !== null));
+  // The one row that is open anyway: what was typed in the empty one is kept until it is back.
+  const inPlace =
+    items.find((i) => i.id === opened?.id && (i.id === held || i.draft !== null)) ??
+    items.find((i) => i.row === null);
+  const shown = items.filter(
+    (i) => i === inPlace || isStuck(i) || (i.row !== null && i.id === held),
+  );
   const root = useRef<HTMLDivElement>(null);
-  /** A field that gets the focus as soon as it is there. */
-  const want = useRef<{ readonly id: number; readonly k: number } | 'blank' | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const [wish, setWish] = useState<Wish | null>(null);
   /** What a row asked that couldn't be run. */
   const waits = useRef<{ readonly ask: LineAsk; readonly visit: string } | null>(null);
-  /** A row that is going: nothing of it runs any more. */
-  const going = useRef<number | null>(null);
   const { tip, on } = useTip();
 
-  const find = (id: number) => root.current?.querySelector(`[data-line="${String(id)}"]`);
-  useLayoutEffect(() => {
-    if (want.current === null) return;
-    const field =
-      want.current === 'blank'
-        ? root.current?.querySelector<HTMLInputElement>('[data-blank] input')
-        : find(want.current.id)?.querySelectorAll('input')[want.current.k];
-    if (field == null) return;
-    want.current = null;
-    field.focus();
-  });
-
-  // The empty row stays in sight where the rows scroll.
-  const blank = items.find(isBlank)?.id ?? null;
-  useLayoutEffect(() => {
-    if (blank !== null) show(root.current, `[data-line="${String(blank)}"]`);
-  }, [blank, items.length]);
+  const hasFocus = (id: number) =>
+    document.activeElement?.closest<HTMLElement>('[data-line]')?.dataset['line'] === String(id);
 
   const setDraft = (id: number, a: LineAsk | null) => {
     setState((s) => ({
@@ -194,11 +232,11 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
     }));
   };
 
-  /** Runs a row as it stands, unless something in it is wrong. */
-  const commit = (i: LineItem, a: LineAsk) => {
+  /** Runs a row as it stands, unless something in it is wrong. Whether it did. */
+  const commit = (i: LineItem, a: LineAsk): boolean => {
     const ran = i.row?.ask ?? null;
     const asks = ready(a, ran, i.row?.changed ?? isNewChanged);
-    if (asks === null || going.current === i.id) return;
+    if (asks === null) return false;
     const meaning = meaningOfAsk(asks);
     if (patterns.has(meaning) !== (asks.kind === 'pattern')) {
       const next = new Set(patterns);
@@ -209,133 +247,263 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
     const isDone = onEdit({ do: 'line', at: i.row, ask: asks });
     waits.current = isDone ? null : { ask: a, visit: p.visit() };
     if (isDone && meaning === i.row?.meaning) setDraft(i.id, null);
+    return isDone;
   };
-  // What was asked before there was a query to ask it in, unless it has been changed since.
-  const later = useRef<() => void>(() => undefined);
-  useEffect(() => {
-    later.current = () => {
-      const w = waits.current;
-      waits.current = null;
-      if (w === null || w.visit !== p.visit()) return;
-      const i = items.find((x) => x.draft === w.ask);
-      if (i !== undefined) commit(i, w.ask);
-    };
-  });
-  useEffect(() => {
-    later.current();
-  }, [p.place]);
 
-  const remove = (i: LineItem) => {
-    going.current = i.id;
-    const all = [...(root.current?.querySelectorAll<HTMLElement>('[data-line-remove]') ?? [])];
-    const at = items.indexOf(i);
+  // What happens to a row, all in one place. A row is left (`leave`) whenever the focus goes, so each of the others first
+  // settles what it is about: what was typed has run or is gone before the focus moves, and `leave` finds nothing to do.
+  const isNewOne = (i: LineItem) => i.row === null || (i.id === opened?.id && opened.isNew);
+  const open = (i: LineItem) => {
+    setOpened({ id: i.id, isNew: false });
+    setHeld(i.id);
+    setWish({ to: 'field', id: i.id, k: 0 });
+  };
+  /** The focus goes to its chip, or to the next empty row if it was written in that. */
+  const fold = (i: LineItem) => {
+    setOpened(null);
+    setHeld(null);
+    setWish(isNewOne(i) ? { to: 'next' } : { to: 'words', id: i.id });
+  };
+  const enter = (i: LineItem, a: LineAsk) => {
+    if (i.draft === null ? i.row !== null && !isStuck(i) : commit(i, a)) fold(i);
+  };
+  /** Another choice runs at once, and the row stays for the next one. */
+  const choose = (i: LineItem, a: LineAsk) => {
+    setOpened({ id: i.id, isNew: isNewOne(i) });
+    setDraft(i.id, a);
+    commit(i, a);
+  };
+  /** `next`: where the focus goes; null leaves it. */
+  const remove = (i: LineItem, next: Wish | null) => {
     if (i.row === null) {
       setState((s) => ({ ...s, items: s.items.filter((x) => x.id !== i.id) }));
     } else {
       setState((s) => ({ ...s, gone: i.id }));
       if (!onEdit({ do: 'remove', at: i.row })) {
-        setState(({ rows: of, items: all, next }) => ({ rows: of, items: all, next }));
-        going.current = null;
+        setState(({ rows: of, items: all, next: id }) => ({ rows: of, items: all, next: id }));
         return;
       }
     }
-    // Leaving it runs nothing any more.
-    const next = i.row === null ? undefined : all[at + 1];
-    if (next === undefined) want.current = 'blank';
-    else next.focus();
-    going.current = null;
+    if (next !== null) setWish(next);
   };
+  /** Escape: what was typed is gone, and nothing runs. */
+  const discard = (i: LineItem) => {
+    if (i.row === null) {
+      remove(i, { to: 'next' });
+      return;
+    }
+    setDraft(i.id, null);
+    fold(i);
+  };
+  /** The focus is gone from it: what was typed runs, and it folds if nothing is wrong. */
+  const leave = (id: number) => {
+    const i = items.find((x) => x.id === id);
+    if (i === undefined || hasFocus(id)) return;
+    if (i.draft !== null) commit(i, i.draft);
+    setHeld((h) => (h === id ? null : h));
+  };
+  /** There is a query now: what was asked before that runs, unless it has been changed since. */
+  const arrive = () => {
+    const w = waits.current;
+    waits.current = null;
+    if (w === null || w.visit !== p.visit()) return;
+    const i = items.find((x) => x.draft === w.ask);
+    if (i !== undefined && commit(i, w.ask) && hasFocus(i.id) && i.id !== opened?.id) fold(i);
+  };
+  // Of this drawing, and before the focus moves in it.
+  const latest = useRef({ leave, arrive });
+  useLayoutEffect(() => {
+    latest.current = { leave, arrive };
+  });
+  useEffect(() => {
+    latest.current.arrive();
+  }, [p.place]);
+  const afterPress = useAfterPress(row);
 
-  const answer = answerOf(items, p.diagnostics);
+  const onNowhere = useRef(p.onLeave);
+  useLayoutEffect(() => {
+    onNowhere.current = p.onLeave;
+  });
+  // Once for each wish: one that can't be met is forgotten, and takes the focus from nobody later.
+  useLayoutEffect(() => {
+    if (wish === null) return;
+    const first = (...all: string[]) => {
+      for (const one of all) {
+        const el = root.current?.querySelector<HTMLElement>(one);
+        if (el != null) return el;
+      }
+      return undefined;
+    };
+    let to: HTMLElement | undefined;
+    if (wish.to === 'next') {
+      to = first('[data-line-new]', '[data-line] input', '[data-line] button');
+      if (to === undefined) onNowhere.current();
+    } else if (wish.to === 'field') {
+      const line = `[data-line="${String(wish.id)}"]`;
+      to =
+        root.current?.querySelectorAll<HTMLElement>(`${line} input`)[wish.k] ??
+        first(`${line} button`);
+    } else {
+      to = row.current?.querySelectorAll<HTMLElement>(
+        `[data-text-chip="${String(wish.id)}"] button`,
+      )[wish.to === 'words' ? 0 : 1];
+    }
+    to?.focus();
+    // To write on behind what is there.
+    if (to instanceof HTMLInputElement) to.setSelectionRange(to.value.length, to.value.length);
+  }, [wish]);
+
+  // The empty row stays in sight where the rows scroll.
+  const blank = shown.find(isBlank)?.id ?? null;
+  useLayoutEffect(() => {
+    if (blank !== null) show(root.current, `[data-line="${String(blank)}"]`);
+  }, [blank, shown.length]);
+
   const isAddress = (i: LineItem) => (i.draft ?? i.row?.ask)?.kind === 'address';
   const isOnlyAddress = items.some(isAddress) && items.every((i) => isBlank(i) || isAddress(i));
 
+  const ofQuery = items.filter((i) => i.row !== null);
+  const addressHint = isOnlyAddress ? tl('line.hint.address') : null;
+
   return (
-    <div className={cx(styles['place'])}>
-      <div
-        ref={root}
-        role="group"
-        aria-label={tl('line.title')}
-        className={cx(styles['texts'])}
-        data-line-texts=""
-        data-many={items.length > MOST_ROWS ? '' : undefined}
-        {...on}
-      >
-        {items.map((i, k) => {
-          const ask = i.draft ?? i.row?.ask ?? null;
-          const said = answer?.id === i.id ? answer.message : null;
-          const words = ask === null ? (i.row?.source ?? '') : wordsOf(ask);
-          const label = tl('line.row', { k: k + 1, n: items.length, words });
-          const rest = {
-            item: i,
-            label,
-            words,
-            said,
-            onRemove: () => {
-              remove(i);
-            },
-          };
-          return ask === null ? (
-            <HandRow
-              key={i.id}
-              {...rest}
-              onTurn={() => {
-                if (i.row !== null) onEdit({ do: 'negate', at: i.row });
-              }}
-            />
-          ) : (
-            <AskRow
-              key={i.id}
-              {...rest}
-              ask={ask}
-              isChanged={i.row?.changed ?? isNewChanged}
-              hint={isOnlyAddress && k === 0 ? tl('line.hint.address') : null}
-              onDraft={(a) => {
-                setDraft(i.id, a);
-              }}
-              onCommit={(a) => {
-                commit(i, a);
-              }}
-              onCase={(anyCase) => {
-                keepCase(anyCase);
-                setState((s) => ({
-                  ...s,
-                  items: s.items.map((x) =>
-                    isBlank(x) && x.draft !== null ? { ...x, draft: { ...x.draft, anyCase } } : x,
-                  ),
-                }));
-              }}
-              onField={(at) => {
-                want.current = { id: i.id, k: at };
-              }}
-            />
-          );
-        })}
-        {no !== null && (
-          <p className={cx(styles['no'])} data-line-no="">
-            {no}
-          </p>
-        )}
-        <Tip tip={tip} />
+    <>
+      <div className={cx(styles['place'])}>
+        <div
+          ref={root}
+          role="group"
+          aria-label={tl('line.title')}
+          className={cx(styles['texts'])}
+          data-line-texts=""
+          data-many={shown.length > MOST_ROWS ? '' : undefined}
+          {...on}
+        >
+          {shown.map((i) => {
+            const ask = i.draft ?? i.row?.ask ?? null;
+            const words = ask === null ? (i.row?.source ?? '') : askWords(ask);
+            const rest = {
+              item: i,
+              label: tl('line.row', { k: items.indexOf(i) + 1, n: items.length, words }),
+              said: answer?.id === i.id ? answer.message : null,
+              onRemove: () => {
+                remove(i, { to: 'next' });
+              },
+              onHold: () => {
+                setHeld(i.id);
+              },
+              onLeave: () => {
+                afterPress(() => {
+                  latest.current.leave(i.id);
+                });
+              },
+              onBack:
+                i.row === null || i.id === opened?.id || i.draft !== null
+                  ? () => {
+                      discard(i);
+                    }
+                  : null,
+            };
+            return ask === null ? (
+              <HandRow
+                key={i.id}
+                {...rest}
+                onTurn={() => {
+                  if (i.row !== null) onEdit({ do: 'negate', at: i.row });
+                }}
+              />
+            ) : (
+              <AskRow
+                key={i.id}
+                {...rest}
+                ask={ask}
+                isChanged={i.row?.changed ?? isNewChanged}
+                hint={i.id === items.find(isAddress)?.id ? addressHint : null}
+                onDraft={(a) => {
+                  setDraft(i.id, a);
+                }}
+                onChoice={(a) => {
+                  choose(i, a);
+                }}
+                onEnter={(a) => {
+                  enter(i, a);
+                }}
+                onCase={(anyCase) => {
+                  keepCase(anyCase);
+                  setState((s) => ({
+                    ...s,
+                    items: s.items.map((x) =>
+                      isBlank(x) && x.draft !== null ? { ...x, draft: { ...x.draft, anyCase } } : x,
+                    ),
+                  }));
+                }}
+                onField={(at) => {
+                  setWish({ to: 'field', id: i.id, k: at });
+                }}
+              />
+            );
+          })}
+          {no !== null && (
+            <p className={cx(styles['no'])} data-line-no="">
+              {no}
+            </p>
+          )}
+          <Tip tip={tip} />
+        </div>
       </div>
-    </div>
+      <ChipRow ref={row}>
+        <LineChips
+          items={ofQuery}
+          isOpen={(i) => shown.includes(i)}
+          hint={addressHint}
+          onOpen={open}
+          onRemove={(i, byKey) => {
+            const next = ofQuery[ofQuery.indexOf(i) + 1];
+            remove(
+              i,
+              !byKey ? null : next === undefined ? { to: 'next' } : { to: 'remove', id: next.id },
+            );
+          }}
+          onLeave={p.onLeave}
+        />
+        {p.children}
+      </ChipRow>
+    </>
   );
-});
+}
 
 interface RowProps {
   readonly item: LineItem;
   readonly label: string;
-  readonly words: string;
   /** The source's answer about it. */
   readonly said: string | null;
   readonly onRemove: () => void;
+  /** The focus is in it. */
+  readonly onHold: () => void;
+  /** The focus is gone from it. */
+  readonly onLeave: () => void;
+  /** Escape: throws away what was typed, and folds it; null where there is neither to do. */
+  readonly onBack: (() => void) | null;
 }
 
-const Remove = ({ words, onRemove }: RowProps): JSX.Element => (
+/** Whether a blur leaves the row: not to the list of choices, which is no part of it, and not to another window. */
+const isLeft = (e: FocusEvent<HTMLDivElement>): boolean =>
+  !e.currentTarget.contains(e.relatedTarget) &&
+  e.relatedTarget?.closest('[role="listbox"]') == null &&
+  document.activeElement !== e.target;
+
+/** Escape on any control of a row, but not in the list of choices, which closes by it. */
+function escape(e: KeyboardEvent<HTMLDivElement>, { onBack }: RowProps): void {
+  if (e.key !== 'Escape' || onBack === null || e.defaultPrevented) return;
+  if (e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  onBack();
+}
+
+const Remove = ({ onRemove }: RowProps): JSX.Element => (
   <button
     type="button"
     className={cx(styles['remove'])}
-    aria-label={tl('line.remove', { words })}
+    aria-label={tl('line.remove.row')}
     data-line-remove=""
     onClick={onRemove}
   >
@@ -355,7 +523,23 @@ function HandRow(p: RowProps & { readonly onTurn: () => void }): JSX.Element {
   const { row } = p.item;
   const hand = row?.hand ?? 'sign';
   return (
-    <div className={cx(styles['row'])} role="group" aria-label={p.label} data-line={p.item.id}>
+    // It is left when none of its controls has the focus any more.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <div
+      className={cx(styles['row'])}
+      role="group"
+      aria-label={p.label}
+      data-line={p.item.id}
+      // A press between its controls stays in it.
+      tabIndex={-1}
+      onFocus={p.onHold}
+      onBlur={(e) => {
+        if (isLeft(e)) p.onLeave();
+      }}
+      onKeyDown={(e) => {
+        escape(e, p);
+      }}
+    >
       <span className={cx(styles['sign'])} aria-hidden="true">
         <Icon name="pencil" />
       </span>
@@ -393,7 +577,10 @@ interface AskRowProps extends RowProps {
   readonly isChanged: boolean;
   readonly hint: string | null;
   readonly onDraft: (a: LineAsk | null) => void;
-  readonly onCommit: (a: LineAsk) => void;
+  /** Another choice: it runs at once, and the row stays. */
+  readonly onChoice: (a: LineAsk) => void;
+  /** Runs it and folds it. */
+  readonly onEnter: (a: LineAsk) => void;
   /** Whether capitals count was chosen: the next row begins so too. */
   readonly onCase: (anyCase: boolean) => void;
   /** This field gets the focus once it is there. */
@@ -403,27 +590,8 @@ interface AskRowProps extends RowProps {
 function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
   const noteId = useId();
   const { row, draft } = p.item;
-  const ran = row?.ask ?? null;
   const several = ask.texts.length > 1;
-  // A field that is empty in the query as well is no fault, but says what it does.
-  const isEmpty = (x: LineAsk['texts'][number]) =>
-    x.text === '' &&
-    !(x.was !== undefined && ran?.texts[x.was]?.text === '' && ask.kind !== 'address');
-  const faults = ask.texts.map((x) =>
-    isEmpty(x)
-      ? several || row === null
-        ? null
-        : faultOf(ask.kind, '')
-      : x.text === ''
-        ? null
-        : faultOf(
-            ask.kind,
-            ask.kind === 'address' ? x.text.replace(/\s+/g, '') : x.text,
-            p.isChanged,
-          ),
-  );
-  const isBare = ask.texts.every(isEmpty);
-  const fault = faults.find((f) => f !== null) ?? (several && isBare ? 'empty' : null);
+  const { faults, fault, isEmpty, isBare } = faultsIn(ask, row, p.isChanged);
   const said = fault === null ? null : tl(`line.fault.${fault}`);
   const note =
     said !== null
@@ -450,28 +618,11 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
   }, [note, p.item.id]);
   /** At once, with what was typed. */
   const change = (more: Partial<LineAsk>) => {
-    const next = { ...ask, ...more };
-    p.onDraft(next);
-    p.onCommit(next);
-  };
-  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
-    const to = e.relatedTarget;
-    // To the list of choices, which is no part of the row, and to another window it isn't left.
-    if (
-      draft === null ||
-      e.currentTarget.contains(to) ||
-      to?.closest('[role="listbox"]') ||
-      document.activeElement === e.target
-    ) {
-      return;
-    }
-    p.onCommit(ask);
+    p.onChoice({ ...ask, ...more });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>, k: number) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter') p.onCommit(ask);
-    else if (e.key === 'Escape' && row === null) p.onRemove();
-    else if (e.key === 'Escape' && draft !== null) p.onDraft(null);
+    if (e.key === 'Enter') p.onEnter(ask);
     else if (e.key === 'Backspace' && several && ask.texts[k]?.text === '') {
       p.onField(Math.max(0, k - 1));
       p.onDraft({ ...ask, texts: ask.texts.toSpliced(k, 1) });
@@ -492,7 +643,14 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
       data-kind={ask.kind}
       data-not={ask.not ? '' : undefined}
       data-blank={isBlank(p.item) ? '' : undefined}
-      onBlur={onBlur}
+      tabIndex={-1}
+      onFocus={p.onHold}
+      onBlur={(e) => {
+        if (isLeft(e)) p.onLeave();
+      }}
+      onKeyDown={(e) => {
+        escape(e, p);
+      }}
     >
       <span className={cx(styles['sign'])} aria-hidden="true">
         {SIGN[ask.kind]}

@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { server, type ServerVersion } from '../app/serverVersion';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { cx } from '../kit/cx';
 import styles from './EngineModeBanner.module.css';
 

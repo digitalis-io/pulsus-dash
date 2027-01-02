@@ -1,4 +1,4 @@
-/* Alerts › History (#792 §4.1; VL-003, VL-004, VL-007): 44 px rows in one lit card. What runs is lit in
+/* Alerts › History (#792 §4.1; VL-003, VL-004, VL-007): 44 px rows in a section. What runs is lit in
    its health, strongest at SEV1; what is over is quiet, and only a recovery is green. State colour
    comes only from StateEncoding. Tokens only. */
 
@@ -7,7 +7,7 @@
     minmax(0, 1fr) calc(var(--space-16) * 1.5) calc(var(--space-16) * 1.375)
     calc(var(--space-16) * 1.25) var(--size-control);
 
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .srOnly {
@@ -21,13 +21,6 @@
 
 /* ---- Filters ---- */
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .wide {
   display: contents;
 }
@@ -36,77 +29,9 @@
   display: none;
 }
 
-/* The severity's label is its name for a screen reader; "All severities" says it on the page. */
-.severityField > div {
-  flex-direction: row;
-}
-
-.severityField > div > :first-child {
-  position: absolute;
-  width: var(--border-hairline);
-  height: var(--border-hairline);
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-.severityField button {
-  min-width: calc(var(--space-16) * 2);
-}
-
-.search {
-  display: inline-flex;
+.find {
   flex: 1 1 calc(var(--space-16) * 3);
-  align-items: center;
-  min-height: var(--size-control);
-  padding: 0 var(--space-2);
-  border: var(--border-hairline) solid var(--border-field);
-  border-radius: var(--radius);
-  background: var(--field);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--card-shade);
-}
-
-.search:focus-within {
-  outline: var(--size-focus-ring) solid var(--focus);
-  outline-offset: 0;
-}
-
-.searchInput {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--space-6);
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-size-md);
-  outline: none;
-}
-
-.searchInput::placeholder {
-  color: var(--text-muted);
-}
-
-.searchInput::-webkit-search-cancel-button {
-  appearance: none;
-}
-
-.filterChip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
   max-width: calc(var(--space-16) * 5);
-  min-height: var(--size-control);
-  padding-inline-start: var(--space-2);
-  border-radius: var(--radius-xs);
-  background: var(--accent-wash);
-  color: var(--text);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  overflow-wrap: anywhere;
-}
-
-.filterChip button {
-  padding: 0 var(--space-1);
 }
 
 .form {
@@ -139,8 +64,7 @@
   margin: 0;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
+  background: var(--surface-2);
   font-size: var(--font-size-md);
 }
 
@@ -148,39 +72,18 @@
   color: var(--state-text);
 }
 
-/* What is firing, and what is new: one line that stays in sight above the rows. */
-.status {
-  position: sticky;
-  top: var(--size-header);
-  z-index: 2;
-  isolation: isolate;
-  min-height: var(--space-10);
-  overflow: hidden;
-}
-
-.firing::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(90deg, var(--state-colour), transparent 45%);
-  content: '';
-  opacity: var(--opacity-tag);
-}
-
-.firingText {
-  display: inline-flex;
-  gap: var(--space-2);
+.firing {
+  color: var(--text);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
-.firing > button,
-.notice > button {
-  color: var(--accent);
+.firing > span {
+  color: var(--state-text);
 }
 
-.firingText > span {
-  color: var(--state-text);
+.notice > button {
+  color: var(--accent);
 }
 
 .news {
@@ -194,15 +97,13 @@
 
 /* ---- The list ---- */
 
-.list {
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
 .waiting {
   opacity: var(--opacity-updating);
+}
+
+/* Whether its rows have columns is for its own width to say: the menu beside the page is open or folded. */
+.list {
+  container-type: inline-size;
 }
 
 .head,
@@ -248,7 +149,7 @@
   outline-offset: calc(var(--size-focus-ring) * -1);
 }
 
-/* The rail: quiet for what is over; in the health's colour, with its light on the row, for what runs. */
+/* The rail of what is over; what runs has the light of its state (`row.module.css`). */
 .row::before {
   position: absolute;
   inset: 0 auto 0 0;
@@ -258,19 +159,10 @@
 }
 
 .row[data-running]::before {
-  background: var(--state-colour);
+  display: none;
 }
 
-.row[data-running]::after {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(90deg, var(--state-colour), transparent 32%);
-  content: '';
-  opacity: var(--opacity-threshold-area);
-  pointer-events: none;
-}
-
+/* The light of its state is by its severity. */
 .row[data-running][data-severity='SEV1']::after {
   opacity: var(--opacity-area);
 }
@@ -526,21 +418,15 @@
 
 /* ---- Nothing to list, and below the list ---- */
 
-.empty {
+.why {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   align-items: flex-start;
-  padding: var(--space-6);
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
 }
 
-.emptyTitle {
+.why > p {
   margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
 }
 
 .reasons {
@@ -573,7 +459,10 @@
   .narrow {
     display: contents;
   }
+}
 
+/* The same rows where the columns leave no room for the rule. */
+@container (width < 1000px) {
   .head {
     display: none;
   }
@@ -625,6 +514,17 @@
     display: none;
   }
 
+  /* The bell alone, over Share. */
+  .silence > button {
+    justify-content: center;
+    width: var(--size-control);
+    padding: 0;
+  }
+
+  .silence > button > span:last-child {
+    display: none;
+  }
+
   .row:has(.silence > *) .started {
     grid-column: 3;
   }
@@ -643,6 +543,27 @@
   }
 }
 
+/* Beside the open menu in a small window: when and how long go under the labels. */
+@container (width < 270px) {
+  .stateCell {
+    grid-column: 1 / span 3;
+  }
+
+  .started,
+  .row:has(.silence > *) .started {
+    grid-area: 3 / 1;
+    justify-self: start;
+  }
+
+  .lasted {
+    grid-area: 3 / 2 / auto / span 2;
+  }
+
+  .ack {
+    grid-row: 4;
+  }
+}
+
 @media (forced-colors: active) {
   .row[data-running] {
     border-inline-start: calc(var(--border-hairline) * 3) solid CanvasText;
@@ -650,13 +571,10 @@
 
   .row::before,
   .row::after,
-  .running::before,
-  .firing::before {
+  .running::before {
     display: none;
   }
 
-  .list,
-  .empty,
   .notice,
   .status,
   .running,

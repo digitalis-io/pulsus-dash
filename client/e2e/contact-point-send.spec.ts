@@ -141,7 +141,7 @@ test.describe('e2e:contact-point-send (fake)', () => {
       made = (await createPoint(request, { name: `Next ${id}`, ...hook })).uid;
       await page.goto(`${ROOM}/${made}`);
       await page.getByRole('textbox', { name: 'Name' }).fill(`Now ${id}`);
-      await page.getByRole('button', { name: 'Move Default here' }).click();
+      await page.getByRole('button', { name: 'Move here: Default' }).click();
       const dialog = page.getByRole('dialog', { name: 'Move Default here?' });
       await expect(dialog.getByText(new RegExp(`Next ${id}`))).toBeVisible();
       await dialog.getByRole('button', { name: 'Move here' }).click();

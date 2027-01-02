@@ -9,8 +9,9 @@ Boards are the standard. The query pages are built of the same parts of the kit,
 |---|---|---|
 | `Section` | A section: a tray in its hue with the title strip | Each list, the chart, the results |
 | `Panel.module.css`, `panelCard` | The card of a panel, its header, tools and body | A small chart to start from, a message in place of the results |
-| `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions |
-| `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own |
+| `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions. With `isWide` only the first line of what is asked stands beside them, if it fits in one; the rest has the whole width |
+| `WidthEdge`, `widths.ts` | The edge of the menu | The edge of the lists |
+| `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own. `hint` has all of it where it is cut; with `isWhole` it wraps and is never cut |
 | `QueryField` | The query's field in the panel editor | The text of the query, and what is said of it below |
 | `SearchField` | The search of a variable's values | The box for words |
 | `row.module.css` | | A row lit by its state (`StateEncoding`): failed, slow |
@@ -41,10 +42,16 @@ A section with a list, and one with a chart:
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
 | `over` | A field over the title, as the search |
+| `always`, `isQuiet` | Below the strip, also while it is folded. With `isQuiet` it has nothing to say: it takes no room, but a status in it is there before its words come |
+| `news` | What is new since, as a status at the right of the strip; `false` while there is none. Under 560 px it takes the place of the title, so that the strip stays one line. With it the strip stays in sight in every browser, also in those without scroll-state queries |
+
+**Layers.** The body of a section is below its strip, whatever `z-index` is in it. What has to come over the strip or out of the section goes to the browser's top layer: a popover of the kit, a chart's readout, or the suggestions of a query, which `editor/topLayer.ts` puts there.
+
+**Icons in forced colours** take the system's colour of the text around them. On a ground that keeps its own colour, set `--forced-icon` to a system colour (`ColourField.module.css`).
 
 ## Other pages of these parts
 
-*Rules* and *Silences* under Alerts are built of them too, and the other alert pages follow.
+All pages under Alerts are built of them too: the lists, the forms, and the pages of one rule, one contact point and one alert.
 
 | Part | There |
 |---|---|
@@ -54,7 +61,7 @@ A section with a list, and one with a chart:
 | `Section` | Every box. The hues are in `alerts/hues.ts`, one for each kind of thing; what is over has none (`hue="none"`), as amber is for what ends soon. With `isWrapped` the actions go under the title on a narrow page |
 | `table.ts` (`listTable`) | A list in a table, in a `Section` with `isPadded`. The Boards page has the same table (`composes`) as a card of its own |
 | `row.module.css` (`lit`, `litCard`) | What fires, waits or has no data. In a table it goes on the first cell, as a row can't have it; `litCard` goes with a `panelCard` |
-| `panelCard` | A silence that holds now |
+| `panelCard` | A silence that holds now, a route, the head of one alert |
 | `EmptyState` | Nothing there yet, or nothing found: under the row, in place of all sections |
 
 ## The skeleton, in `client/src/pages/explore/browse/`
@@ -63,7 +70,8 @@ A section with a list, and one with a chart:
 |---|---|
 | `ExplorerLayout.tsx` | The order, widths and gaps of all parts: what is asked, the text, the lists at the left, the chart over the results |
 | `QueryActions.tsx` | `QueryBar`: Undo, Clear, Saved, Save, Create alert, Share, Run. The one place that has their order |
-| `ListSection.tsx` | A `Section` with the glass in its head, which opens the search over the title |
+| `ListsColumn.tsx`, `listsWidth.ts` | The column of the lists and its width, one for the three pages |
+| `ListSection.tsx` | A `Section` with the glass in its head, which opens the search over the title. `isFirst`: it has the button for whole names too |
 | `Stack.tsx` | Several lists one below the other: folding, and the arrows from one to the next |
 | `Sheet.tsx` | The lists from the bottom, where there is no room beside the results (under 1,000 px) |
 | `useOfAll.ts` | "17 of 40" in the head of a list |
@@ -100,6 +108,7 @@ A page, in short:
 - **The search in a head** stays open as long as it holds words, and takes the focus when its button opened it, not when the list comes back with words in it. `Escape` and its × empty it, close it and give the focus back to the button.
 - **How many of how many.** `useOfAll` keeps the names from when nothing was chosen, for one source, time range and attribute. It says "of" only when all that are in the list now were among them. Opened by a link it doesn't know, and says the number alone.
 - **Folding** (`Stack`) is kept as `pulsus-dash.queryFolds` in this browser. While something is searched for none is folded.
+- **The width of the lists** is kept as `pulsus-dash.queryWidth`: the person's own (`own`), and the one that shows every name whole while it does (`fit`). It is a store (`useListsWidth`), as a page may draw the column and the head with the button apart from each other. `widthOfLists` measures what is cut in sight, of any element with an ellipsis; `own` stays as it is meanwhile, also if nothing is cut. `ListsColumn` measures again when rows come, and only makes it wider. CSS holds the column to half of the page.
 - **Keys** are in `useQueryKeys.ts` for metrics, and in the pages of logs and traces, never in a text field or a dialog.
 
 ## The switch
@@ -110,5 +119,5 @@ and the next switch takes the focus.
 
 ## Tests
 
-`unit:query-frame` (`PromPage.frame.test.tsx`, `chosenWords.test.ts`), `unit:query-switch` (`PageSwitch.test.tsx`: also the order of the actions on all three pages), `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface` (`scripts/token-lint.test.ts`), `e2e:query-frame` and
+`unit:query-frame` (`PromPage.frame.test.tsx`, `chosenWords.test.ts`), `unit:query-switch` (`PageSwitch.test.tsx`: also the order of the actions on all three pages), `unit:query-sheet`, `unit:query-of-all`, `unit:lists-width` (`ListsColumn.test.tsx`), `unit:width-edge`, `unit:widths`, `unit:kit-surface` (`scripts/token-lint.test.ts`), `e2e:query-frame` and
 `e2e:query-switch` (`query-frame.spec.ts`), `golden:prom-page`, `golden:traces-find`. A change of `browse/` runs the tests of all three pages; a change of a part in the kit runs the goldens of the boards as well.

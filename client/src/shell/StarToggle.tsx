@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { ToggleButton } from 'react-aria-components';
 import { useApi, useBoardPrefs } from '../app/providers';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { useStarred } from './SidebarBoards';
 import styles from './Header.module.css';
 import { cx } from '../kit/cx';

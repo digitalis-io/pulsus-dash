@@ -10,7 +10,11 @@ const PLACE = '{service_name="stub"}';
 const q = (page: Page) => searchOf(page)['q'];
 const row = (page: Page, k: number) =>
   page.getByRole('group', { name: 'Text in the lines' }).getByRole('group').nth(k);
-/** The empty row, which is always there. */
+const chips = (page: Page) => page.locator('[data-text-chip]');
+/** A press on a chip opens its row. */
+const change = (page: Page, words: string) =>
+  page.getByRole('button', { name: `Change “${words}”`, exact: true });
+/** The empty row, which is there unless another is open in its place. */
 const add = (page: Page) => page.locator('input[data-line-new]');
 async function choose(page: Page, k: number, name: string): Promise<void> {
   await row(page, k)
@@ -22,7 +26,7 @@ const wider = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test.describe('e2e:log-line-texts', () => {
-  test('three rows by pointer: several texts, a network, a pattern that is wrong; Undo', async ({
+  test('three texts by pointer: several texts, a network, a pattern that is wrong; Undo', async ({
     page,
   }) => {
     await open(page, LOGS_RESULT);
@@ -35,23 +39,83 @@ test.describe('e2e:log-line-texts', () => {
     await expect.poll(() => q(page)).toBe(texts);
     await add(page).click();
     await page.keyboard.type('10.0.0.0/8');
-    await choose(page, 1, 'has no IP address');
+    await choose(page, 0, 'has no IP address');
     await expect.poll(() => q(page)).toBe(`${texts} != ip("10.0.0.0/8")`);
-    await add(page).click();
-    await choose(page, 2, 'matches the pattern');
-    await row(page, 2).getByRole('textbox').fill('took (\\d+ms');
-    await expect(row(page, 2)).toContainText('A bracket isn’t closed. Not run.');
+    await row(page, 0).getByRole('textbox').press('Enter');
+    await expect(chips(page)).toHaveText([
+      'contains any of timeout, refused',
+      'has no IP address 10.0.0.0/8',
+    ]);
+    await expect(add(page)).toBeFocused();
+    await choose(page, 0, 'matches the pattern');
+    await row(page, 0).getByRole('textbox').fill('took (\\d+ms');
+    await expect(row(page, 0)).toContainText('A bracket isn’t closed. Not run.');
     await page.keyboard.press('Enter');
     await page.getByRole('textbox', { name: 'LogQL query' }).focus();
     expect(q(page)).toBe(`${texts} != ip("10.0.0.0/8")`);
-    await row(page, 2).getByRole('textbox').fill('took (\\d+)ms');
-    await row(page, 2).getByRole('button', { name: 'Aa, capitals count' }).click();
+    await row(page, 0).getByRole('textbox').fill('took (\\d+)ms');
+    await row(page, 0).getByRole('button', { name: 'Aa, capitals count' }).click();
     await expect.poll(() => q(page)).toBe(`${texts} != ip("10.0.0.0/8") |~ \`(?i)took (\\d+)ms\``);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect.poll(() => q(page)).toBe(texts);
+    await expect(chips(page)).toHaveText(['contains any of timeout, refused']);
+    await change(page, 'contains any of timeout, refused').click();
     await expect(row(page, 0).getByRole('textbox')).toHaveCount(2);
+    await expect(row(page, 1)).toHaveCount(0);
+    await expect(row(page, 0).getByRole('textbox').first()).toBeFocused();
   });
+
+  test('a chip that is pressed while something is typed: both are done', async ({ page }) => {
+    await open(page, `${LOGS_RESULT}${encodeURIComponent(' |= "a" | json | status="500"')}`);
+    await expect(chips(page)).toHaveText(['contains a']);
+    await add(page).fill('a text that makes a wide chip');
+    // Slowly, as a hand does: nothing may move under the pointer.
+    await page
+      .getByRole('button', { name: 'Turn “status is 500” into its opposite' })
+      .click({ delay: 150 });
+    await expect
+      .poll(() => q(page))
+      .toBe(`${PLACE} |= "a" |= "a text that makes a wide chip" | json | status!="500"`);
+    await add(page).fill('b');
+    await change(page, 'contains a').click({ delay: 150 });
+    await expect(row(page, 0).getByRole('textbox')).toHaveValue('a');
+    await change(page, 'contains a').click({ delay: 150 });
+    await expect(add(page)).toHaveValue('');
+    await expect(chips(page)).toHaveCount(3);
+  });
+
+  for (const width of [390, 1440])
+    test(`by touch at ${String(width)} px: a tap on any chip counts while something is typed`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        hasTouch: true,
+        viewport: { width, height: 900 },
+      });
+      const page = await context.newPage();
+      await open(
+        page,
+        `${LOGS_RESULT}${encodeURIComponent(' |= "a" |= "b" | json | status="500"')}`,
+      );
+      await expect(chips(page)).toHaveCount(2);
+      await add(page).tap();
+      await add(page).fill('second');
+      await page.getByRole('button', { name: 'Turn “status is 500” into its opposite' }).tap();
+      await expect
+        .poll(() => q(page))
+        .toBe(`${PLACE} |= "a" |= "b" |= "second" | json | status!="500"`);
+      await add(page).tap();
+      await add(page).fill('third');
+      await page.getByRole('button', { name: 'Remove “status is not 500”' }).tap();
+      await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "second" |= "third" | json`);
+      await add(page).tap();
+      await add(page).fill('fourth');
+      await change(page, 'contains b').tap();
+      await expect(row(page, 0).getByRole('textbox')).toHaveValue('b');
+      await expect.poll(() => q(page)).toContain('|= "third" |= "fourth"');
+      await context.close();
+    });
 
   test('by keys alone: written, turned into its opposite, taken away; hints come at once', async ({
     page,
@@ -61,6 +125,16 @@ test.describe('e2e:log-line-texts', () => {
     await page.keyboard.type('a');
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe(`${PLACE} |= "a"`);
+    await expect(add(page)).toBeFocused();
+    // The field, or, Aa; then the chip. Enter opens it, with the focus in its field.
+    for (let k = 0; k < 3; k++) await page.keyboard.press('Tab');
+    await expect(change(page, 'contains a')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(row(page, 0).getByRole('textbox')).toBeFocused();
+    await expect(row(page, 0).getByRole('textbox')).toHaveValue('a');
+    await page.keyboard.press('Escape');
+    await expect(change(page, 'contains a')).toBeFocused();
+    await page.keyboard.press('Enter');
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Enter');
     await page.keyboard.press('ArrowDown');
@@ -74,11 +148,16 @@ test.describe('e2e:log-line-texts', () => {
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe(PLACE);
     await expect(add(page)).toBeFocused();
+    await page.keyboard.type('b');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => q(page)).toBe(`${PLACE} |= "b"`);
+    await change(page, 'contains b').focus();
+    await page.keyboard.press('Delete');
+    await expect.poll(() => q(page)).toBe(PLACE);
+    await expect(add(page)).toBeFocused();
   });
 
-  test('at 1440 x 900 at least 20 lines are in sight; from the fourth row on the texts scroll', async ({
-    page,
-  }) => {
+  test('at 1440 x 900 at least 20 lines are in sight, also with four texts', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, LOGS_RESULT);
     const inSight = () =>
@@ -93,17 +172,10 @@ test.describe('e2e:log-line-texts', () => {
     const high = async () => (await page.locator('[data-query]').boundingBox())?.height ?? 0;
     await expect.poll(inSight).toBeGreaterThanOrEqual(20);
     const before = await high();
-    for (const text of ['a', 'b']) {
+    for (const text of ['a', 'b', 'c']) {
       await add(page).fill(text);
       await page.keyboard.press('Enter');
     }
-    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b"`);
-    expect((await high()) - before).toBeLessThanOrEqual(2 * 40);
-    await add(page).fill('c');
-    await page.keyboard.press('Enter');
-    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c"`);
-    const four = await high();
-    await expect(add(page)).toBeInViewport({ ratio: 0.9 });
     await add(page).fill('line');
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c" |= "line"`);
@@ -113,7 +185,9 @@ test.describe('e2e:log-line-texts', () => {
         .filter({ hasText: /^line$/ })
         .first(),
     ).toBeVisible();
-    expect(await high()).toBeCloseTo(four, 0);
+    await expect(chips(page)).toHaveCount(4);
+    expect(await high()).toBeCloseTo(before, 0);
+    await expect.poll(inSight).toBeGreaterThanOrEqual(20);
     await expect(add(page)).toBeInViewport({ ratio: 0.9 });
     expect(
       await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
@@ -121,7 +195,7 @@ test.describe('e2e:log-line-texts', () => {
   });
 
   for (const theme of ['dark', 'light'] as const)
-    test(`${theme}: axe with every kind of row, also on a phone, where nothing is wider than it`, async ({
+    test(`${theme}: axe with every kind of chip and row, also on a phone, where nothing is wider than it`, async ({
       page,
     }) => {
       await page.addInitScript((t) => {
@@ -132,7 +206,11 @@ test.describe('e2e:log-line-texts', () => {
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await open(page, `${LOGS_RESULT}${encodeURIComponent(` ${texts}`)}`);
-        await expect(row(page, 4)).toBeVisible();
+        await expect(chips(page)).toHaveCount(5);
+        // The one that is wrong stays open. A second one is opened, in place of the empty one.
+        await expect(row(page, 1)).toBeVisible();
+        await chips(page).first().getByRole('button').first().click();
+        await expect(row(page, 0).getByRole('textbox')).toHaveCount(2);
         await animationsDone(page);
         // The editor scrolls a long query by the caret, which is in it.
         const faults = await axeSerious(page);
@@ -154,7 +232,7 @@ test.describe('e2e:log-line-texts on the server', () => {
   test.skip(PREVIEW, NEEDS_BFF);
   test.use({ baseURL: HTTP_BFF });
 
-  test('saved and opened again it has its rows, and an alert takes them', async ({
+  test('saved and opened again it has its chips, and an alert takes them', async ({
     page,
     request,
   }) => {
@@ -164,6 +242,7 @@ test.describe('e2e:log-line-texts on the server', () => {
     await add(page).click();
     await page.keyboard.type('a');
     await page.keyboard.press('Enter');
+    await change(page, 'contains a').click();
     await choose(page, 0, 'doesn’t contain');
     const text = '{app="checkout"} != "a"';
     await expect.poll(() => q(page)).toBe(text);
@@ -182,8 +261,8 @@ test.describe('e2e:log-line-texts on the server', () => {
         .locator('[data-main]')
         .click();
       await expect.poll(() => q(page)).toBe(text);
-      await expect(row(page, 0).getByRole('textbox')).toHaveValue('a');
-      await expect(row(page, 0)).toContainText('doesn’t contain');
+      await expect(chips(page)).toHaveText(['doesn’t contain a']);
+      await expect(add(page)).toHaveValue('');
       await page.getByRole('button', { name: 'Create alert' }).click();
       await expect(page).toHaveURL(/alerts\/rules\/new/);
       await expect(page.locator('.cm-content').first()).toContainText('!= "a"');

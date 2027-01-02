@@ -2,51 +2,37 @@
  * The expanded sidebar's width: the user's own, and the one that shows every name in it whole. In
  * `localStorage`, guarded as the sidebar's state.
  */
-import { size } from '../styles/tokens';
+import {
+  clampWidth,
+  readWidth,
+  shownWidth,
+  switchedWidth,
+  WIDTH_MAX,
+  WIDTH_MIN,
+  writeWidth,
+  type WidthState,
+} from '../kit/widths';
+import { size } from '../styles/measures';
+
+export { clampWidth, shownWidth, WIDTH_MAX, WIDTH_MIN };
 
 export const WIDTH_KEY = 'pulsus-dash.sidebarWidth';
 /** Set on the shell, in px without the unit; its columns go by it. */
 export const WIDTH_VAR = '--sidebar-width';
 
-export const WIDTH_MIN = 180;
-export const WIDTH_MAX = 640;
 export const WIDTH_DEFAULT = size['sidebar-expanded'];
 /** Dragged to less than this, the sidebar collapses. */
 export const COLLAPSE_BELOW = 120;
 /** Behind a name: the room of its row's menu button, and the margin. */
 const AFTER_NAME = 36;
 
-export interface SidebarWidthState {
-  /** The width the user chose. */
-  readonly own: number;
-  /** The width that shows the names whole, while it does; else null. */
-  readonly fit: number | null;
-}
+export type SidebarWidthState = WidthState;
 
-export const clampWidth = (px: number): number =>
-  Math.round(Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, px)));
-
-export const shownWidth = (s: SidebarWidthState): number => s.fit ?? s.own;
-
-export function readSidebarWidth(storage: Storage | null): SidebarWidthState {
-  try {
-    const v = JSON.parse(storage?.getItem(WIDTH_KEY) ?? 'null') as Partial<
-      Record<keyof SidebarWidthState, unknown>
-    > | null;
-    const px = (x: unknown): number | null =>
-      typeof x === 'number' && Number.isFinite(x) ? clampWidth(x) : null;
-    return { own: px(v?.own) ?? WIDTH_DEFAULT, fit: px(v?.fit) };
-  } catch {
-    return { own: WIDTH_DEFAULT, fit: null };
-  }
-}
+export const readSidebarWidth = (storage: Storage | null): SidebarWidthState =>
+  readWidth(storage, WIDTH_KEY, WIDTH_DEFAULT);
 
 export function writeSidebarWidth(storage: Storage | null, s: SidebarWidthState): void {
-  try {
-    storage?.setItem(WIDTH_KEY, JSON.stringify(s));
-  } catch {
-    // Storage unavailable: the width lives for this page only.
-  }
+  writeWidth(storage, WIDTH_KEY, s);
 }
 
 /** The width at which no name that is in the sidebar now is cut, at least the default. */
@@ -62,8 +48,5 @@ export function widthOfNames(sidebar: Element): number {
   return clampWidth(Math.max(WIDTH_DEFAULT, Math.ceil(right) + AFTER_NAME));
 }
 
-/** The switch between the two widths. Names that are whole already make it the default width. */
-export function switched(s: SidebarWidthState, names: number): SidebarWidthState {
-  if (s.fit !== null) return { own: s.own, fit: null };
-  return { own: names === s.own ? WIDTH_DEFAULT : s.own, fit: names };
-}
+export const switched = (s: SidebarWidthState, names: number): SidebarWidthState =>
+  switchedWidth(s, names, WIDTH_DEFAULT);

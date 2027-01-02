@@ -38,6 +38,7 @@ export function Tray(p: TrayProps): JSX.Element {
   const { isFolded, onFold } = useContext(FrameContext);
   return (
     <ListSection
+      isFirst={p.kind === 'metric'}
       hue={HUES[p.kind]}
       heading="h3"
       title={p.title}

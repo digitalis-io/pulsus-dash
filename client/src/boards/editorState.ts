@@ -22,8 +22,9 @@ import type {
   WidgetPanelSpec,
 } from '../api/types';
 import type { SectionOverrides } from '../state/boardParams';
-import { isDataPanel, isWidgetKind, isWidgetPanel } from '../widgets/spec';
+import { isDataPanel, isWidgetKind, isWidgetPanel } from '../widgets/kinds';
 import { t } from '../i18n/t';
+import { allPanels } from './allPanels';
 import type { HeldFields } from './kindChange';
 import { applyOp, firstFree, fits, type LayoutOp, overlaps } from './layout';
 import { canonicalJson, MAX_PANELS, MAX_SECTIONS, nextPanelId, nextSectionId } from './spec';
@@ -165,14 +166,6 @@ function patched(p: PanelSpec, patch: PanelPatch): PanelSpec {
     return defined({ ...p, ...patch }) as unknown as PanelSpec;
   }
   return patch.title === undefined ? p : { ...p, title: patch.title };
-}
-
-/** Every panel of the board with its grid and index. */
-export function allPanels(spec: BoardSpec): { panel: PanelSpec; grid: GridRef; index: number }[] {
-  return [
-    ...spec.panels.map((panel, index) => ({ panel, grid: 'top' as const, index })),
-    ...spec.sections.flatMap((s, j) => s.panels.map((panel, index) => ({ panel, grid: j, index }))),
-  ];
 }
 
 /** The JSON pointer prefix of a panel (`/panels/0`, `/sections/1/panels/2`). */

@@ -3,7 +3,7 @@
  * Inspector target (T25-005), its content (the level tag, the timestamp and the line), and the
  * tail and head sentinels.
  */
-import { memo, useContext, type JSX, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useReducer, useRef, type JSX, type ReactNode } from 'react';
 import { LOG_LEVELS } from '../data/logFrame';
 import { formatLogTime } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -12,7 +12,7 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { shortLogTime } from './compactRow';
 import type { LogRow } from './logBuffer';
-import { foundBeyond, linePartsOf, LinePartsContext, LineRoomContext } from './lineParts';
+import { linePartsOf, LinePartsContext, LineRoomContext } from './lineParts';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
 import { PRETTY_MAX_LINES } from './structured';
@@ -107,13 +107,14 @@ function RowLabels({
   );
 }
 
-/** The line in its parts. Put together they are the line, codes and all. */
+/** The line in its parts. Put together they are the line, codes and all. `turn`: more of it is lit than before. */
 const LineText = memo(function LineText({
   text,
   isPrinted,
 }: {
   readonly text: string;
   readonly isPrinted: boolean;
+  readonly turn: number;
 }): ReactNode {
   const { lit } = useContext(LinePartsContext);
   const isWrapped = useContext(LineRoomContext) === null;
@@ -131,25 +132,6 @@ const LineText = memo(function LineText({
         {p.text}
       </span>
     ),
-  );
-});
-
-/** What was found beyond the edge of the list, with its surroundings, at the end of the row. */
-const FoundBeyond = memo(function FoundBeyond({ line }: { readonly line: string }): ReactNode {
-  const lit = useContext(LinePartsContext).lit;
-  const room = useContext(LineRoomContext);
-  // Most lines are shorter than the list is wide.
-  if (lit === null || room === null || line.length <= room) return null;
-  const found = foundBeyond(linePartsOf(line, lit), room);
-  return (
-    found !== null && (
-      // It is in the line, for who can't see it.
-      <span className={cx(styles['found'])} aria-hidden="true" data-log-found="">
-        …{found.before}
-        <b>{found.lit}</b>
-        {found.after}…
-      </span>
-    )
   );
 });
 
@@ -209,6 +191,17 @@ export function LogRowContent(props: {
   const { row, tz, match, mute, rowLabels } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
   const time = formatLogTime(Number(row.tsNs / 1_000_000n), tz);
+  const text = props.text ?? row.line;
+  const lineRef = useRef<HTMLSpanElement>(null);
+  const { lit } = useContext(LinePartsContext);
+  const room = useContext(LineRoomContext);
+  const [turn, again] = useReducer((n: number) => n + 1, 0);
+  // Each time that the line is drawn: it may not have had its time then either.
+  useEffect(
+    () => (lineRef.current === null ? undefined : lit?.later(text, lineRef.current, again)),
+
+    [lit, text, turn, room, again],
+  );
   return (
     <>
       {match && <span className={cx(styles['srOnly'])}>{t('inspector.selected')}</span>}
@@ -231,13 +224,13 @@ export function LogRowContent(props: {
       )}
       <RowLabels names={rowLabels} labels={row.stream.labels} />
       <span
+        ref={lineRef}
         className={cx(styles['line'], mute && styles['muted'])}
         data-log-line=""
         data-log-nested={props.nested === true ? '' : undefined}
       >
-        <LineText text={props.text ?? row.line} isPrinted={props.text !== undefined} />
+        <LineText text={text} isPrinted={props.text !== undefined} turn={turn} />
       </span>
-      {props.text === undefined && <FoundBeyond line={row.line} />}
     </>
   );
 }

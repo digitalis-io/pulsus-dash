@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.48-rc · 2026-12-29 |
+| **Version** | 1.49-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -411,8 +411,12 @@ export type ColumnFilter = { field: string } & (
 
 - **Sorting.** Sorting is stable. Nulls go last in both directions, and ties are broken by the row
   key.
-- **Filters.** `contains` ignores case and NFC-normalises both sides. A `regex` pattern is compiled
-  with `u`, may be at most 256 code points, and an invalid one shows an inline error. An `expr` is
+- **Filters.** `contains` ignores case and NFC-normalises both sides. A `regex` pattern is matched
+  by our own matcher in counted steps (T09-029), never by the browser's engine, and may be at most
+  256 code points; one that is invalid, not known there or too much work shows an inline error. What is too much
+  work for the main thread MUST go to the worker, which leaves it once another view is asked for;
+  new data wait for the end of the run, and the rows shown last stay until then. A filter that isn't used MUST be told at its column's head and over the table, and
+  never be called filtered; the same while the worker is at it. An `expr` is
   `<field> <cmp> <literal>` joined by `and`, `or`, `not` and parentheses, read by our own parser
   (`vis/table/expr.ts`): no functions, at most 32 terms.
 - **Groups.** Groups are ordered by worst state (descending), then by value (ascending) (T22-023).
@@ -1384,3 +1388,4 @@ None.
 | 1.46-rc | 2026-12-29 | #422 part D: T22-023 states by thresholds of a field's own; T22-032 marks under percents without limits are unjudged, a stat's tile without any colour; T22-004 such a cell is the neutral, and what counts as "can have states" |
 | 1.47-rc | 2026-12-29 | #422 part E: T22-030 a bar by value, in the three modes |
 | 1.48-rc | 2026-12-29 | #883: T22-018 no empty names: the label set, else `(no labels)` |
+| 1.49-rc | 2027-01-01 | §4.7.2 a `regex` filter is matched by our own matcher, in counted steps |

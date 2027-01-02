@@ -255,8 +255,8 @@ func TestDirectCreateGrant(t *testing.T) {
 			if _, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{Seed: testSeed}); err != nil {
 				t.Fatalf("migrate after the revoke: %v", err)
 			}
-			if v := storetest.QueryInt(t, db.SuperURL, "SELECT max(version_id) FROM goose_db_version WHERE is_applied"); v != 58 {
-				t.Errorf("schema version %d, want 58", v)
+			if v := storetest.QueryInt(t, db.SuperURL, "SELECT max(version_id) FROM goose_db_version WHERE is_applied"); v != 59 {
+				t.Errorf("schema version %d, want 59", v)
 			}
 			for _, r := range []string{"pulsus_app", "pulsus_maint"} {
 				if v := storetest.QueryString(t, db.SuperURL, "SELECT has_schema_privilege($1, 'public', 'CREATE')::text", r); v != "false" {
@@ -375,6 +375,10 @@ func TestAppendOnly(t *testing.T) {
 				"DELETE FROM board_versions",
 				"DELETE FROM boards",
 				"DELETE FROM audit_chain_heads",
+				"INSERT INTO audit_chain_cuts (org_id, at, hash) VALUES (pulsus_org(), now(), sha256('x'))",
+				"UPDATE audit_chain_cuts SET at = now()",
+				"DELETE FROM audit_chain_cuts",
+				"TRUNCATE audit_chain_cuts",
 			} {
 				if code, _ := pgCode(run(stmt)); code != "42501" {
 					t.Errorf("%s: SQLSTATE %q, want 42501", stmt, code)

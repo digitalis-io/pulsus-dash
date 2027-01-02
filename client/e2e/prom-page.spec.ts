@@ -152,7 +152,7 @@ test.describe('e2e:prom-page', () => {
           return [e.scrollWidth - e.clientWidth, getComputedStyle(e).textOverflow] as const;
         }, text);
       expect(await cut('of cluster_name')).toEqual([0, 'ellipsis']);
-      expect((await cut('of a_label_of_sixteen'))[0]).toBeGreaterThan(0);
+      expect((await cut('of a_label_that_is_longer_than_the_list'))[0]).toBeGreaterThan(0);
     }
   });
 

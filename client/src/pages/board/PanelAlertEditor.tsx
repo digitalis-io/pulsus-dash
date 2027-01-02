@@ -34,6 +34,7 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
+import { HUES } from '../../alerts/hues';
 import type { AuthoringRequest } from '../../alerts/authoring';
 import { BoardAlertsContext } from '../../alerts/boardAlerts';
 import {
@@ -79,6 +80,7 @@ import { BacktestChart } from './BacktestChart';
 import { BacktestFigures } from './BacktestFigures';
 import { RuleSwitcher } from './RuleSwitcher';
 import { DetailsCard, NotificationsCard, RowsCard } from '../alerts/RuleSideCards';
+import { FormSection } from '../alerts/shared/FormSection';
 import { SeriesMatcher } from '../alerts/SeriesMatcher';
 import styles from './AlertAuthoring.module.css';
 import { LinkDriftDialog } from './LinkDriftDialog';
@@ -562,8 +564,7 @@ function AlertWindow(
             />
           ))}
           <ConditionBuilder draft={draft} onChange={update} errorOf={errorOf} />
-          <section className={cx(styles['section'])} data-alert-vars="">
-            <h3 className={cx(styles['sectionTitle'])}>{ta('alerts.drawer.vars')}</h3>
+          <FormSection hue={HUES.labels} title={ta('alerts.drawer.vars')} data-alert-vars="">
             {vars.length === 0 ? (
               <p className={cx(styles['message'], styles['muted'])}>
                 {ta('alerts.drawer.varsNone')}
@@ -594,7 +595,7 @@ function AlertWindow(
                 )}
               </>
             )}
-          </section>
+          </FormSection>
           {isNew && (
             <SeriesMatcher
               key={round}

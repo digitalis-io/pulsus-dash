@@ -23,7 +23,7 @@ import { useCan } from '../../app/can';
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { PERSONAL_FOLDER } from '../../api/types';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';

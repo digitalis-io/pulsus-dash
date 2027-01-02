@@ -146,6 +146,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
 
   return (
     <ListSection
+      isFirst
       hue={HUES.label}
       title={<ByMenu {...p} words={words} />}
       count={uncounted === null && !found.isLong ? nValues : null}

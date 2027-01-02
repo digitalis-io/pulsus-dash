@@ -148,7 +148,7 @@ that is missing there fails it. Commands on the server aren't asked: whoever run
 **What it doesn't do.** Whoever has an administrator's session, and not the password, can still do for as long as it lasts what the right column says, and all that a role allows elsewhere: change boards, rules and contact points, disable people who are no
 administrators, revoke tokens. Those changes stay. The audit log has them, with the user and the request. Signing out everywhere, or a new password, ends the session. And a server of the release before asks for nothing, for as long as one still runs beside this release.
 
-**The password is an attempt like a sign-in** (`Service.proven`): the same gate, places and [counters](#counting-guesses), whichever route it comes by. A thief without the browser's second cookie has a stranger's five guesses for each address, and the
+**The password is an attempt like a sign-in** (`Service.proven`): the same gate, places and [counters](#counting-guesses), whichever route it comes by. A thief without the browser's second cookie has a stranger's three guesses for each address, and the
 owner goes on in their own browser (`TestStolenSessionGuesses`). What else is wrong with the request is said first where it needs no database. Its version is compared again when the change is written, under the lock of the user's row: changed meanwhile, or
 the user disabled, nothing is made (`TestPasswordChangedMeanwhile`). A password that is sent where none is needed is checked all the same.
 
@@ -173,9 +173,12 @@ A temporary password (20 characters, 100 bits, valid 72 h) opens no session. The
 ## Counting guesses
 
 Each attempt is counted in `sign_in_failures` **before** its password is looked at, in one transaction that holds the
-rows, so guesses at the same time count one after another on all nodes. An attempt that has to wait counts nothing.
+rows, so guesses at the same time count one after another on all nodes. Each transaction first takes an advisory lock for each of its keys, in their order (`LockSignInKeys`): a success deletes rows, and
+without these locks several sign-ins of one account at once ended in a deadlock and a 503 (`TestSignInAtOnce`). An attempt that has to wait counts nothing.
 What wasn't a guess is taken back: a success, a refusal for want of a place, an error. A success also clears the
-counter of its account and address, or of its device, but not the totals. The limits are in
+counter of its account and address, or of its device, but not the totals. The third failure of an account and address holds the two back for 15 minutes (`limit.hold`); if one of the three is taken
+back, so is the hold (`TestSignInThrottle`). As attempts count before they are decided, a second counter behind it has those that did fail (`Service.failed`, in a transaction of its own before the answer):
+until it has three, the wait that is told and remembered is 1 s, or else people whose passwords are right would read 15 minutes. An attempt that isn't decided after 10 s, since its server was killed, counts as failed. `users unlock` (`Service.Unlock`) deletes all counters of the account, as a new password does, and writes `user.unlock` into the audit log. The limits are in
 [the operator's page](../operations/sign-in.md#limits). The keys are hashes, as people type passwords into the wrong field.
 
 **Connections.** Anyone can send sign-ins and made-up session cookies, and boards and the evaluation of alert rules use

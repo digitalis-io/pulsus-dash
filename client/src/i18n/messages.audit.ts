@@ -56,6 +56,7 @@ export const auditActions: Readonly<Record<AuditAction, string>> = {
   'user.update': 'Changed {it}',
   'user.password_reset': 'Gave {it} a new password',
   'user.password_change': 'Changed the password of {it}',
+  'user.unlock': 'Let {it} sign in again without the wait',
   'user.boards_share': 'Moved the Personal boards of {it} to Shared',
   'user.boards_delete': 'Deleted the Personal boards of {it}',
   'service_account.create': 'Added {it}',
@@ -150,6 +151,7 @@ export const auditThings: Readonly<Record<AuditKind, readonly [string, string]>>
 export const auditKept: Readonly<Record<string, string>> = {
   alert_history: 'the alert history',
   eval_health: 'the health of alert evaluations',
+  audit: 'the audit log',
 };
 
 export const auditKinds: Readonly<Record<AuditKind, string>> = {
@@ -218,6 +220,97 @@ export const auditMessages = {
     'The export was broken off, so no file was saved. Export again, or choose a shorter time.',
   'export.busy': 'Somebody else is exporting now. Try again in a minute.',
   'export.failed': 'The audit log can’t be exported now.',
+
+  // How long it is kept.
+  'keep.for': 'Keep for {n} months…',
+  'keep.open': 'How long it is kept…',
+  'keep.title': 'How long the audit log is kept',
+  'keep.label': 'Keep entries for',
+  'keep.months': '{n} months',
+  'keep.longer': 'Holds from now on. What is hidden or deleted already doesn’t come back.',
+  'keep.choose': 'Choose a longer time to bring back what is hidden.',
+  'keep.back': 'Shows again what was hidden, as far as the new time goes back.',
+  'keep.shorter': 'Before anything changes you are told how many entries go.',
+  'keep.save': 'Keep for {n} months',
+  'keep.asks':
+    'All entries from before {day}, {time} are hidden at once ({n} now). For {days} days they can be brought back with a longer time; then they are deleted for good.',
+  'keep.none': 'none',
+  'keep.atLeast': 'more than {n}',
+  'keep.other': 'It has changed meanwhile. This is how it is now:',
+  'keep.changed': 'It has changed meanwhile: it is kept for {n} months now.',
+  'keep.confirm': 'Hide these entries',
+  'keep.failed': 'It can’t be changed now.',
+  'keep.forbidden': 'You may not change this any more.',
+  'keep.unsure': 'No answer came, so it may still be changed. Send it again: that does no harm.',
+  'keep.unread': 'How long the log is kept can’t be read now.',
+  'keep.done': 'The audit log is kept for {n} months now.',
+  'keep.notDone': 'It wasn’t changed.',
+  'keep.hidden':
+    'Entries from before {day}, {time} are hidden. What the shorter time hid can be brought back until {until}.',
+  'keep.bring': 'Bring them back…',
+
+  // Whether it is as it was written, in the words of `pulsus-dash audit check`.
+  check: 'Check',
+  'check.title': 'Is the log as it was written?',
+  'check.stop': 'Stop',
+  'check.close': 'Close',
+  'check.goOn': 'Go on',
+  'check.begins': 'Checking from the oldest entry on…',
+  'check.at': '{n} checked, up to {to}…',
+  'check.entry': '1 entry',
+  'check.entries': '{n} entries',
+  'check.but': '{n}, but for what follows',
+  'check.sound': 'Unbroken from {from} to {to}, {n}.',
+  'check.first': 'It begins with the very first entry.',
+  'check.continues': 'It goes on from older ones that aren’t kept any more.',
+  'check.empty':
+    'The log is empty: there is no entry, and no sign of an earlier one. If people work here already, somebody has emptied it.',
+  'check.none':
+    'Unbroken: no entry is as new as the log is kept, and the last one that was written is accounted for.',
+  'check.changed': 'Broken: the entry of {at} isn’t as it was written.',
+  'check.gap':
+    'Broken: between the entries of {after} and {at} something is missing, or one of the two was put in.',
+  'check.start':
+    'Broken: what came before the entry of {at}, the oldest, is missing, or that one was put in.',
+  'check.end':
+    'Broken: the log doesn’t end with what was written last. After the entry of {at} some are missing, or the last ones were put in.',
+  'check.gone': 'Broken: entries were written, and none of them is there.',
+  'check.before':
+    'Before that it is unbroken from {from} to {to}, {n}. What comes after wasn’t looked at.',
+  'check.readOn': 'What to do now is in the guide for operators, docs/operations/audit-log.md.',
+  'check.unclear.one':
+    'Of 1 entry of an earlier release nobody can tell whether it is as it was written: it may have a number that was sent in another spelling than the database keeps.',
+  'check.unclear':
+    'Of {n} of an earlier release nobody can tell whether they are as they were written: they may have numbers that were sent in another spelling than the database keeps.',
+  'check.late.one':
+    '1 entry has a hash as an earlier release wrote it, long after this one began to write. That is right only if a server of that release ran then.',
+  'check.late':
+    '{n} have a hash as an earlier release wrote it, long after this one began to write. That is right only if a server of that release ran then.',
+  'check.more': 'and {n} more',
+  'check.hash':
+    'Last hash: {hash}, of the entry of {at}. Note both somewhere else: only so can be seen later whether the whole log was written anew.',
+  'check.hash.only': 'Last hash: {hash}',
+  'check.compare': 'Compare with a noted hash',
+  'check.expect': 'The hash that was noted',
+  'check.expect.wrong': 'A hash has 64 signs: digits and the letters a to f.',
+  'check.compare.do': 'Compare',
+  'check.expected.last': 'The hash that you gave is still that of the last entry, of {at}.',
+  'check.expected':
+    'The hash that you gave is that of the entry of {at}: all up to it is as it was then.',
+  'check.expected.but':
+    'The hash that you gave is that of the entry of {at}: no other hash up to it has changed since.',
+  'check.expected.notYet': 'Up to there no entry has the hash that you gave.',
+  'check.expected.none':
+    'No entry has the hash that you gave. Its entry is too old by now, or the log was cut off or written anew.',
+  'check.show': 'Show this entry',
+  'check.show.before': 'Show the one before it',
+  'check.stopped': 'Stopped.',
+  'check.soFar': 'So far it is unbroken from {from} to {to}, {n}. The rest wasn’t looked at.',
+  'check.nothing': 'Nothing was checked.',
+  'check.busy': 'Another check is running now. Try again in a moment.',
+  'check.again': 'An entry went while the log was checked. Check it again.',
+  'check.lost': 'No answer came.',
+  'check.failed': 'The log can’t be checked now.',
 
   wrong: 'The address asks for something that isn’t a filter of the audit log.',
 

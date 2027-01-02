@@ -57,6 +57,7 @@ var fixtures = map[string]rlsFixture{
 	"stars":             {"org_id", "INSERT INTO stars (org_id, user_id, kind, object_id) SELECT $1, $2, 'board', $2 WHERE $3::text IS NOT NULL"},
 	"recent_views":      {"org_id", "INSERT INTO recent_views (org_id, user_id, kind, id, viewed_at) SELECT $1, $2, 'board', $2, now() WHERE $3::text IS NOT NULL"},
 	"audit_chain_heads": {"org_id", "INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, now(), $2, sha256($3::text::bytea))"},
+	"audit_chain_cuts":  {"org_id", "INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT $1, now(), sha256($3::text::bytea) WHERE $2::uuid IS NOT NULL"},
 	"annotations":       {"org_id", "INSERT INTO annotations (org_id, id, at, kind, text, author_kind) VALUES ($1, $2, now(), 'deploy', $3, 'local')"},
 	// The alert rule store (#524 Part A).
 	"alert_rules":                  {"org_id", "INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard) SELECT $1, $2, $3, f.id, $2, $3, 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1"},
@@ -189,7 +190,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 
 // newerTables come after insertOrder: they are of migrations after 53, and the tests that fill a database at an older schema from insertOrder
 // don't have them.
-var newerTables = []string{"saved_queries", "board_events"}
+var newerTables = []string{"saved_queries", "board_events", "audit_chain_cuts"}
 
 // authTables have the policy owner_all (#60): the auth_* functions run as the owner before an organisation is bound.
 // pulsus_app has no grant at all on those that are true.

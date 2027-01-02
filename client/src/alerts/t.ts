@@ -3,7 +3,7 @@
  * it is in the alerts route chunks and not the initial bundle. A missing id is a type error.
  */
 import { alertsMessages } from '../i18n/messages.alerts';
-import { fill } from '../i18n/t';
+import { fill } from '../i18n/start';
 
 export type AlertsMessageId = keyof typeof alertsMessages;
 

@@ -14,7 +14,7 @@ import { isNewerPanel } from '../../boards/newer';
 import { primaryQuery } from '../../boards/panelQueries';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import { useTimeContext } from '../../state/useTimeContext';
-import { isDataPanel } from '../../widgets/spec';
+import { isDataPanel } from '../../widgets/kinds';
 import { PanelBoundary } from './PanelBoundary';
 
 interface Retry {

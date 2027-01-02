@@ -10,7 +10,7 @@ import { isApiError } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { invalidateBoardFolders, invalidateMoved } from '../../boards/queries';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';

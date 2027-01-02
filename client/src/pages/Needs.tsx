@@ -1,7 +1,7 @@
 /** A page for some roles (#60): anybody else who opens its address reads which role it needs. */
 import type { ComponentType } from 'react';
 import { useCan, type Permission } from '../app/can';
-import { t, type MessageId } from '../i18n/t';
+import { t, type MessageId } from '../i18n/start';
 import { cx } from '../kit/cx';
 import { EmptyState } from '../kit/EmptyState';
 import { usePageTitle } from '../shell/PageTitle';

@@ -750,29 +750,6 @@
   color: var(--query-label);
 }
 
-/* What was found out of sight, over the end of the line that is in sight. */
-.found {
-  position: sticky;
-  z-index: 1;
-  right: var(--space-1);
-  flex: none;
-  height: var(--size-log-tag);
-  margin-block: calc((var(--size-log-row) - var(--size-log-tag)) / 2);
-  margin-inline-start: var(--space-2);
-  padding-inline: calc(var(--space-1) + var(--space-0-5));
-  border-radius: var(--radius-tag);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
-  color: var(--text-muted);
-  line-height: var(--size-log-tag);
-  white-space: pre;
-  user-select: none;
-}
-
-.found b {
-  color: var(--query-value);
-}
-
 /* What the query looks for. */
 .line [data-lit] {
   border-radius: var(--radius-tag);

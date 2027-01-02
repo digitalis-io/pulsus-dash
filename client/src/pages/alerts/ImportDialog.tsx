@@ -253,8 +253,9 @@ export function ImportDialog({ isOpen, onOpenChange, onImported }: ImportDialogP
   return (
     <ModalDialog
       title={ta('alerts.import.title')}
-      icon="git-branch"
-      size="wide"
+      icon="import"
+      size="list"
+      scrolls
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       isDismissable={phase !== 'committing'}

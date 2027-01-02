@@ -29,6 +29,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/retention"
 	"github.com/digitalis-io/pulsus-dash/server/internal/savedqueries"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -77,7 +78,7 @@ func rolesClusters(t *testing.T, f func(t *testing.T, e *rolesEnv)) {
 			}
 			return v, err
 		}
-		e.h = New(Deps{Logger: log, Auth: a.svc, Refused: a.gather.Note, Leavers: bs, AuditLog: auditlog.New(db, pol), Org: a.org, Bootstrap: view, Boards: bs, Folders: bs, BoardHistory: bs, SavedQueries: savedqueries.New(db, nil), Now: time.Now, PulsusDB: pulsusdb.New(pulsusdb.Options{Logger: log}),
+		e.h = New(Deps{Logger: log, Auth: a.svc, Refused: a.gather.Note, Leavers: bs, AuditLog: auditlog.New(db, pol), Retention: retention.New(db, nil, nil), Org: a.org, Bootstrap: view, Boards: bs, Folders: bs, BoardHistory: bs, SavedQueries: savedqueries.New(db, nil), Now: time.Now, PulsusDB: pulsusdb.New(pulsusdb.Options{Logger: log}),
 			AlertRules: rules.New(db, nil), Annotations: annotations.New(db), AlertFeed: feed.New(feed.Options{RuleRead: core.AllRuleIDsReadable})})
 		for role, name := range map[string]string{core.RoleResponder: "Rae Stone", core.RoleEditor: "Edie Falk"} {
 			u, err := a.svc.AddUser(ctx, core.Actor{Kind: core.ActorSystem}, auth.NewUser{Email: role + "@example.org", Name: name, Role: role, Password: vicPass}, "")

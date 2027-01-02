@@ -3,7 +3,7 @@ import type { AuditEntry } from '../../../api/audit';
 import { ApiError } from '../../../api/types';
 import { formatMoment } from '../../../i18n/format';
 import { auditActions } from '../../../i18n/messages.audit';
-import { fill } from '../../../i18n/t';
+import { fill } from '../../../i18n/start';
 import type { When } from '../../shared/history/changeText';
 import { refusedFrom, refusedOf, refusedSentence } from './refused';
 import { keptFor, own, roleName, tau, thing } from './words';

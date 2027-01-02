@@ -1,7 +1,7 @@
 /** The parts of the Boards page's list, which the deleted boards have too: the table with its heads, and what its cells show. */
 import type { ReactNode } from 'react';
 import { formatDate, formatTime } from '../../i18n/format';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { AreaGlyph } from '../../shell/tree/FolderGlyph';

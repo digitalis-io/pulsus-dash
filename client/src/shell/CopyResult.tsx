@@ -1,6 +1,6 @@
 /** What came of copying a link: a line of text, and the link itself, selected, to copy by hand. */
 import { useEffect, useRef, type JSX } from 'react';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { cx } from '../kit/cx';
 import styles from './ShareLinkControls.module.css';
 import type { CopyLink } from './useCopyLink';

@@ -39,6 +39,7 @@ describe('unit:audit-words', () => {
   it.each([
     ['alert_history', 'the alert history', 'from 3 to 9 months'],
     ['eval_health', 'the health of alert evaluations', 'from 3 to 9 days'],
+    ['audit', 'the audit log', 'from 3 to 9 months'],
     ['planets', 'the data “planets”', 'from 3 to 9'],
   ])('tells the kinds of kept data apart: %s', (id, what, how) => {
     const resource = { kind: 'retention_policy', id, exists: true };

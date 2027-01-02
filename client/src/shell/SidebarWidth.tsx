@@ -6,11 +6,12 @@
  * nothing, it collapses.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';
 import { Tooltip } from '../kit/Tooltip';
+import { WidthEdge } from '../kit/WidthEdge';
 import { safeStorage } from '../theme/theme';
 import {
   clampWidth,
@@ -27,20 +28,19 @@ import {
 } from './sidebarWidth';
 import styles from './Sidebar.module.css';
 
-const STEP = 8;
-const LONG_STEP = 32;
-
 export function SidebarWidth({ onCollapse }: { onCollapse: () => void }) {
   const [width, setWidth] = useState(() => readSidebarWidth(safeStorage()));
-  const edge = useRef<HTMLDivElement>(null);
-  /** While the edge is dragged: the pointer's distance from it, and the width once it moved. */
-  const grab = useRef<{ readonly off: number; to: SidebarWidthState | null } | null>(null);
+  const place = useRef<HTMLSpanElement>(null);
+  /** The width while the edge is dragged, and the one before. */
+  const drag = useRef<{ readonly to: SidebarWidthState; readonly from: SidebarWidthState } | null>(
+    null,
+  );
   const shown = shownWidth(width);
   const fitting = width.fit !== null;
 
-  const sidebar = (): Element | null => edge.current?.closest('aside') ?? null;
+  const sidebar = (): Element | null => place.current?.closest('aside') ?? null;
   const shell = (): HTMLElement | null =>
-    edge.current?.closest<HTMLElement>('[data-sidebar]') ?? null;
+    place.current?.closest<HTMLElement>('[data-sidebar]') ?? null;
 
   const change = (next: SidebarWidthState): void => {
     writeSidebarWidth(safeStorage(), next);
@@ -82,13 +82,16 @@ export function SidebarWidth({ onCollapse }: { onCollapse: () => void }) {
     };
   }, [fitting]);
 
-  const end = (): void => {
-    grab.current = null;
+  const end = () => {
+    const was = drag.current;
+    drag.current = null;
     shell()?.removeAttribute('data-resizing');
+    return was;
   };
 
   return (
     <>
+      <span ref={place} hidden />
       <Tooltip label={t('nav.fitNames')}>
         <Button
           variant="ghost"
@@ -100,72 +103,35 @@ export function SidebarWidth({ onCollapse }: { onCollapse: () => void }) {
           <Icon name="move-horizontal" />
         </Button>
       </Tooltip>
-      {/* A window splitter is focusable (APG): its keys move it. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
-      <div
-        ref={edge}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t('nav.width')}
-        aria-valuenow={shown}
-        aria-valuemin={WIDTH_MIN}
-        aria-valuemax={WIDTH_MAX}
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
-        className={cx(styles['edge'])}
-        onDoubleClick={flip}
-        onPointerDown={(e) => {
-          if (e.button !== 0) return;
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          grab.current = {
-            off: e.currentTarget.getBoundingClientRect().right - e.clientX,
-            to: null,
-          };
+      <WidthEdge
+        label={t('nav.width')}
+        value={shown}
+        min={WIDTH_MIN}
+        max={WIDTH_MAX}
+        of={(e) => e.closest('aside')}
+        onSwitch={flip}
+        onDrag={(px) => {
+          if (drag.current === null) shell()?.setAttribute('data-resizing', '');
+          const to = { own: clampWidth(px), fit: null };
+          drag.current = { to, from: drag.current?.from ?? width };
+          setWidth(to);
         }}
-        onPointerMove={(e) => {
-          const g = grab.current;
-          if (g === null) return;
-          const left = sidebar()?.getBoundingClientRect().left ?? 0;
-          const px = clampWidth(e.clientX + g.off - left);
-          if (g.to === null && px === shown) return;
-          if (g.to === null) shell()?.setAttribute('data-resizing', '');
-          g.to = { own: px, fit: null };
-          setWidth(g.to);
-        }}
-        onPointerUp={(e) => {
-          const g = grab.current;
-          end();
-          if (g === null || g.to === null) return;
-          const left = sidebar()?.getBoundingClientRect().left ?? 0;
-          if (e.clientX - left < COLLAPSE_BELOW) {
+        onDrop={(px) => {
+          const was = end();
+          if (px === null || was === null) return;
+          if (px < COLLAPSE_BELOW) {
             // The width from before the drag is there again when it expands.
             onCollapse();
             return;
           }
-          writeSidebarWidth(safeStorage(), g.to);
+          writeSidebarWidth(safeStorage(), was.to);
         }}
-        onPointerCancel={() => {
-          end();
-          setWidth(readSidebarWidth(safeStorage()));
+        onCancel={() => {
+          const was = end();
+          if (was !== null) setWidth(was.from);
         }}
-        onKeyDown={(e) => {
-          const step = e.shiftKey ? LONG_STEP : STEP;
-          const to =
-            e.key === 'ArrowRight'
-              ? shown + step
-              : e.key === 'ArrowLeft'
-                ? shown - step
-                : e.key === 'Home'
-                  ? WIDTH_MIN
-                  : e.key === 'End'
-                    ? WIDTH_MAX
-                    : null;
-          if (to === null && e.key !== 'Enter') return;
-          e.preventDefault();
-          e.stopPropagation();
-          if (to === null) flip();
-          else change({ own: clampWidth(to), fit: null });
+        onKey={(px) => {
+          change({ own: clampWidth(px), fit: null });
         }}
       />
     </>

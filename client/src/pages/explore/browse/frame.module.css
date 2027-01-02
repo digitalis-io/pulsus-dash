@@ -40,15 +40,19 @@
 }
 
 .left {
+  position: relative;
+  /* Its edge stays under what hangs from the row above. */
+  isolation: isolate;
   display: flex;
   flex: none;
   flex-direction: column;
   gap: var(--size-board-gap);
-  width: calc(var(--space-16) * 4 + var(--space-2));
+  /* As dragged (`ListsColumn`); the results keep half of the page. */
+  width: min(calc(var(--lists-width) * var(--border-hairline)), 50%);
   min-height: 0;
 }
 
-.left > * {
+.left > :not([role='separator']) {
   flex: 1;
 }
 
@@ -170,6 +174,13 @@
   height: calc(var(--space-3) + var(--space-0-5));
   background: currentcolor;
   mask: url('../../../icons/undo-2.svg') center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+  .glass,
+  .undoIcon {
+    forced-color-adjust: preserve-parent-color;
+  }
 }
 
 .key {

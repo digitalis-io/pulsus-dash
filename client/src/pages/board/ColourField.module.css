@@ -181,6 +181,6 @@
   }
 
   .tick {
-    color: Canvas;
+    --forced-icon: Canvas;
   }
 }

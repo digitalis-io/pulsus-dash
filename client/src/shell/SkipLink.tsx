@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import styles from './SkipLink.module.css';
 import { cx } from '../kit/cx';
 

@@ -2,10 +2,12 @@
 import type {
   AuditAction,
   AuditApi,
+  AuditCheck,
   AuditChange,
   AuditEntry,
   AuditFilter,
   AuditFormat,
+  AuditKept,
   AuditList,
   AuditWindow,
 } from '../audit';
@@ -28,6 +30,7 @@ export interface StubAuditEntry extends Partial<
 const PAGE = 50;
 const H = 60;
 const D = 24 * H;
+const DAY = 86_400_000;
 const CHANGE: Readonly<Record<string, AuditChange>> = {
   create: 'create',
   delete: 'delete',
@@ -46,6 +49,9 @@ const CHANGE: Readonly<Record<string, AuditChange>> = {
   kek_rewrap: 'system',
 };
 const OWN_ID: readonly string[] = ['board', 'folder', 'contact_point', 'saved_query'];
+/** A made-up hash, of each entry its own. */
+const hashOf = (e: AuditEntry): string =>
+  (Number(e.id) % 2 ** 32).toString(16).padStart(8, '0').repeat(8);
 const NOT_LOOKED_UP: readonly string[] = ['annotation', 'secret', 'data_key', 'alert_instance'];
 
 function made(self: Person, now: number): readonly StubAuditEntry[] {
@@ -56,8 +62,9 @@ function made(self: Person, now: number): readonly StubAuditEntry[] {
   const vic: Person = { kind: 'user', id: 'u-vic', name: 'Vic Marsh' };
   const plan = { token: { id: 't-prod', name: 'production' }, address: '192.0.2.17' };
   const span = (minutesAgo: number) => {
-    const to = now - (minutesAgo + 1) * 60_000;
-    return { from: to - 190_000, to };
+    // Within the minute before the entry, as the server sums them up.
+    const to = now - minutesAgo * 60_000 - 5_000;
+    return { from: to - 50_000, to };
   };
   const set = (path: string, from: unknown, value: unknown) => [
     { op: 'test', path, value: from },
@@ -292,6 +299,16 @@ function made(self: Person, now: number): readonly StubAuditEntry[] {
       action: i % 3 === 0 ? 'board.update' : i % 3 === 1 ? 'alert_rule.pause' : 'alert_rule.resume',
       diff: i % 3 === 0 ? [] : { paused: i % 3 === 1 },
     })),
+    // Older than the shortest time that the log can be kept.
+    ...[420, 450, 800].map((days) => ({
+      minutesAgo: days * D,
+      by: ben,
+      action: 'folder.rename' as const,
+      on: 'folder:f-old',
+      name: 'Archive',
+      exists: true,
+      diff: [{ op: 'replace', path: '/title', value: 'Archive' }],
+    })),
   ];
 }
 
@@ -339,7 +356,7 @@ export class StubAudit implements AuditApi {
 
   private chosen(f: AuditFilter, w: AuditWindow): readonly AuditEntry[] {
     const isOne = (want: string, has: string | undefined): boolean => want === '' || want === has;
-    return this.entries.filter((e) => {
+    return this.shown().filter((e) => {
       const at = Date.parse(e.at);
       return (
         at >= w.fromMs &&
@@ -366,10 +383,122 @@ export class StubAudit implements AuditApi {
   }
 
   entry(id: string): Promise<AuditEntry> {
-    const e = this.entries.find((x) => x.id === id);
+    const e = this.shown().find((x) => x.id === id);
     return e === undefined
       ? Promise.reject(new ApiError('notFound', 'no such entry'))
       : Promise.resolve(e);
+  }
+
+  private months = 37;
+  /** Until when what a shorter time hid can be brought back, and the time that showed all of it. */
+  private back: { readonly until: number; readonly months: number } | null = null;
+
+  private floorOf(months: number): number {
+    const d = new Date(this.now());
+    return d.setUTCMonth(d.getUTCMonth() - months);
+  }
+
+  kept(): Promise<AuditKept> {
+    return Promise.resolve({
+      domain: 'audit',
+      unit: 'month',
+      class: this.months,
+      default: 13,
+      classes: [13, 25, 37, 61, 84],
+      floor: new Date(this.floorOf(this.months)).toISOString(),
+      converging: false,
+      ...(this.back === null ? {} : { backUntil: new Date(this.back.until).toISOString() }),
+    });
+  }
+
+  keep(months: number, confirm?: string): Promise<AuditKept> {
+    const was = this.months;
+    const floor = this.floorOf(months);
+    const asked = `${String(was)}@${String(Math.floor(floor / DAY))}`;
+    // A confirmation is of one class, also when the time would be longer now.
+    if (months > was && confirm !== undefined && !confirm.startsWith(`${String(was)}@`)) {
+      const hint = { reason: 'retention.audit.changed', class: was };
+      return Promise.reject(new ApiError('conflict', 'it has changed', { detail: { hint } }));
+    }
+    if (months < was && confirm !== asked) {
+      const hint = {
+        reason: 'retention.audit.confirm',
+        confirm: asked,
+        floor: new Date(floor).toISOString(),
+        entries: this.shown().filter((e) => Date.parse(e.at) < floor).length,
+        more: false,
+        back_days: 7,
+      };
+      return Promise.reject(new ApiError('conflict', 'entries would go', { detail: { hint } }));
+    }
+    if (months < was)
+      this.back = {
+        until: this.now() + 7 * DAY,
+        months: Math.max(was, this.back?.months ?? 0),
+      };
+    else if (months >= (this.back?.months ?? 0)) this.back = null;
+    this.months = months;
+    return this.kept();
+  }
+
+  private shown(): readonly AuditEntry[] {
+    const floor = this.floorOf(this.months);
+    return this.entries.filter((e) => Date.parse(e.at) >= floor);
+  }
+
+  /**
+   * In parts of 30. `localStorage['pulsus-dash.stub.audit']`: `slow`, the second part never comes; `look`, some entries can't be told;
+   * `changed` and `gap`, a fault at the newest renaming of a folder.
+   */
+  check(
+    { after, expect }: { after?: string | undefined; expect?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<AuditCheck> {
+    const how = globalThis.localStorage.getItem('pulsus-dash.stub.audit');
+    const all = [...this.shown()].reverse();
+    const left = all.filter((e) => after === undefined || Number(e.id) > Number(after));
+    if (after !== undefined && how === 'slow')
+      return new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    const why = how === 'changed' || how === 'gap' ? how : undefined;
+    const bad = why === undefined ? undefined : all.findLast((e) => e.action === 'folder.rename');
+    const at = left.slice(0, 30).findIndex((e) => e === bad);
+    const part = left.slice(0, at < 0 ? 30 : at);
+    const [first, last, before] = [part[0], part.at(-1), part.at(-1)?.id ?? after];
+    const some = (action: AuditAction) => {
+      const ids = part.filter((e) => how === 'look' && e.action === action).map((e) => e.id);
+      return ids.length === 0 ? undefined : { count: ids.length, ids: ids.slice(0, 20) };
+    };
+    const unclear = some('alert_rule.update');
+    const late = some('silence.create');
+    const expected = part.find((e) => hashOf(e) === expect);
+    return Promise.resolve({
+      checked: part.length,
+      ...(first === undefined ? {} : { from: first.at }),
+      ...(last === undefined ? {} : { to: last.at, hash: hashOf(last) }),
+      ...(after === undefined
+        ? {
+            start: all.length === this.entries.length ? ('first' as const) : ('continues' as const),
+          }
+        : {}),
+      ...(unclear === undefined ? {} : { unclear }),
+      ...(late === undefined ? {} : { late }),
+      ...(expected === undefined ? {} : { expected: expected.id }),
+      ...(at < 0 && left.length > 30 && last !== undefined ? { next: last.id } : {}),
+      ...(at < 0 || bad === undefined || why === undefined
+        ? {}
+        : {
+            broken: {
+              why,
+              id: bad.id,
+              at: bad.at,
+              ...(before === undefined ? {} : { after: before }),
+            },
+          }),
+    });
   }
 
   export(f: AuditFilter, w: AuditWindow, format: AuditFormat): Promise<Blob> {

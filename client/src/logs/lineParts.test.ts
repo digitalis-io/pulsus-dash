@@ -1,7 +1,6 @@
-// unit:line-parts (SRF-036, VL-030): the parts of a log line by their shape, what is lit in it, a terminal's codes, and what was
-// found out of sight.
-import { describe, expect, it } from 'vitest';
-import { foundBeyond, linePartsOf, litOf, type Lit, type LitAsk } from './lineParts';
+// unit:line-parts (SRF-036, VL-030): the parts of a log line by their shape, what is lit in it, and a terminal's codes.
+import { describe, expect, it, vi } from 'vitest';
+import { linePartsOf, litOf, type Lit, type LitAsk } from './lineParts';
 
 const E = '\u001b';
 const text = (...texts: string[]): LitAsk => ({ isPattern: false, anyCase: false, texts });
@@ -74,19 +73,20 @@ describe('unit:line-parts', () => {
   });
 
   const pattern = (...texts: string[]): LitAsk => ({ isPattern: true, anyCase: false, texts });
-  it('a pattern that is more than texts lights nothing, nor keeps the others from it', () => {
-    for (const x of ['(a+)+$', '[^e]*E[^e]*Ex', '\\w+\\w{900}:', '((a){10}){10}', 'k\\d+', '\\d*'])
+  it('a pattern lights what it finds; one that isn’t known lights nothing, nor keeps the others from it', () => {
+    expect(said('x took 281ms, TOOK 3ms', litOf([pattern('(?i)took \\d+ms')]))).toEqual([
+      'lit:took ',
+      'number+lit:281ms',
+      'lit:TOOK ',
+      'number+lit:3ms',
+    ]);
+    for (const x of ['\\p{L}', '(?=a)', '((((a){10}){10}){10}){10}', '('])
       expect(litOf([pattern(x)])).toBeNull();
-    expect(said(`${'a'.repeat(40)}! b`, litOf([pattern('(a+)+$'), text('b')]))).toEqual(['lit:b']);
+    expect(said('a b', litOf([pattern('\\p{L}'), text('b')]))).toEqual(['lit:b']);
   });
 
-  it('a pattern that is a list of texts lights each, with or without what may stand around', () => {
-    for (const x of [
-      '.*(failed|a\\.b).*',
-      '(?:a\\.b|failed)',
-      'failed|a\\.b',
-      '(?i)(FAILED|A\\.B)',
-    ])
+  it('what may stand around what is looked for isn’t lit', () => {
+    for (const x of ['.*(failed|a\\.b).*', 'failed|a\\.b', '(?i).*?(FAILED|A\\.B)'])
       expect(said('x a.b aXb failed', litOf([pattern(x)]))).toEqual(['lit:a.b', 'bad+lit:failed']);
   });
 
@@ -101,17 +101,69 @@ describe('unit:line-parts', () => {
     }
   });
 
-  it('many long texts are looked for in less of a line, so that one is done soon', () => {
-    const near = (n: number) => `${'a'.repeat(n)}b`;
-    const lit = litOf([pattern(Array.from({ length: 9 }, (_, i) => near(100 + i)).join('|'))]);
-    expect(lit?.upTo).toBeLessThan(2_500);
-    const all = litOf(Array.from({ length: 50 }, () => text(near(900))));
-    const from = performance.now();
-    for (let i = 0; i < 20; i++) {
-      linePartsOf('a'.repeat(50_000), lit);
-      linePartsOf('A'.repeat(50_000), all);
+  it('texts are lit first, whatever their length and the patterns beside them', () => {
+    const long = 'at Object.<anonymous> (file.js:10:5) '.repeat(40);
+    const lit = litOf([pattern('\\w+\\w{900}:'), text(long, 'k')]);
+    expect(
+      said(`${'a'.repeat(3_000)} k ${long}`, lit).filter((x) => x.includes('lit')).length,
+    ).toBeGreaterThan(1);
+  });
+
+  it('one drawing has so much work and no more; the rest goes on in the next frames, what is in sight first', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    const lit = litOf([pattern('\\w+k')]);
+    const line = (i: number) => `${'a '.repeat(4_000)}${String(i)}k`;
+    const isLit = (i: number) => linePartsOf(line(i), lit, true).some((p) => p.lit);
+    const n = 400;
+    const first = Array.from({ length: n }, (_, i) => i).filter(isLit);
+    expect(first.length).toBeGreaterThan(10);
+    expect(first.length).toBeLessThan(n);
+    const woken: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const el = { getBoundingClientRect: () => ({ top: 20 * (i - 300), bottom: 20 * (i - 299) }) };
+      lit?.later(line(i), el, () => woken.push(i));
     }
-    expect(performance.now() - from).toBeLessThan(1_000);
+    expect(frames).toHaveLength(1);
+    while (frames.length > 0) frames.shift()?.(0);
+    expect(woken).toHaveLength(n - first.length);
+    expect(woken[0]).toBe(300);
+    expect(woken.slice(0, 20).every((i) => i >= 300)).toBe(true);
+    expect(isLit(200)).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('one loop of frames, whoever goes and comes, and what is done is known when it is drawn', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    const el = { getBoundingClientRect: () => ({ top: 0, bottom: 20 }) };
+    const lit = litOf([pattern('\\w+k')]);
+    const costly = 'a '.repeat(9_000);
+    // All of a drawing's work is done.
+    for (let i = 0; i < 40; i++) linePartsOf(`${costly}${String(i)}`, lit);
+    const line = (i: number) => `x${String(i)}k`;
+    for (let jump = 0; jump < 30; jump++) {
+      linePartsOf(line(jump), lit);
+      const off = lit?.later(line(jump), el, () => undefined);
+      expect(off).toBeDefined();
+      off?.();
+    }
+    expect(frames).toHaveLength(1);
+    const lines = Array.from({ length: 3_000 }, (_, i) => line(100 + i));
+    for (const x of lines) linePartsOf(x, lit);
+    const drawn = new Set<string>();
+    const woken: string[] = [];
+    for (const x of lines) lit?.later(x, el, () => woken.push(x));
+    while (frames.length > 0) {
+      frames.shift()?.(0);
+      // As React does: drawn after the frame, with nothing else done in between.
+      for (const x of woken.splice(0)) {
+        const places = lit?.placesIn(x);
+        if (places?.length === 1) drawn.add(x);
+      }
+    }
+    expect(drawn.size).toBe(3_000);
+    vi.unstubAllGlobals();
   });
 
   it('a run without a gap isn’t gone through again from each of its letters', () => {
@@ -183,17 +235,5 @@ describe('unit:line-parts', () => {
         .map((p) => p.text)
         .join(''),
     ).toBe(line);
-  });
-
-  it('what was found out of sight is shown with its surroundings; what is in sight is not', () => {
-    const line = `${E}[32m${'x'.repeat(100)} the request had a timeout after three tries`;
-    const parts = linePartsOf(line, litOf([text('timeout')]));
-    expect(foundBeyond(parts, 80)).toEqual({
-      before: 'request had a ',
-      lit: 'timeout',
-      after: ' after three t',
-    });
-    expect(foundBeyond(parts, 126)).toBeNull();
-    expect(foundBeyond(linePartsOf(line, null), 80)).toBeNull();
   });
 });

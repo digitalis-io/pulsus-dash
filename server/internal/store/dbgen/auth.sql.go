@@ -413,6 +413,24 @@ func (q *Queries) LockSignInFailures(ctx context.Context, arg LockSignInFailures
 	return items, nil
 }
 
+const lockSignInKeys = `-- name: LockSignInKeys :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.signin:' || $1::uuid::text || ':' || encode(x.k, 'hex'), 0))
+FROM (SELECT unnest($2::bytea[]) AS k ORDER BY 1) AS x
+`
+
+type LockSignInKeysParams struct {
+	OrgID pgtype.UUID
+	Keys  [][]byte
+}
+
+// LockSignInKeys comes before the counters' rows, in the order of the keys, for whoever makes or changes them: transaction-scoped advisory locks on
+// 'pulsus.signin:' ‖ org ‖ ':' ‖ key. The rows alone don't keep an order, since a success deletes some of them: who waited for one of those would make it
+// anew while holding the later ones. ClearAccountFailures needs none: it makes no row, and takes those it finds in the same order.
+func (q *Queries) LockSignInKeys(ctx context.Context, arg LockSignInKeysParams) error {
+	_, err := q.db.Exec(ctx, lockSignInKeys, arg.OrgID, arg.Keys)
+	return err
+}
+
 const lockSignInSwitch = `-- name: LockSignInSwitch :one
 
 SELECT sign_in_since FROM install_state WHERE singleton FOR UPDATE

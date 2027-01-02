@@ -1,5 +1,5 @@
 /**
- * The parts of the query as chips (SRF-081), read from its text as that is typed; its texts are rows (`LineTexts.tsx`). A press on a chip turns it into its
+ * The parts of the query as chips (SRF-081), read from its text as that is typed; its texts have their own (`LineChips.tsx`). A press on a chip turns it into its
  * opposite, × takes it away; what can't be changed so says why.
  */
 import { memo, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -11,6 +11,7 @@ import { useDraftText, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
 import { cx } from '../../../kit/cx';
 import { SetChip } from '../../../kit/FieldChip';
+import { chipKeys } from './chipKeys';
 import styles from './LogBox.module.css';
 
 export interface LogChipsProps {
@@ -45,18 +46,14 @@ export const LogChips = memo(function LogChips(p: LogChipsProps): JSX.Element | 
     if (byKey) p.onLeave();
   };
   const onKeyDown = (e: ReactKeyboardEvent<HTMLUListElement>) => {
-    const buttons = [...e.currentTarget.querySelectorAll('button')];
-    const at = buttons.indexOf(e.target as HTMLButtonElement);
-    if (e.key === 'ArrowLeft') buttons[at - 1]?.focus();
-    else if (e.key === 'ArrowRight') {
-      if (at + 1 < buttons.length) buttons[at + 1]?.focus();
-      else p.onLeave();
-    } else if (e.key === 'Backspace' || e.key === 'Delete') {
-      const k = Number(buttons[at]?.closest('li')?.dataset['chip']);
-      const c = chips[k];
-      if (c?.can.includes('remove') === true) remove(c, true);
-    } else return;
-    e.preventDefault();
+    chipKeys(
+      e,
+      (li) => {
+        const c = chips[Number(li.dataset['chip'])];
+        if (c?.can.includes('remove') === true) remove(c, true);
+      },
+      p.onLeave,
+    );
   };
   return (
     // The keys are those of its buttons.

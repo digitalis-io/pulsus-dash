@@ -2,7 +2,7 @@
  * Whether lines still come through a query once a label is filtered (T09 §4.9): the filters of every side count, also of
  * those that a press doesn't write.
  */
-import { canTry } from '../../../security/patternShape';
+import { matcherOf } from '../../../security/matcher';
 import { hasLabel, type Facts, type Shared } from './facts';
 import { outputs, pairedBy, selectorsIn } from './labels';
 import {
@@ -17,20 +17,18 @@ import { hasSides, onlyKid, refuse } from './work';
 
 const isPositive = (m: Matcher) => m.op === '=' || m.op === '=~';
 
-/** Patterns that the database reads otherwise than the browser. */
-const FOREIGN = /\\[AaCEpPQxz]|\[\[:|\(\?(?!:)/;
+/** Steps for one value; a screen may have a thousand. */
+const MOST_STEPS = 50_000;
 
 /** Whether a filter lets a value through; null when nobody knows here, as with a variable of a board. */
 export function lets(m: Matcher, value: string): boolean | null {
   if (m.values !== null) return m.values.includes(value) === isPositive(m);
-  if (m.variable || m.value === null || FOREIGN.test(m.value)) return null;
-  // One that the browser could take for ever over.
-  if (!canTry(m.value, value)) return null;
-  try {
-    return new RegExp(`^(?:${m.value})$`, 's').test(value) === isPositive(m);
-  } catch {
-    return null;
-  }
+  if (m.variable || m.value === null) return null;
+  const pattern = matcherOf(m.value, { dotAll: true });
+  if (typeof pattern === 'string') return null;
+  const budget = { left: MOST_STEPS };
+  const fits = pattern.groupsOf(value, budget) !== null;
+  return budget.left < 0 ? null : fits === isPositive(m);
 }
 
 /** A value that is about to be asked for, or turned off, on some of the selectors. */

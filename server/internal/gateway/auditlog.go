@@ -32,13 +32,14 @@ const (
 )
 
 type auditRoutes struct {
-	d         Deps
-	exporting atomic.Bool // one at a time for each server
+	d                   Deps
+	exporting, checking atomic.Bool // one at a time for each server
 }
 
 func (a *auditRoutes) mount(r chi.Router) {
 	r.Get(auditRoute, a.list)
 	r.Get(auditRoute+"/export", a.export)
+	r.Post(auditRoute+"/check", a.check)
 	r.Get(auditRoute+"/{id}", a.get)
 }
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   checkGenerated,
   generate,
+  MEASURES_TS,
   parseTokens,
   TOKENS_CSS,
   TOKENS_RS,
@@ -136,9 +137,10 @@ describe('tokens light designed', () => {
 
 describe('tokens committed', () => {
   it('generated files on disk equal the generator output byte for byte', () => {
-    const { css, ts } = generate(toml);
+    const { css, ts, measures } = generate(toml);
     expect(readFileSync(TOKENS_CSS, 'utf8')).toBe(css);
     expect(readFileSync(TOKENS_TS, 'utf8')).toBe(ts);
+    expect(readFileSync(MEASURES_TS, 'utf8')).toBe(measures);
   });
 });
 
@@ -215,10 +217,11 @@ describe('ci:token-lint Rust output', () => {
   });
 
   it('checkGenerated reports a stale tokens.rs', () => {
-    const { css, ts } = generate(toml);
+    const { css, ts, measures } = generate(toml);
     const files: Record<string, string> = {
       [TOKENS_CSS]: css,
       [TOKENS_TS]: ts,
+      [MEASURES_TS]: measures,
       [TOKENS_RS]: '// stale\n',
     };
     const findings = checkGenerated((p) => files[p] ?? '');

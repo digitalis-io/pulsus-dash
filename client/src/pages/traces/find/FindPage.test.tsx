@@ -27,7 +27,8 @@ describe('unit:traces-find-page', () => {
     expect(chips()).toEqual(['first step of a request']);
     expect(await screen.findByText('4 need a look')).toBeInTheDocument();
     expect(list().getByText('As usual')).toBeInTheDocument();
-    const [worst] = list().getAllByRole('button', { pressed: false });
+    // The first is the one in the head, for whole names.
+    const [, worst] = list().getAllByRole('button', { pressed: false });
     expect(worst).toHaveTextContent('made-up-fraud');
     expect(worst).toHaveTextContent(/27 % failed/);
     expect(worst).toHaveTextContent(/× usual/);

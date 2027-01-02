@@ -5,6 +5,9 @@ import (
 	"math/rand/v2"
 	"net/netip"
 	"testing"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 func addr4(n int) netip.Addr {
@@ -79,5 +82,12 @@ func TestHeaviest(t *testing.T) {
 	h.add(addr4(7))
 	if h.only(1) != addr4(7) || h.only(2).IsValid() {
 		t.Error("the one address of all refusals isn't told")
+	}
+}
+
+// Somebody who looks at the log sees a refusal within about a minute, and a write has ended, or has been given up, before the next is due.
+func TestGatherEvery(t *testing.T) {
+	if g := NewGatherer(nil, core.OrgID{}, nil); g.every != time.Minute || writeWithin >= g.every {
+		t.Errorf("written every %v, within %v", g.every, writeWithin)
 	}
 }

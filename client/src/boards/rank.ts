@@ -9,7 +9,7 @@
 import type { VisOptions } from '../api/types';
 import type { Reducer } from '../data/frames';
 import type { PlannedRank, RankStat } from '../data/decode';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 
 export type { PlannedRank, RankStat };
 

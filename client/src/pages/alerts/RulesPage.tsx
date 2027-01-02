@@ -29,7 +29,7 @@ import { outsideText, stoppedText } from '../../alerts/dataStopped';
 import { managedLabel } from '../../alerts/managed';
 import { withTimeout } from '../../data/requestTimeout';
 import { formatDate, formatRange, formatTime } from '../../i18n/format';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { ta } from '../../alerts/t';
 import { HUES } from '../../alerts/hues';
 import type { Target } from '../../alerts/silences/scope';
@@ -71,23 +71,12 @@ import { ImportDialog } from './ImportDialog';
 import { useWidth } from './shared/useWidth';
 import { relativeTime } from './shared/relativeTime';
 import { ManagedBadge } from './ManagedBadge';
+import { SeverityTag } from './shared/SeverityTag';
 import { SilenceButton, SilenceDialog } from './silences/SilenceButton';
 
 const NOTHING = (): void => undefined;
 
 type LinkFacet = 'all' | (typeof RULE_LINKS)[number];
-
-/** A severity as a glyph and its text in the severity's state (never colour alone). */
-export function SeverityTag({ severity }: { readonly severity: string }): JSX.Element {
-  const sev = (['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const).find((x) => x === severity);
-  const e = StateEncoding[sev === undefined ? 'unknown' : severityState(sev)];
-  return (
-    <span className={cx(styles['sevTag'], e.className)} data-severity={severity}>
-      <span aria-hidden="true">{e.glyph}</span>
-      {severity}
-    </span>
-  );
-}
 
 /** Standalone or Linked, as text on a tinted chip. */
 export function LinkChip({ count }: { readonly count: number }): JSX.Element {
@@ -232,11 +221,13 @@ const ROOM = {
   links: 686,
   team: 558,
   silence: 372,
+  /** Below this it stands under the state, and a title is on as many lines as it needs. */
+  severity: 320,
 } as const;
 /** Below this the columns that stay are narrower, so that the title has a part of it. */
 const NARROW = 446;
 /** So much more is needed where a rule is managed from its source, as its badge stands beside the title. */
-const BADGE = 130;
+const BADGE = 87;
 const LIMITS = [NARROW, ...Object.values(ROOM).flatMap((w) => [w, w + BADGE])];
 /** The last limit that a width has reached: between two of them nothing changes. */
 const atLimit = (width: number): number => Math.max(0, ...LIMITS.filter((l) => l <= width));
@@ -402,8 +393,10 @@ export function RulesPage(): JSX.Element {
     rules.data?.pages.flatMap((p) => p.items.map((r) => ({ ...r, readAt: p.readAt }))) ?? [];
   const badge = items.some((r) => managedLabel(r.managedBy) !== null) ? BADGE : 0;
   const has = (c: keyof typeof ROOM): boolean =>
-    c === 'silence' ? maySilence && width >= ROOM[c] : width >= ROOM[c] + badge;
-  const columns = 3 + Object.keys(ROOM).filter((c) => has(c as keyof typeof ROOM)).length;
+    c === 'silence'
+      ? maySilence && width >= ROOM[c]
+      : width >= ROOM[c] + (c === 'severity' ? 0 : badge);
+  const columns = 2 + Object.keys(ROOM).filter((c) => has(c as keyof typeof ROOM)).length;
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
   const listKeys: readonly string[] = RULE_LIST_KEYS;
   const editorSearch = contextSearchString(
@@ -452,7 +445,9 @@ export function RulesPage(): JSX.Element {
             className={cx(listTable, styles['ruleTable'])}
             aria-label={ta('alerts.rules.title')}
             data-narrow={width < NARROW ? '' : undefined}
+            data-tight={has('severity') ? undefined : ''}
             data-few={has('version') ? undefined : ''}
+            data-managed={badge > 0 ? '' : undefined}
           >
             <thead>
               <tr>
@@ -472,9 +467,11 @@ export function RulesPage(): JSX.Element {
                     {ta('alerts.rules.columns.kind')}
                   </th>
                 )}
-                <th scope="col" className={cx(styles['colSeverity'])}>
-                  {ta('alerts.rules.columns.severity')}
-                </th>
+                {has('severity') && (
+                  <th scope="col" className={cx(styles['colSeverity'])}>
+                    {ta('alerts.rules.columns.severity')}
+                  </th>
+                )}
                 {has('team') && (
                   <th scope="col" className={cx(styles['colTeam'])}>
                     {ta('alerts.rules.columns.team')}
@@ -546,6 +543,7 @@ export function RulesPage(): JSX.Element {
                     </td>
                     <td>
                       <RuleStateTag rule={r} />
+                      {!has('severity') && <SeverityTag severity={r.severity} />}
                     </td>
                     {has('evaluated') &&
                       (r.lastEvalAt === undefined || r.state === undefined ? (
@@ -568,9 +566,11 @@ export function RulesPage(): JSX.Element {
                         </span>
                       </td>
                     )}
-                    <td>
-                      <SeverityTag severity={r.severity} />
-                    </td>
+                    {has('severity') && (
+                      <td>
+                        <SeverityTag severity={r.severity} />
+                      </td>
+                    )}
                     {has('team') && (
                       <td
                         className={cx(styles['meta'], styles['mono'])}
@@ -830,6 +830,17 @@ export function RulesPage(): JSX.Element {
       {silencing !== null && (
         <SilenceDialog
           target={silencing}
+          returnTo={() => {
+            const links = [
+              ...(page.current?.querySelectorAll<HTMLElement>('[data-rule-row] a') ?? []),
+            ];
+            const own = links.find(
+              (a) =>
+                a.closest<HTMLElement>('[data-rule-row]')?.dataset['ruleRow'] ===
+                silencing.rule.uid,
+            );
+            return own ?? links[0] ?? searchRef.current;
+          }}
           onClose={() => {
             setSilencing(null);
           }}
