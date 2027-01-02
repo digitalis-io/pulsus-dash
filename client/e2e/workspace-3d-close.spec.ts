@@ -1,7 +1,8 @@
 /**
  * e2e:workspace-3d close (owner bug and decision 2026-12-01): the 3D workspace's Close never waits
- * on the engine. The modal goes within 300 ms of the press (its shrink, `motion.zoom-close`), well
- * under 50 ms under reduced motion, while the chart stops drawing at once and is torn down after.
+ * on the engine. The modal begins to go in the press's own frame and is gone with its shrink
+ * (`motion.zoom-close`): within 300 ms of the press, well under 50 ms under reduced motion, while
+ * the chart stops drawing at once and is torn down after.
  * From a board panel (whose header re-renders on every 3D state the chart reports): right after it
  * opens (mid-morph), right after an orbit drag, with Esc in the middle of a drag, while a lane is
  * hovered (nothing covers the button), and ten times in a row; at device scale factors 1.25 and 1.5
@@ -15,6 +16,12 @@ import { SET_3D, button3d } from './view3d.ts';
 
 /** The modal is gone within this many ms of the press (its 200 ms shrink and a few frames). */
 const GONE_MS = 300;
+/**
+ * What the modal does whatever the host's pace (a press can take 60 ms to handle, and four times that
+ * on a busy one): it is on its way out by the second frame after the press, and gone this many ms
+ * after that frame (its shrink and a few frames).
+ */
+const SHRINK_MS = 250;
 /** Under reduced motion: a cut. */
 const GONE_REDUCED_MS = 50;
 
@@ -45,19 +52,35 @@ async function in3d(dialog: Locator, timeout = 20_000): Promise<Locator> {
   return ws;
 }
 
+interface Close {
+  at: number | null;
+  frames: number;
+  going: number | null;
+  gone: number | null;
+}
+
 /**
- * Stamps the next close's press (the Close button's pointerup, whatever the pointer, or Esc) and
- * the moment no dialog is left in the page, both on the page's clock.
+ * Stamps the next close's press (the Close button's pointerup, whatever the pointer, or Esc), the
+ * first frame that has the modal going, with its number after the press, and the moment no dialog is
+ * left in the page, all on the page's clock.
  */
 async function armClose(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const t: { at: number | null; gone: number | null } = { at: null, gone: null };
-    (window as unknown as { __close3d: typeof t }).__close3d = t;
+    const t: Close = { at: null, frames: 0, going: null, gone: null };
+    (window as unknown as { __close3d: Close }).__close3d = t;
+    const frame = (): void => {
+      t.frames++;
+      const modal = document.querySelector('[role="dialog"]');
+      if (modal === null || modal.closest('[data-exiting]') !== null) t.going = performance.now();
+      else requestAnimationFrame(frame);
+    };
     const press = (e: Event): void => {
       if (t.at !== null) return;
       const isEsc = e instanceof KeyboardEvent && e.key === 'Escape';
       const b = e.target instanceof Element ? e.target.closest('button') : null;
-      if (isEsc || b?.textContent === 'Close') t.at = performance.now();
+      if (!isEsc && b?.textContent !== 'Close') return;
+      t.at = performance.now();
+      requestAnimationFrame(frame);
     };
     window.addEventListener('pointerup', press, true);
     window.addEventListener('keydown', press, true);
@@ -71,22 +94,32 @@ async function armClose(page: Page): Promise<void> {
   });
 }
 
-/** The ms from the press to no dialog, once the dialog is gone. */
-async function closedIn(page: Page): Promise<number> {
+/** The close, in ms from the press, once the dialog is gone. */
+async function closed(page: Page): Promise<{ frames: number; going: number; gone: number }> {
   const read = () =>
     page.evaluate(() => {
-      const t = (window as unknown as { __close3d?: { at: number | null; gone: number | null } })
-        .__close3d;
-      return t?.at == null || t.gone == null ? null : t.gone - t.at;
+      const t = (window as unknown as { __close3d?: Close }).__close3d;
+      if (t?.at == null || t.going === null || t.gone === null) return null;
+      return { frames: t.frames, going: t.going - t.at, gone: t.gone - t.at };
     });
   await expect.poll(read, { timeout: 5_000 }).not.toBeNull();
-  return (await read()) ?? Number.NaN;
+  const c = await read();
+  if (c === null) throw new Error('not closed');
+  return c;
+}
+
+/** Nothing of the engine was waited for: neither before the modal began to go nor while it went. */
+async function closesAtOnce(page: Page): Promise<void> {
+  const c = await closed(page);
+  expect(c.frames, 'frames from the press until the modal goes').toBeLessThanOrEqual(2);
+  expect(c.going, 'ms from the press until the modal goes').toBeLessThan(GONE_MS);
+  expect(c.gone - c.going, 'ms that the modal takes to go').toBeLessThan(SHRINK_MS);
 }
 
 async function closeWithButton(page: Page, dialog: Locator): Promise<void> {
   await armClose(page);
   await dialog.getByRole('button', { name: 'Close' }).click();
-  expect(await closedIn(page)).toBeLessThan(GONE_MS);
+  await closesAtOnce(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
@@ -129,7 +162,7 @@ test.describe('e2e:workspace-3d close (engine)', () => {
         // The orbit still holds the pointer: Esc closes all the same.
         await armClose(page);
         await page.keyboard.press('Escape');
-        expect(await closedIn(page)).toBeLessThan(GONE_MS);
+        await closesAtOnce(page);
         await page.mouse.up();
       }
     }
@@ -159,7 +192,7 @@ test.describe('e2e:workspace-3d close (engine)', () => {
         // The pan still holds the pointer: Esc closes all the same.
         await armClose(page);
         await page.keyboard.press('Escape');
-        expect(await closedIn(page)).toBeLessThan(GONE_MS);
+        await closesAtOnce(page);
         await page.mouse.up({ button });
       }
     }
@@ -238,7 +271,7 @@ for (const dsf of [1.25, 1.5]) {
       await page.touchscreen.tap(c.x, c.y);
       await armClose(page);
       await dialog.getByRole('button', { name: 'Close' }).tap();
-      expect(await closedIn(page)).toBeLessThan(GONE_MS);
+      await closesAtOnce(page);
       // Pen: an orbit drag on the chart, then a press on Close (Chromium's pen input).
       dialog = await openWorkspace(page, tool, panel);
       ws = await in3d(dialog);
@@ -269,7 +302,7 @@ for (const dsf of [1.25, 1.5]) {
       await pen('mouseMoved', b.x + b.width / 2, b.y + b.height / 2);
       await pen('mousePressed', b.x + b.width / 2, b.y + b.height / 2);
       await pen('mouseReleased', b.x + b.width / 2, b.y + b.height / 2);
-      expect(await closedIn(page)).toBeLessThan(GONE_MS);
+      await closesAtOnce(page);
       await cdp.detach();
     });
   });
@@ -298,8 +331,8 @@ test.describe('e2e:workspace-3d close timing gate (engine)', () => {
       await in3d(dialog, 60_000);
       await armClose(page);
       await dialog.getByRole('button', { name: 'Close' }).click();
-      const ms = await closedIn(page);
-      expect(ms).toBeLessThan(motion === 'full' ? GONE_MS : GONE_REDUCED_MS);
+      const { gone } = await closed(page);
+      expect(gone).toBeLessThan(motion === 'full' ? GONE_MS : GONE_REDUCED_MS);
     });
   }
 });
