@@ -12,6 +12,12 @@ export interface GrabRow {
   readonly value: number;
   /** The value as the tooltip shows it, with its unit. */
   readonly shown: string;
+  /** What `value` is counted in; absent or '' = a number. */
+  readonly unit?: string;
+  /** A series' labels, whole, in the tooltip's order; absent for a row without any. */
+  readonly labels?: readonly (readonly [name: string, value: string])[];
+  /** What `name` says beside `labels`: a query's letter, how much earlier, the legend's name. */
+  readonly own?: string;
 }
 
 export interface Grab {
@@ -25,7 +31,7 @@ export interface Grab {
   readonly lines: readonly string[];
 }
 
-export type GrabFormat = 'text' | 'csv';
+export type GrabFormat = 'json' | 'text' | 'csv';
 
 let current: (() => Grab) | null = null;
 
@@ -90,24 +96,127 @@ export function grabTime(ms: number, tz: string): string {
   return `${p('year')}-${p('month')}-${p('day')} ${p('hour')}:${p('minute')}:${p('second')}.${p('fractionalSecond')} ${offset === '' ? '+00:00' : offset}`;
 }
 
-/** Columns padded with spaces, the first to the left and the others to the right. */
-function columns(rows: readonly (readonly string[])[]): string[] {
-  const width = (c: number): number =>
-    rows.reduce((w, r) => Math.max(w, Array.from(r[c] ?? '').length), 0);
-  const widths = (rows[0] ?? []).map((_, c) => width(c));
-  const pad = (s: string, w: number): string => ' '.repeat(Math.max(0, w - Array.from(s).length));
+type Row = readonly string[];
+const widthOf = (s: string): number => Array.from(s).length;
+
+/** Columns padded with spaces, those in `right` to the right. */
+function columns(rows: readonly Row[], right: ReadonlySet<number>): string[] {
+  const widths = (rows[0] ?? []).map((_, c) =>
+    rows.reduce((w, r) => Math.max(w, widthOf(r[c] ?? '')), 0),
+  );
   return rows.map((r) =>
     r
-      .map((s, c) => (c === 0 ? s + pad(s, widths[c] ?? 0) : pad(s, widths[c] ?? 0) + s))
+      .map((s, c) => {
+        const pad = ' '.repeat(Math.max(0, (widths[c] ?? 0) - widthOf(s)));
+        return right.has(c) ? pad + s : s + pad;
+      })
       .join('  ')
       .trimEnd(),
   );
 }
+const pairs = (rows: readonly Row[]): string[] => columns(rows, new Set());
 
-/** `g` as an aligned table under its title and time, or as CSV with the time in ISO 8601 (UTC). */
+/** The name to say beside the labels; a row without labels has only its name. */
+const ownName = (r: GrabRow): string => (r.labels === undefined ? r.name : (r.own ?? ''));
+
+/** As wide a table as the window has room for; a wider one is told series by series. */
+const TABLE_MAX = 88;
+
+/** Several series: what all share once, then a table of what tells them apart, or a block for each. */
+function severalText(rows: readonly GrabRow[]): string[][] {
+  const maps = rows.map((r) => new Map(r.labels));
+  const labelled = maps.filter((m) => m.size > 0);
+  const names = [...new Set(rows.flatMap((r) => (r.labels ?? []).map(([n]) => n)))];
+  const isShared = (n: string): boolean =>
+    labelled.length > 1 && labelled.every((m) => m.get(n) === labelled[0]?.get(n));
+  const shared = names.filter(isShared);
+  const differ = names.filter((n) => !isShared(n));
+  const hasNames = rows.some((r) => ownName(r) !== '');
+  const head = [...(hasNames ? ['series'] : []), ...differ, 'value', 'shown'];
+  const body = rows.map((r, i) => [
+    ...(hasNames ? [ownName(r)] : []),
+    ...differ.map((n) => maps[i]?.get(n) ?? ''),
+    raw(r.value),
+    r.shown,
+  ]);
+  const table = columns([head, ...body], new Set([head.length - 2, head.length - 1]));
+  const once = pairs(shared.map((n) => [n, labelled[0]?.get(n) ?? '']));
+  if (differ.length === 0 || table.every((l) => widthOf(l) <= TABLE_MAX)) return [once, table];
+  return [once, ...body.map((b) => pairs(head.flatMap((h, c) => (b[c] ? [[h, b[c]]] : []))))];
+}
+
+/** One series: a line for each thing said of it. */
+function oneText(r: GrabRow): string[][] {
+  const name = ownName(r);
+  const lines = pairs([
+    ...(name === '' ? [] : [['series', name]]),
+    ...(raw(r.value) === '' ? [] : [['value', raw(r.value)]]),
+    ['shown', r.shown],
+    ...(r.labels ?? []),
+  ]);
+  const at = lines.length - (r.labels?.length ?? 0);
+  return [lines.slice(0, at), lines.slice(at)];
+}
+
+/** An object, a member a line, in the order given: as an object's own, names like `7` would come first. */
+function object(members: readonly (readonly [string, string])[], pad: string): string {
+  const inner = members.map(([k, v]) => `${pad}  ${JSON.stringify(k)}: ${v}`);
+  return `{\n${inner.join(',\n')}\n${pad}}`;
+}
+function array(items: readonly string[], pad: string): string {
+  return `[\n${items.map((x) => `${pad}  ${x}`).join(',\n')}\n${pad}]`;
+}
+
+/** JSON has no infinities: they are told by their names; no value is null. */
+const jsonNumber = (v: number): string =>
+  Number.isFinite(v) || Number.isNaN(v) ? JSON.stringify(v) : v > 0 ? '"+Inf"' : '"-Inf"';
+
+function rowMembers(r: GrabRow, pad: string): (readonly [string, string])[] {
+  const name = ownName(r);
+  const labels = (r.labels ?? []).map(([k, v]) => [k, JSON.stringify(v)] as const);
+  return [
+    ...(name === '' ? [] : [['series', JSON.stringify(name)] as const]),
+    ['value', jsonNumber(r.value)],
+    ...(r.unit ? [['unit', JSON.stringify(r.unit)] as const] : []),
+    ...(labels.length === 0 ? [] : [['labels', object(labels, `${pad}  `)] as const]),
+  ];
+}
+
+function grabJson(g: Grab): string {
+  const [one] = g.rows;
+  const time = g.tMs === null ? [] : [['time', JSON.stringify(isoTime(g.tMs))] as const];
+  const lines = g.lines.map((l) => JSON.stringify(l));
+  return object(
+    [
+      ...time,
+      ...(g.rows.length === 1 && one !== undefined
+        ? rowMembers(one, '')
+        : [
+            [
+              'series',
+              array(
+                g.rows.map((r) => object(rowMembers(r, '    '), '    ')),
+                '  ',
+              ),
+            ] as const,
+          ]),
+      ...(lines.length === 0 ? [] : [['notes', array(lines, '  ')] as const]),
+    ],
+    '',
+  );
+}
+
+const isoTime = (ms: number): string => new Date(ms).toISOString();
+
+/**
+ * `g` as JSON, as text under its title and time, or as CSV; JSON and CSV have the time in
+ * ISO 8601 (UTC). Without rows it is its lines, whatever the format.
+ */
 export function grabText(g: Grab, format: GrabFormat): string {
-  if (format === 'csv' && g.rows.length > 0) {
-    const at = g.tMs === null ? null : new Date(g.tMs).toISOString();
+  const [one] = g.rows;
+  if (format === 'json' && one !== undefined) return grabJson(g);
+  if (format === 'csv' && one !== undefined) {
+    const at = g.tMs === null ? null : isoTime(g.tMs);
     const head = [...(at === null ? [] : ['time']), 'series', 'value', 'shown'];
     const body = g.rows.map((r) => [
       ...(at === null ? [] : [at]),
@@ -118,15 +227,29 @@ export function grabText(g: Grab, format: GrabFormat): string {
     return [head, ...body].map((r) => r.join(',')).join('\n');
   }
   const head = [g.title, g.tMs === null ? '' : grabTime(g.tMs, g.timeZone)].filter((s) => s !== '');
-  const table =
-    g.rows.length === 0
-      ? []
-      : columns([
-          ['series', 'value', 'shown'],
-          ...g.rows.map((r) => [r.name, raw(r.value), r.shown]),
-        ]);
-  return [head, table, g.lines]
+  const values = one === undefined ? [] : g.rows.length === 1 ? oneText(one) : severalText(g.rows);
+  return [head, ...values, g.lines]
     .filter((b) => b.length > 0)
     .map((b) => b.join('\n'))
     .join('\n\n');
+}
+
+const FORMAT_KEY = 'pulsus-dash.grabFormat';
+
+/** The format chosen last; JSON at first. */
+export function keptFormat(): GrabFormat {
+  try {
+    const f = localStorage.getItem(FORMAT_KEY);
+    return f === 'text' || f === 'csv' ? f : 'json';
+  } catch {
+    return 'json';
+  }
+}
+
+export function keepFormat(f: GrabFormat): void {
+  try {
+    localStorage.setItem(FORMAT_KEY, f);
+  } catch {
+    // Blocked: it is JSON again after a reload.
+  }
 }

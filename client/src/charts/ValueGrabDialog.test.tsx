@@ -25,7 +25,10 @@ const page = (on: boolean) => (
 );
 const area = (): HTMLTextAreaElement => screen.getByRole('textbox', { name: 'Values' });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 describe('unit:value-grab-dialog', () => {
   it('C while a tooltip shows: its values, focused and selected; they stay when it goes', async () => {
@@ -33,10 +36,16 @@ describe('unit:value-grab-dialog', () => {
     fireEvent.keyDown(document.body, { key: 'c' });
     await screen.findByRole('dialog', { name: 'Values as text' });
     expect(document.activeElement).toBe(area());
-    expect(area().value).toContain('a        1.25  1.25 cores');
+    expect(screen.getByRole('radio', { name: 'JSON' })).toHaveProperty('ariaChecked', 'true');
+    expect(JSON.parse(area().value)).toEqual({
+      time: '1970-01-01T00:00:00.000Z',
+      series: 'a',
+      value: 1.25,
+    });
+    expect(area().selectionStart).toBe(0);
     expect(area().selectionEnd).toBe(area().value.length);
     rerender(page(false));
-    expect(area().value).toContain('1.25 cores');
+    expect(area().value).toContain('1.25');
   });
 
   it('nothing without a tooltip, for a C that is typed, or for Ctrl+C with text selected', () => {
@@ -62,6 +71,20 @@ describe('unit:value-grab-dialog', () => {
       expect(await screen.findByRole('dialog', { name: 'Values as text' })).toBeTruthy();
       cleanup();
     }
+  });
+
+  it('the format chosen last is the one of the next time, and after a reload', async () => {
+    const user = userEvent.setup();
+    const first = render(page(true));
+    fireEvent.keyDown(document.body, { key: 'c' });
+    await user.click(await screen.findByRole('radio', { name: 'Text' }));
+    expect(area().value).toContain('shown   1.25 cores');
+    expect(area().selectionEnd).toBe(area().value.length);
+    first.unmount();
+    render(page(true));
+    fireEvent.keyDown(document.body, { key: 'c' });
+    await screen.findByRole('dialog', { name: 'Values as text' });
+    expect(area().value).toContain('shown   1.25 cores');
   });
 
   it('Copy writes the format shown; without a clipboard it says how to copy by hand', async () => {

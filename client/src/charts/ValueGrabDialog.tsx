@@ -11,12 +11,20 @@ import { cx } from '../kit/cx';
 import { ModalDialog } from '../kit/Dialog';
 import { inTextField } from '../kit/inTextField';
 import { SegmentedControl } from '../kit/SegmentedControl';
-import { currentGrab, grabText, hasSelectedText, type Grab, type GrabFormat } from './valueGrab';
+import {
+  currentGrab,
+  grabText,
+  hasSelectedText,
+  keepFormat,
+  keptFormat,
+  type Grab,
+  type GrabFormat,
+} from './valueGrab';
 import styles from './ValueGrabDialog.module.css';
 
 export function ValueGrabDialog(): JSX.Element | null {
   const [grab, setGrab] = useState<Grab | null>(null);
-  const [format, setFormat] = useState<GrabFormat>('text');
+  const [format, setFormat] = useState<GrabFormat>(keptFormat);
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const area = useRef<HTMLTextAreaElement | null>(null);
 
@@ -32,6 +40,7 @@ export function ValueGrabDialog(): JSX.Element | null {
       if (g === null) return;
       e.preventDefault();
       setStatus('idle');
+      setFormat(keptFormat());
       setGrab(g);
     };
     window.addEventListener('keydown', onKey);
@@ -66,7 +75,7 @@ export function ValueGrabDialog(): JSX.Element | null {
     <ModalDialog
       title={t('chart.grab.title')}
       icon="copy"
-      size="editor"
+      size="text"
       isOpen
       onOpenChange={(open) => {
         if (!open) setGrab(null);
@@ -77,12 +86,14 @@ export function ValueGrabDialog(): JSX.Element | null {
           <SegmentedControl
             label={t('chart.grab.format')}
             options={[
+              { id: 'json', label: t('chart.grab.json') },
               { id: 'text', label: t('chart.grab.text') },
               { id: 'csv', label: t('chart.grab.csv') },
             ]}
             value={format}
             onChange={(f) => {
               setFormat(f);
+              keepFormat(f);
               setStatus('idle');
             }}
           />
@@ -95,7 +106,7 @@ export function ValueGrabDialog(): JSX.Element | null {
           value={text}
           readOnly
           spellCheck={false}
-          wrap="off"
+          rows={text.split('\n').length}
           data-value-grab=""
         />
         <div className={cx(styles['actions'])}>

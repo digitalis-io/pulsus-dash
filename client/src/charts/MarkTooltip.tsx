@@ -16,6 +16,7 @@ import { formatField } from '../vis/fieldFormat';
 import { formatBoth } from '../vis/mappedLooks';
 import styles from './ChartFrame.module.css';
 import { CopyHint } from './CopyHint';
+import { storedUnit } from './grabRow';
 import { useValueGrab } from './valueGrab';
 
 export function MarkTooltip({
@@ -59,6 +60,7 @@ export function MarkTooltip({
               name: row.name,
               value: row.value,
               shown: text(row.value),
+              unit: storedUnit(format.unit),
             },
           ],
           lines: lines ?? [],

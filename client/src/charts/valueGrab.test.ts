@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grabText, grabTime, type Grab } from './valueGrab';
+import { grabText, grabTime, type Grab, type GrabRow } from './valueGrab';
 
 const G: Grab = {
   title: 'CPU by namespace',
@@ -51,5 +51,131 @@ describe('unit:value-grab', () => {
   it('the offset west of Greenwich and in UTC', () => {
     expect(grabTime(0, 'America/New_York')).toBe('1969-12-31 19:00:00.000 -05:00');
     expect(grabTime(0, 'UTC')).toBe('1970-01-01 00:00:00.000 +00:00');
+  });
+
+  const LABELS = [
+    ['__name__', 'cpu'],
+    ['pod', 'web-1'],
+    ['7', 'a "b"\\\n'],
+    ['näme', '日本'],
+    ['__proto__', 'x'],
+  ] as const;
+  const row = (value: number, more: Partial<GrabRow> = {}): GrabRow => ({
+    name: 'cpu{…}',
+    own: '',
+    value,
+    shown: 's',
+    unit: 'cores',
+    labels: LABELS,
+    ...more,
+  });
+
+  it('JSON of one series: a label a line, in the order given, whatever they are called', () => {
+    const text = grabText({ ...G, rows: [row(0.41351234567)] }, 'json');
+    expect(text).toBe(
+      [
+        '{',
+        '  "time": "2026-12-22T13:05:10.000Z",',
+        '  "value": 0.41351234567,',
+        '  "unit": "cores",',
+        '  "labels": {',
+        '    "__name__": "cpu",',
+        '    "pod": "web-1",',
+        '    "7": "a \\"b\\"\\\\\\n",',
+        '    "näme": "日本",',
+        '    "__proto__": "x"',
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+    const labels = (JSON.parse(text) as { labels: object }).labels;
+    expect(Object.entries(labels).sort()).toEqual([...LABELS].map((l) => [...l]).sort());
+  });
+
+  it('JSON of several: the time once; no value is null, an infinity its name', () => {
+    const rows = [row(NaN), row(Infinity), row(-Infinity), row(1e21, { own: 'B' }), ...G.rows];
+    const read = JSON.parse(grabText({ ...G, rows, lines: ['x'] }, 'json')) as {
+      series: { value: unknown; series?: string }[];
+    };
+    expect(read).toMatchObject({ time: '2026-12-22T13:05:10.000Z', notes: ['x'] });
+    expect(read.series.map((s) => s.value)).toEqual([
+      null,
+      '+Inf',
+      '-Inf',
+      1e21,
+      0.41351234567,
+      null,
+    ]);
+    expect(read.series.map((s) => s.series)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      'B',
+      'monitoring',
+      'a, "b"',
+    ]);
+  });
+
+  it('text of one series: a label a line, aligned', () => {
+    const labels = [
+      ['__name__', 'cpu'],
+      ['pod', 'web-1'],
+    ] as const;
+    expect(grabText({ ...G, rows: [row(1.25, { labels, own: '1d earlier' })] }, 'text')).toBe(
+      [
+        'CPU by namespace',
+        '2026-12-22 14:05:10.000 +01:00',
+        '',
+        'series    1d earlier',
+        'value     1.25',
+        'shown     s',
+        '',
+        '__name__  cpu',
+        'pod       web-1',
+      ].join('\n'),
+    );
+  });
+
+  const several = (pods: readonly string[]): string =>
+    grabText(
+      {
+        ...G,
+        title: '',
+        tMs: null,
+        rows: pods.map((pod, i) =>
+          row(i, {
+            labels: [
+              ['__name__', 'cpu'],
+              ['pod', pod],
+            ],
+          }),
+        ),
+      },
+      'text',
+    );
+
+  it('text of several: what all share once, then a table of what tells them apart', () => {
+    expect(several(['a', 'b'])).toBe(
+      ['__name__  cpu', '', 'pod  value  shown', 'a        0      s', 'b        1      s'].join(
+        '\n',
+      ),
+    );
+  });
+
+  it('text of several whose table would be too wide: a block for each', () => {
+    const long = 'x'.repeat(90);
+    expect(several([long, 'b'])).toBe(
+      [
+        '__name__  cpu',
+        '',
+        `pod    ${long}`,
+        'value  0',
+        'shown  s',
+        '',
+        'pod    b',
+        'value  1',
+        'shown  s',
+      ].join('\n'),
+    );
   });
 });

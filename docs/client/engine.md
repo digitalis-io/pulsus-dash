@@ -1588,7 +1588,11 @@ two pictures are held; a new layer build, another size or a frame without a poin
 
 - The picture is the one drawn whole, but for the edge of the hovered line: its own dimmed stroke lies under it.
 - A list that can't be split (`keep_2d` gives None), a running fade, 3D and T1 (WebGPU) are drawn whole as before.
-- The first frame after a new layer still draws all lines once.
+- The first frame after a new layer still draws all lines once: at 60 lines about 130 to 220 ms on a software GPU, over a second at 400.
+- **Why not on WebGPU.** There the instances are decimated by compute passes whose totals are read back later (`Sync::Defer`), so a
+  picture could be kept before it is known to be whole; and WebGPU as browsers give it means a real GPU, where drawing all lines is
+  fast. On an integrated GPU, from the pointer's last move to the last change of the card: 60 lines 17 to 22 ms, 412 lines 38 to
+  57 ms, most of the latter the page's own work (a development build, five moves each).
 
 `frame_set_one_dot` (a `one-dot` message) gives the crosshair one dot (T27-016). Neither is a layer input.
 

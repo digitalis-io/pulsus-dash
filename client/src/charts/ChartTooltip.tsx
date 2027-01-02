@@ -47,6 +47,7 @@ import { shapeProps } from './Swatch';
 import { hasOwnStyles, styleFor, type SwatchShape } from '../vis/style';
 import { swatchPaint, type ColourScale } from './colourScale';
 import { CopyHint } from './CopyHint';
+import { grabRow, storedUnit } from './grabRow';
 import { labelsThatFit, otherTime, seriesDetail } from './seriesDetail';
 import { SeriesDetailCard } from './SeriesDetailCard';
 import { useValueGrab } from './valueGrab';
@@ -298,12 +299,15 @@ export function ChartTooltip({
           timeZone,
           // Every row, not only the 20 the card has room for.
           rows: [
-            ...rows.map((r) => ({
-              name: r.name,
-              value: r.value,
-              shown: rowValueText(r.value, unit, formats?.[r.key]),
+            ...rows.map((r) => {
+              const format = formats?.[r.key];
+              return grabRow(data, r, rowValueText(r.value, unit, format), format?.unit ?? unit);
+            }),
+            ...totals.map((x) => ({
+              ...x,
+              shown: formatValue(x.value, x.unit),
+              unit: storedUnit(x.unit),
             })),
-            ...totals.map((x) => ({ ...x, shown: formatValue(x.value, x.unit) })),
           ],
           // A state timeline's card has lines and no rows: its text as it stands.
           lines:

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.48-rc · 2027-01-02 |
+| **Version** | 1.49-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -347,6 +347,11 @@ the values are still announced (INT-033). The tooltip is the host's: a change of
 and keeps the hover; the renderer is told only whether the crosshair has one dot. Board cursor sync's `tooltip` (T27-008) opens each receiving panel's
 card in its own mode: none for `hidden`, its first row for `single`.
 
+**C** while a card shows opens its values as text, selected (`unit:value-grab`, `unit:grab-row`, `unit:value-grab-dialog`,
+`e2e:value-grab`): as JSON at the start, as text or as CSV, and the format chosen last from then on. JSON MUST always be valid,
+with each label on a line of its own in the card's order and whole, where the card cuts it, the value as stored with the unit it is stored in, and the time once; what is copied is
+what is seen. Long values wrap: nothing runs out of the window.
+
 ### 4.2 Pipeline
 
 On the main thread, `resolveStyles` turns the options and the T28 overrides into one `LineStyle` per
@@ -661,3 +666,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.46-rc | 2026-12-29 | #883: T27-001 strokes at the axis's edge are whole; T27-004 the first pile on a log axis; T27-006 the automatic log axis counts the left scale's values, a further unit has a percent stack of its own |
 | 1.47-rc | 2026-12-31 | T27-016: the labels that tell the rows apart are said once and each row has its values of them, what all share is left out; the card says how to copy its values, C, and Ctrl+C from a text field |
 | 1.48-rc | 2027-01-02 | T27-016: `single` is one series in detail, its labels in two columns, beside the pointer, with one dot, and nothing beyond 40 px; the metrics page has it on lines, bars and heatmap; T27-014: the lines are kept as a picture under a moving pointer |
+| 1.49-rc | 2027-01-02 | T27-016: what C gives: JSON first, a label a line in the card's order, text and CSV; the format chosen last is kept |
