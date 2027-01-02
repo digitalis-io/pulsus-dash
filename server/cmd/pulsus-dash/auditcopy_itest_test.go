@@ -82,7 +82,7 @@ func TestAuditCopyOnlyWhenConfigured(t *testing.T) {
 }
 
 // copyFields is what a line may have (docs/operations/audit-copy.md).
-var copyFields = strings.Fields("id at org action change who who_kind who_id token token_id address kind name resource subject owner version values count facts facts_left_out has_diff request_id hash")
+var copyFields = strings.Fields("at who text owner id org action change who_kind who_id token token_id address kind name resource subject version values count facts facts_left_out has_diff request_id hash")
 
 // copied holds the lines of the copy against every entry that there is by now: each is there once, and has what was written, and nothing that is masked.
 func (e *auditEnv) copied(src *pulsusfake.Logs) {
@@ -119,6 +119,9 @@ func (e *auditEnv) copied(src *pulsusfake.Logs) {
 			t.Fatal(err)
 		}
 		got := maps.Clone(lines[r[0]])
+		if text, _ := got["text"].(string); text == "" || got["name"] != nil && !strings.HasSuffix(want["action"].(string), ".refused") && !strings.Contains(text, got["name"].(string)) {
+			t.Errorf("%s of %v has the text %q", want["action"], got["name"], text)
+		}
 		if got["change"] != string(core.ChangeOf(want["action"].(string))) {
 			t.Errorf("%s has the change %v", want["action"], got["change"])
 		}
