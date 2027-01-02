@@ -333,11 +333,11 @@ func (c *auditDone) told() {
 				switch {
 				case r.about(en) && slices.Contains(strings.Fields(t.acts[col]), en[0]),
 					r.about(en) && tells && (hasMember(diffs[i], member) || diffs[i] == nil && (c.private || slices.Contains(noDiff, en[0]))),
-					r.about(en) && (member == "folder" || member == "parent") && hasMember(diffs[i], "area"),                     // from one area to the other: not where there, on purpose
-					r.about(en) && r.op == "+" && col == "uid",                                                                   // the entry has it as what it is about
-					r.about(en) && r.op == "+" && member == "area" && diffs[i] != nil,                                            // only what is in Shared is told
-					r.about(en) && (r.table == "users" || r.table == "service_accounts") && r.op == "+",                          // without the name and with the role; being active goes without saying
-					r.table == "alert_rules" && r.op == "+" && col == "folder_id" && c.value(r.table, col, r.now[col]) == "root", // only files have another
+					r.about(en) && (member == "folder" || member == "parent") && hasMember(diffs[i], "area"),                                                                           // from one area to the other: not where there, on purpose
+					r.about(en) && r.op == "+" && col == "uid",                                                                                                                         // the entry has it as what it is about
+					r.about(en) && r.op == "+" && member == "area" && diffs[i] != nil,                                                                                                  // only what is in Shared is told
+					r.about(en) && r.op == "+" && slices.Contains([]string{"users.display_name", "users.active", "service_accounts.name", "service_accounts.active"}, r.table+"."+col), // being active goes without saying
+					r.table == "alert_rules" && r.op == "+" && col == "folder_id" && c.value(r.table, col, r.now[col]) == "root",                                                       // only files have another
 					carries && (carried == "" || diffs[i] == nil):
 					ok = true
 				case carries:
@@ -345,7 +345,7 @@ func (c *auditDone) told() {
 					ok = ok || slices.Contains(list, any(r.name)) || r.now["deleted_at"] != nil
 				}
 			}
-			if !ok && !(r.op == "+" && col == "parent_id" && r.now["owner_id"] != nil) {
+			if !ok && (r.op != "+" || col != "parent_id" || r.now["owner_id"] == nil) {
 				tell("%s: no entry tells of %s, which was %v and is %v", r, col, c.value(r.table, col, r.was[col]), c.value(r.table, col, r.now[col]))
 			}
 		}
@@ -375,7 +375,7 @@ func (c *auditDone) things(en []string) (was, now map[string]any) {
 				if v, ok := j[col]; ok && member == "" {
 					m, _ := v.(map[string]any)
 					maps.Copy(*doc, m)
-				} else if ok && !(v == nil && (*doc)[member] != nil) {
+				} else if ok && (v != nil || (*doc)[member] == nil) {
 					(*doc)[member] = c.value(r.table, col, v)
 				}
 			}
@@ -426,7 +426,7 @@ func (c *auditDone) patch(en []string, ops []any, tell func(string, ...any)) {
 		}
 	}
 	for k, v := range now { // what the spec has, and what is gone
-		if slices.Contains(what, k) && !same(got[k], v) && !(nothing(got[k]) && nothing(v)) {
+		if slices.Contains(what, k) && !same(got[k], v) && (!nothing(got[k]) || !nothing(v)) {
 			tell("the diff of %s says that %s is %v, and it is %v", en[0], k, got[k], v)
 		}
 	}
