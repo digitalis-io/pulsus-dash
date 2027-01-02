@@ -14,6 +14,7 @@ import { colour, seriesPalette, sequentialRamp, size } from '../../styles/tokens
 import { bucketScale } from './bucketScale';
 import { barStats } from './summary';
 import { brushSnapUnit } from './columns';
+import { forgetValueBands } from './draw';
 import { Canvas2DEngine, ChartUnsupportedError, MAX_SERIES } from './Canvas2DEngine';
 import { withAlpha, themeColours } from './palette';
 import { lightOf } from './statGround';
@@ -291,6 +292,25 @@ describe('engine', () => {
     pointer(h.canvas, 'pointerenter', 400, 100);
     h.flush();
     expect(h.hover.at(-1)?.rows).toHaveLength(1);
+  });
+
+  it('a pointer at rest is at another time once the labels have their font and the plot is narrower', () => {
+    const t0 = 1_000_000;
+    const ts = Array.from({ length: 101 }, (_, i) => t0 + i * 1_000);
+    const h = harness(Canvas2DEngine);
+    show(h, LINE_NONE, seriesData(seriesFrame(K(1), ts, ts)), { fromMs: t0, toMs: t0 + 100_000 });
+    h.flush();
+    pointer(h.canvas, 'pointerenter', 400, 100);
+    h.flush();
+    const was = { tMs: h.hover.at(-1)?.tMs ?? 0, x: h.a11y.at(-1)?.plot.x ?? Infinity };
+    for (const ctx of [h.layer(), h.visible()]) {
+      forgetValueBands(ctx);
+      ctx.measureText = (s) => ({ width: 20 * s.length }) as TextMetrics;
+    }
+    h.canvas.dispatchEvent(new Event('contextrestored'));
+    h.flush();
+    expect(h.a11y.at(-1)?.plot.x).toBeGreaterThan(was.x);
+    expect(h.hover.at(-1)?.tMs).toBeLessThan(was.tMs);
   });
 
   it('stat: the formatted value, — for NaN, and the summary', () => {
