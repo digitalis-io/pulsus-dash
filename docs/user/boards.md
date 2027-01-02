@@ -606,7 +606,8 @@ or fewer it comes with the panel's other tools, when you point at the panel. Pre
   others are one last part, **Other (402)**, and the total stays right. A chart of several stacks, on two axes, up and down, or in groups by
   override, has one for each, such as **Other (20), right axis**, and values below zero have their own, **Other (30), negative**. Lines that
   an override takes out of the stack are left out without one. A table goes by its first column of values.
-- **All**: a chart draws 500 at most, and the button then says **500 of 1,200**. Bar charts, bar gauges and tables have them all.
+- **All**: a chart draws 500 at most, and the button then says **500 of 1,200**. Bar gauges and tables have them all, and a bar chart draws as many as fit and says so
+  below it.
 - **Range**, on lines that aren't stacked: a band from the highest to the lowest value of all series at each moment, with their average as the
   strong line in it. The card, the legend and the table have those three. Lines of two axes, and lines drawn upside down, have bands of their
   own. Where the panel or an override stacks any lines there is no Range: a panel saved with it shows all.

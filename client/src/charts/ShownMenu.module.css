@@ -56,6 +56,7 @@
 
 @container bars-note (max-width: 150px) {
   .menu {
+    flex: none;
     width: var(--size-target-min);
     padding: 0;
   }

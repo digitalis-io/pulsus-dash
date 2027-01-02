@@ -9,6 +9,7 @@ export const BOARDS_API = '/api/dash/v1/boards';
 export interface PanelInput {
   id: string;
   title: string;
+  description?: string;
   text: string;
   grid: [number, number, number, number];
   /** The panel's `vis` (its kind, and `options` such as a bar chart's); absent = `{ kind: 'auto' }`. */
@@ -24,6 +25,7 @@ export interface PanelInput {
 export const panelSpec = (p: PanelInput) => ({
   id: p.id,
   title: p.title,
+  ...(p.description === undefined ? {} : { description: p.description }),
   grid: { x: p.grid[0], y: p.grid[1], w: p.grid[2], h: p.grid[3] },
   ...(p.queries === undefined
     ? {

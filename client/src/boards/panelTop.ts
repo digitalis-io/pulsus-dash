@@ -20,7 +20,15 @@ import {
   SIDES,
 } from '../vis/madeUp';
 import { sumAt } from '../vis/sides';
-import { seriesSide, standingsOf, styleFor, styleOf, type Standing } from '../vis/style';
+import {
+  hasOwnStyles,
+  plainOf,
+  seriesSide,
+  standingsOf,
+  styleFor,
+  styleOf,
+  type Standing,
+} from '../vis/style';
 import { t } from '../i18n/t';
 import type { PanelView } from './panelRun';
 import { shownMarks } from './panelMarks';
@@ -240,8 +248,23 @@ function topView(v: FrameView, kept: readonly string[]): FrameView {
       return { ...otherNamed(sumAt(mine, takes), n), key: otherKey(i), name };
     }),
   ];
-  const id = `top ${parts.map((p) => `${p.stack} ${p.words.join()}`).join('|')} ${[...kept].sort().join(' ')}`;
-  return changedView(v, { id, of }, withParts(spec, parts));
+  const id = `top ${parts.map((p) => `${p.stack} ${p.words.join()} ${String(p.n)}`).join('|')} ${[...kept].sort().join(' ')}`;
+  const next = withParts(spec, parts);
+  const now = [...kept, ...parts.map((_, i) => otherKey(i))];
+  return changedView(v, { id, of }, hasLeft(spec, [...at.keys()]) ? stayPlain(next, now) : next);
+}
+
+const hasLeft = (spec: VisSpec, keys: readonly string[]): boolean =>
+  keys.some((key) => seriesSide(spec, key) === 'left');
+
+/** `spec` of a chart that had lines on the left and has `keys` now: without any there, those on the right stay as plain as they were. */
+function stayPlain(spec: VisSpec, keys: readonly string[]): VisSpec {
+  if (spec.kind !== 'line' || hasLeft(spec, keys)) return spec;
+  const plain = plainOf(styleOf(spec));
+  // As the panel's where no line has a style of its own, so that it still counts as such a panel.
+  if (!hasOwnStyles(spec)) return { ...spec, style: plain };
+  const own = keys.map((key) => [key, { own: plain, ...spec.seriesStyle?.[key] }] as const);
+  return { ...spec, seriesStyle: { ...spec.seriesStyle, ...Object.fromEntries(own) } };
 }
 
 /** What is said of one of several that became one: its unit, not what its single values show in place of a number. */

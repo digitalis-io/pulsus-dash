@@ -368,6 +368,13 @@
   inset-inline-end: 100%;
 }
 
+/* In the narrowest panel it is as small as a tool, and no smaller. */
+@container bars-note (max-width: 150px) {
+  .headEnd {
+    flex: none;
+  }
+}
+
 /* With few series it comes and goes with the tools. */
 .headEnd[data-head-end='quiet'] {
   position: absolute;
