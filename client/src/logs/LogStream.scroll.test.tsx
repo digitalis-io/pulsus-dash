@@ -131,7 +131,16 @@ const advance = (ms: number): void => {
 function pointer(
   type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
   y: number,
-  o: { kind?: string; target?: Element; buttons?: number; x?: number } = {},
+  o: {
+    kind?: string;
+    target?: Element;
+    buttons?: number;
+    x?: number;
+    /** When the finger was there, if the page hears of it only later. */
+    at?: number;
+    /** The moves that the browser gives as this one: y and when. */
+    of?: readonly (readonly [y: number, at: number])[];
+  } = {},
 ): void {
   const e = new PointerEvent(type, {
     clientX: o.x ?? 400,
@@ -144,6 +153,13 @@ function pointer(
     bubbles: true,
     cancelable: true,
   });
+  const at = (ev: PointerEvent, t: number): PointerEvent =>
+    Object.defineProperty(ev, 'timeStamp', { value: t });
+  at(e, o.at ?? performance.now());
+  const { of } = o;
+  if (of !== undefined)
+    e.getCoalescedEvents = () =>
+      of.map(([cy, t]) => at(new PointerEvent(type, { clientY: cy, pointerId: 7 }), t));
   act(() => {
     (o.target ?? viewport()).dispatchEvent(e);
   });
@@ -356,6 +372,72 @@ describe('unit:log-scroll-input', () => {
     expect(line.scrollTop).toBe(100);
     expect(pos()).toEqual({ index: 0, offset: 30 });
     pager.dispose();
+  });
+
+  /** How far a list goes on after the finger's lift; `late`: how the page hears of the moves. */
+  const flung = (late: (t0: number) => void): number => {
+    const m = mount();
+    act(() => {
+      m.handle().scrollToIndex(1_000);
+    });
+    late(performance.now());
+    frames(1);
+    const start = px();
+    frames(200);
+    const gone = px() - start;
+    m.unmount();
+    return gone;
+  };
+
+  it('a fling has the speed of the finger, however late the page hears of it (T26-063)', () => {
+    // Down, at rest for 300 ms, then 200 px up within 40 ms, and lifted 5 ms on.
+    const path = [1, 2, 3, 4].map((k) => [500 - 50 * k, 300 + 10 * k] as const);
+    const inTime = flung((t0) => {
+      pointer('pointerdown', 500);
+      advance(300);
+      for (const [y, t] of path) {
+        advance(10);
+        pointer('pointermove', y, { at: t0 + t });
+      }
+      advance(5);
+      pointer('pointerup', 300);
+    });
+    expect(inTime).toBeGreaterThan(1_000);
+    const near = (gone: number): void => {
+      expect(Math.abs(gone / inTime - 1)).toBeLessThan(0.05);
+    };
+    // The page is busy before it hears of the lift.
+    near(
+      flung((t0) => {
+        pointer('pointerdown', 500);
+        advance(300);
+        for (const [y, t] of path) {
+          advance(10);
+          pointer('pointermove', y, { at: t0 + t });
+        }
+        advance(400);
+        pointer('pointerup', 300, { at: t0 + 345 });
+      }),
+    );
+    // It hears of everything at once, and of the moves as one.
+    near(
+      flung((t0) => {
+        pointer('pointerdown', 500, { at: t0 });
+        advance(900);
+        pointer('pointermove', 300, { at: t0 + 340, of: path.map(([y, t]) => [y, t0 + t]) });
+        pointer('pointerup', 300, { at: t0 + 345 });
+      }),
+    );
+  });
+
+  it('a finger that rests before it lifts flings nothing, also when the page is late', () => {
+    const gone = flung((t0) => {
+      pointer('pointerdown', 500, { at: t0 });
+      advance(900);
+      pointer('pointermove', 300, { at: t0 + 40 });
+      pointer('pointerup', 300, { at: t0 + 400 });
+    });
+    expect(gone).toBe(0);
   });
 
   it('a wheel over a nested scroller stops a running fling (T26-063)', async () => {
