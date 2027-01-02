@@ -266,6 +266,42 @@ describe('unit:audit-exactly', () => {
       ],
       ['Area: from personal to shared', 'Parent: from personal to infra'],
     ],
+    [
+      'a board of many panels: where it is first, whatever is left out',
+      'board.create',
+      [
+        {
+          op: 'add',
+          path: '',
+          value: { panels: Array.from({ length: 30 }, (_, i) => ({ title: `P${String(i)}` })) },
+        },
+        { op: 'add', path: '/folder', value: 'payments' },
+      ],
+      [
+        'In the folder payments',
+        ...Array.from({ length: 19 }, (_, i) => `Panels › ${String(i + 1)} › title: P${String(i)}`),
+        'and 11 more',
+      ],
+    ],
+    [
+      'a rule that starts paused',
+      'alert_rule.import.create',
+      [
+        { op: 'add', path: '', value: { title: 'Lag' } },
+        { op: 'add', path: '/paused', value: true },
+      ],
+      ['Starts paused', 'Title: Lag'],
+    ],
+    [
+      'a rule that is back at the top, and runs',
+      'alert_rule.restore',
+      [
+        { op: 'replace', path: '/title', value: 'Lag' },
+        { op: 'replace', path: '/folder', value: 'root' },
+        { op: 'replace', path: '/paused', value: false },
+      ],
+      ['At the top of Shared', 'Runs again', 'Title is now Lag'],
+    ],
     ['two values that aren’t old and new', 'secret.set', { tags: ['a', 'b'] }, ['Tags: a, b']],
     ['a diff without a part', 'sign_in.off', {}, ['The log has nothing more about it.']],
     ['no diff', 'board.delete', undefined, ['The log has nothing more about it.']],

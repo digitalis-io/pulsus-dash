@@ -117,11 +117,26 @@ interface Op {
   readonly value?: unknown;
 }
 
+/** What the entry of something new, or brought back, tells beside its document. */
+const BESIDE: Readonly<Record<string, (v: unknown) => string>> = {
+  '/folder': (v) =>
+    v === 'root' || v === 'personal'
+      ? tau(v === 'root' ? 'atTop.shared' : 'atTop.personal')
+      : tau('inFolder', { folder: String(v) }),
+  '/paused': (v) => tau(v === true ? 'startsPaused' : 'runsAgain'),
+};
+
 /** A JSON Patch. A `test` of the same place says what was there. */
 function ofPatch(ops: readonly Op[], of: Of, when: When): string[] {
   const was = new Map(ops.filter((o) => o.op === 'test').map((o) => [o.path, o.value]));
   const changed = new Set(ops.filter((o) => o.op !== 'test').map((o) => o.path));
-  return ops.flatMap((o) => {
+  // What was done besides stands behind the document in the log, where a long one would hide it.
+  const isBeside = (o: Op): boolean => Object.hasOwn(BESIDE, o.path);
+  const isNew = /\.(create|restore)$/.test(of.action);
+  const inOrder = isNew ? [...ops.filter(isBeside), ...ops.filter((o) => !isBeside(o))] : ops;
+  return inOrder.flatMap((o) => {
+    const say = isNew && o.op !== 'test' ? own(BESIDE, o.path) : undefined;
+    if (say !== undefined) return [say(o.value)];
     const path = pathOf(o.path);
     const isWhole = path.length === 0;
     const what = nameOf(path);

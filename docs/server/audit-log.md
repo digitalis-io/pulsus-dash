@@ -26,7 +26,7 @@ An entry needs a diff that is valid JSON and that `jsonb` takes: no `\u0000`, no
 | `resource_kind`, `resource_id` | What it is about, by uid, or by id for a kind without one |
 | `subject_id` | The thing's own id, for **boards, folders, contact points and saved queries**. Their uid can go to another thing after they are deleted; the id can't. `*.uid.free` has the id of the one that gave the uid up. Null for every other kind, and in entries from before [migration 57](database.md#schema-migration-57) |
 | `subject_version` | The version of a board that the change made: `board.create`, `.update` and `.restore`. Null for any other action |
-| `diff` | A JSON Patch, or for some actions an object. What is done in a Personal area has that of Shared ([ADR-0106](../../designs/adr/0106-the-audit-log-tells-everything-to-administrators.md)); entries from before have none |
+| `diff` | A JSON Patch, or for some actions an object. What is done in a Personal area has that of Shared ([ADR-0106](../../designs/adr/0106-the-audit-log-tells-everything-to-administrators.md)); entries from before have none. Entries from before 2 January 2027 (#1038) don't say in which folder a board was made, nor that a rule started paused or in a folder: that they say nothing of it means nothing |
 | `request_id` | The request |
 | `prev_hash`, `hash` | The chain |
 | `reason`, `on_behalf_of` | Nothing writes them |
@@ -236,7 +236,7 @@ First it tries the step in every way that must leave nothing: by somebody who ma
 **What it doesn't see:**
 
 - a change that no step, command or server makes in the test: a route that changes something only with a certain body needs a step for it;
-- the members that `auditAlso` has without a check, such as which routes of the notification policy changed, and columns in `rest`: a writer's own test has to hold them;
+- the members that `auditAlso` has without a check, and columns in `rest`, but for what lists show of a board or a rule (title, tags, kind), which is held to the newest version: a writer's own test has to hold them. `TestPolicyAudit` holds which routes and inhibition rules changed, `TestSilenceEndWindowOrAll` what was ended of a silence;
 - what isn't told on purpose: e-mail addresses, and what rules of the redaction policy look for;
 - `TRUNCATE` and dropped partitions, which fire no row trigger;
 - the first `migrate`: it makes the organisation and its tenant before anybody can read a log, and leaves no entry.
