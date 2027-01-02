@@ -370,7 +370,8 @@ describe('unit:traces-find-page', () => {
     expect(
       await screen.findByText(/chooses its steps in a way that can be found, but not counted/),
     ).toBeInTheDocument();
-    expect(screen.getByText('900 requests')).toBeInTheDocument();
+    // The picture is another read, which may answer after the list was refused.
+    expect(await picture().findByText('900 requests')).toBeInTheDocument();
   });
 
   it('what nothing fits is said, and a long time waits until somebody asks', async () => {

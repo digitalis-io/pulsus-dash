@@ -1,6 +1,6 @@
 // unit:logs-open (T07-042, T09-030): nothing has to be chosen first. The page opens with the lines of everything, and what a
 // person does at once waits for that query.
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/types';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
@@ -260,9 +260,13 @@ describe('unit:logs-open', () => {
     await waitFor(() => {
       expect(s.router.state.location.pathname).toMatch(/rules\/new$/);
     });
-    expect(
-      await screen.findByText(/^Without edge, about 40 % of the log data/),
-    ).toBeInTheDocument();
+    // The page of logs says the same, and still stands for a moment when the address has changed.
+    const editor = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-rule-editor]');
+      if (el === null) throw new Error('no rule editor yet');
+      return el;
+    });
+    expect(within(editor).getByText(/^Without edge, about 40 % of the log data/)).toBeVisible();
   });
 
   /** The same query, another time. */

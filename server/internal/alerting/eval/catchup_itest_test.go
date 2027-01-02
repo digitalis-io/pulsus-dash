@@ -83,22 +83,20 @@ func TestLeaderCatchupWritesPaused(t *testing.T) {
 				return valueA(nil, at)
 			}}
 			hook := &fencedHook{}
-			a := e.start(t, nodeOpts{src: src, fenced: func(d leader.FencedDB) leader.FencedDB { hook.inner = d; return hook }})
+			rl := &reloads{}
+			a := e.start(t, nodeOpts{src: src, reader: rl.wrap, fenced: func(d leader.FencedDB) leader.FencedDB { hook.inner = d; return hook }})
 			a.waitCommit(id, T0)
 			var failing atomic.Bool
 			failing.Store(true)
 			hook.set(func(int) error {
 				if failing.Load() {
+					time.Sleep(50 * time.Millisecond) // the test sees the call before the evaluator sees it fail
 					return errors.New("writes paused (test)")
 				}
 				return nil
 			}, false)
-			// Each step is 2 s past its tick: past the 1 s retry of a failed commit even when the
-			// clock moved before the evaluator handled the failure.
 			for _, at := range []time.Time{T1.Add(2 * time.Second), T2.Add(2 * time.Second)} {
-				n := hook.calls()
-				e.clock.Set(at)
-				waitFor(t, 10*time.Second, "a failed write", func() bool { return hook.calls() > n })
+				e.failWrite(t, hook, rl, at)
 			}
 			failing.Store(false)
 			e.clock.Set(T0.Add(72 * time.Second))

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -429,6 +430,41 @@ func (h *fencedHook) set(before func(n int) error, twice bool) {
 	h.mu.Lock()
 	h.before, h.twice = before, twice
 	h.mu.Unlock()
+}
+
+// reloads counts a node's reads of its rules' marks: a term makes one for a rule whose commit
+// failed, after it has dealt with the failure.
+type reloads struct {
+	eval.Reader
+	n atomic.Int64
+}
+
+func (r *reloads) wrap(rd eval.Reader) eval.Reader { r.Reader = rd; return r }
+
+func (r *reloads) ReadOrg(ctx context.Context, org core.OrgID, fn func(context.Context, eval.OrgReader) error) error {
+	return r.Reader.ReadOrg(ctx, org, func(ctx context.Context, or eval.OrgReader) error { return fn(ctx, reloadsOrg{or, r}) })
+}
+
+type reloadsOrg struct {
+	eval.OrgReader
+	r *reloads
+}
+
+func (o reloadsOrg) RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
+	o.r.n.Add(1)
+	return o.OrgReader.RuleEvalMarks(ctx, ids)
+}
+
+// failWrite sets the clock to at and waits until the write of the tick due then has failed and the
+// evaluator has dealt with it. The rule's retry waits for 1 s of the clock from the time the
+// failure is dealt with, and this clock stands still between two calls: moved on between the write
+// and that, it would stand before the retry for good.
+func (e *ienv) failWrite(t *testing.T, hook *fencedHook, rl *reloads, at time.Time) {
+	t.Helper()
+	calls, read := hook.calls(), rl.n.Load()
+	e.clock.Set(at)
+	waitFor(t, 10*time.Second, "a failed write", func() bool { return hook.calls() > calls })
+	waitFor(t, 10*time.Second, "the reload after it", func() bool { return rl.n.Load() > read })
 }
 
 // q is a one-value text query as the superuser.
