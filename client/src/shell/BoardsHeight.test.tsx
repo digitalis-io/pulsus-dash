@@ -37,7 +37,7 @@ beforeEach(() => {
   // Nothing else here has a place.
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return this.hasAttribute('data-tree-area')
-      ? new DOMRect(0, 100, 200, drawn())
+      ? new DOMRect(0, 100 - groups().scrollTop, 200, drawn())
       : new DOMRect(0, 0, 0, 0);
   });
   globalThis.ResizeObserver = class {
@@ -132,6 +132,37 @@ describe('unit:boards-height', () => {
       for (const told of seen) told();
     });
     expect(edge).toHaveAttribute('aria-valuenow', '500');
+  });
+
+  it('a drag that begins while the whole menu is scrolled keeps the line under the pointer', async () => {
+    const { edge } = await open();
+    groups().scrollTop = 40;
+    // The line is at 260. With a height of the boards' own the menu is at its top again: they begin at 100.
+    fireEvent.pointerDown(edge, { button: 0, clientY: 264 });
+    fireEvent.pointerMove(edge, { clientY: 274 });
+    expect(own()).toBe('170');
+    groups().scrollTop = 0;
+    fireEvent.pointerMove(edge, { clientY: 294 });
+    fireEvent.pointerUp(edge, { clientY: 294 });
+    expect(kept()).toBe(190);
+  });
+
+  it('where nothing can move there is no line, and a drag ends with it', async () => {
+    const { edge } = await open();
+    const line = () => screen.queryByRole('separator', { name: 'Height of the boards' });
+    const resize = (to: number): void => {
+      room = to;
+      act(() => {
+        for (const told of seen) told();
+      });
+    };
+    pull(edge, 60);
+    expect(own()).toBe('260');
+    resize(252);
+    expect(line()).toBeNull();
+    expect([own(), kept()]).toEqual([null, null]);
+    resize(253);
+    expect(line()).toBeInTheDocument();
   });
 
   it('the collapsed menu has neither, and it is back with the menu', async () => {

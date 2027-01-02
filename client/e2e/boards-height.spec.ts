@@ -1,6 +1,7 @@
 /** `e2e:boards-height` (IA-021): the line under the boards in the menu, by pointer and by keys, on the stub. */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  AREAS,
   dragOver,
   dragTo,
   flat,
@@ -120,6 +121,38 @@ test.describe('e2e:boards-height', () => {
     await expect.poll(() => heightOf(page)).toBe(most);
   });
 
+  test('taken while the menu is scrolled as a whole, the line stays under the pointer', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await openTree(page, '/t/demo/boards');
+    const scrolled = await menu(page)
+      .locator('[data-sidebar-groups]')
+      .evaluate((e) => {
+        e.scrollTop = 20;
+        return e.scrollTop;
+      });
+    expect(scrolled).toBe(20);
+    const from = (await box(edge(page))).y;
+    for (const by of [26, 60]) {
+      if (by === 26) await pull(page, by);
+      else await page.mouse.move((await box(edge(page))).x + 60, from + 3 + by);
+      await expect
+        .poll(async () => Math.abs((await box(edge(page))).y - from - by))
+        .toBeLessThan(1.1);
+    }
+    await page.mouse.up();
+    expect(Math.abs((await box(edge(page))).y - from - 60)).toBeLessThan(1.1);
+  });
+
+  test('a window with no room to move it has no line', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 400 });
+    await openTree(page, '/t/demo/boards');
+    await expect(edge(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await expect(edge(page)).toBeVisible();
+  });
+
   test('the edge takes no press from the last row or from the entry below it', async ({ page }) => {
     await openTree(page, '/t/demo/boards');
     for (const own of [false, true]) {
@@ -209,4 +242,32 @@ test('e2e:boards-height a row is dragged into a folder, and the list scrolls for
   await expect.poll(() => area(page).evaluate((e) => e.scrollTop)).toBeGreaterThan(30);
   await page.mouse.up();
   await expect(item(page, 'Archive')).toBeVisible();
+});
+
+test('e2e:boards-height Personal opened and closed leaves the height and the line where they are', async ({
+  page,
+}) => {
+  await seedTree(page, AREAS);
+  await openTree(page, '/t/demo/boards');
+  await edge(page).focus();
+  for (const key of ['End', 'Home']) {
+    await page.keyboard.press(key);
+    await expect
+      .poll(() => heightOf(page))
+      .toBe(
+        Number(await edge(page).getAttribute(key === 'End' ? 'aria-valuemax' : 'aria-valuemin')),
+      );
+    const before = [await heightOf(page), (await box(edge(page))).y];
+    const personal = item(page, 'Personal');
+    const was = await personal.getAttribute('aria-expanded');
+    for (const now of [was === 'true' ? 'false' : 'true', was]) {
+      // Its own row, clear of the ⓘ in its middle; the copy at the lower edge only leads to it.
+      await rowOf(page, 'Personal').scrollIntoViewIfNeeded();
+      await rowOf(page, 'Personal').click({ position: { x: 50, y: 14 } });
+      await expect(personal).toHaveAttribute('aria-expanded', now ?? '');
+      await page.waitForTimeout(400);
+      expect([await heightOf(page), (await box(edge(page))).y]).toEqual(before);
+    }
+    await edge(page).focus();
+  }
 });

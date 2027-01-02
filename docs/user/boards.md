@@ -25,7 +25,7 @@ switches. The width is kept in this browser.
 the entries below them scroll in what is left; **Admin**, the data source and **Collapse sidebar** stay where they are. A double click on the line
 goes back to the usual height. With the keyboard, go to the line with Tab: **↑** and **↓** move it (with Shift in bigger steps), **Home** and
 **End** make the list as low or as high as it can be, and **Enter** goes back. The height is kept in this browser. A lower window shows less of it, and
-all of it again once it is higher. The collapsed sidebar and the phone's menu have no such line.
+all of it again once it is higher. The collapsed sidebar, the phone's menu and very low windows have no such line.
 
 **On a phone** the page has the whole screen. The button at the top left opens the menu over it; choosing a page, a tap beside the
 menu or its **✕** closes it.

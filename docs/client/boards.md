@@ -56,7 +56,7 @@ widget never reaches anything on this page.
   and `[data-sidebar-rest]`, all entries below it, scrolls by itself. The style holds it between three rows and what leaves the entries below
   five (`--rest-least`), so a lower window hides neither; the height itself stays as it was chosen, and `null` is the usual one. The edge measures the
   same bounds for its values. A current entry that `[data-sidebar-rest]` cuts draws its own fill instead of the sliding one.
-  The collapsed rail and the phone's sheet have neither.
+  The collapsed rail and the phone's sheet have neither, and a window too low to change anything (about 420 px) has no line.
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
   Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
   so a folder the user closed stays closed. Its row is then `due`: once it is in the page, scrolled to the middle
