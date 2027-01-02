@@ -76,6 +76,21 @@ One server at a time sends, whichever gets to it first: `POST /v1/logs` (OTLP, p
 
 Entries have the time at which they were written. One that is more than a minute ahead of the database's clock gets the time of sending, and its own stays in `at`: a rule would look past it otherwise.
 
+## Alert rules
+
+[audit-copy-rules.yaml](audit-copy-rules.yaml) has two rules, ready to import: **Alerts › Rules › Import**. They come in paused, in the top folder and for the team `operations`; change that and the limits as you like, and turn them on.
+
+| Rule | Fires | Until |
+|---|---|---|
+| A board was deleted (`audit-board-deleted`) | within about a minute, once for each board and person: the label `name` is the board, `who` the person | 5 minutes after |
+| Many refused sign-ins (`audit-refused-sign-ins`) | when more than 20 sign-ins were refused within 5 minutes, at all servers together. Refused ones are summed up every minute, so it takes 2 to 3 minutes | there are 20 or fewer |
+
+- They look at the tenant of the rules' own logs, so `audit_copy.tenant` and `audit_copy.database` have to be the same.
+- A rule looks back 5 minutes and no further: what arrives later, after the source was away, sets off nothing.
+- The Personal boards that are deleted with a person are one entry of their own, `user.boards_delete`, and not in the first rule.
+- A line that comes twice counts twice, so the second rule can fire a little early.
+- Neither the copy nor an alert that fires or ends writes an entry, so a rule can't set itself off. But acknowledging does: in a rule over **all** entries whose receiver acknowledges by itself, leave those out with `change!="alert"`.
+
 ## When it doesn't arrive
 
 **A copy that stands still looks like a quiet night:** no lines, and no alert. So set an alarm on these, which each server has on its [admin listener](../server/alerting-status.md#the-admin-listener):

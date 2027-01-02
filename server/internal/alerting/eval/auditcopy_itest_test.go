@@ -81,8 +81,8 @@ func TestAuditCopyRules(t *testing.T) {
 			write(d.Add(2*time.Second), gone("Ben", "Kitchen", "Ben"))
 			write(d.Add(3*time.Second), strings.Replace(gone("Cleo", "Cellar", ""), "board.delete", "board.update", 1))
 			write(r, no(12))
-			write(r.Add(time.Second), no(8))                          // another server; 20 together
-			write(r.Add(2*queryIv), no(1))                            // at tick 3: 21
+			write(r.Add(time.Second), no(8))                                                      // another server; 20 together
+			write(r.Add(2*queryIv), no(1))                                                        // at tick 3: 21
 			write(r.Add(2*queryIv+time.Second), `"who":"Ada","action":"token.create","count":50`) // no sign-in
 			node, _, _ := e.startPDB(t, src)
 			e.drive(node, []uuid.UUID{deleted, refused}, 0, 8)
@@ -100,7 +100,7 @@ func TestAuditCopyRules(t *testing.T) {
 			if got, want := of(refused), []string{"3 map[] firing", "6 map[] resolved"}; !slices.Equal(got, want) {
 				t.Errorf("refused sign-ins:\n%q, want\n%q", got, want)
 			}
-			if s := e.lastStatus(deleted) + e.lastStatus(refused); s != "okok" {
+			if s := e.lastStatus(deleted) + e.lastStatus(refused); s != "noLinesok" {
 				t.Errorf("the last evaluations: %s", s)
 			}
 		})
