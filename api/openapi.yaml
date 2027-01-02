@@ -1378,6 +1378,16 @@ paths:
         '413': { description: Request body over 1 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '429': { description: 'Another check is running on this server (hint.reason audit.check.busy)', headers: { Retry-After: { description: 'Seconds', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or a read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/audit/copy:
+    get:
+      operationId: getAuditCopy
+      summary: 'How the copy of the audit log at a PulsusDB goes'
+      tags: [audit]
+      description: 'Whether the servers send each entry to a PulsusDB too (audit_copy, ENT-019), how far that is, and why it stands still if it does. It never says where the copy goes. Hand-written handler; excluded from server generation.'
+      x-permission: audit.read
+      responses:
+        '200': { description: 'How it goes', content: { application/json: { schema: { $ref: '#/components/schemas/AuditCopy' } } } }
+        '503': { description: 'Configuration store unavailable, or the read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/audit/{id}:
     get:
       operationId: getAuditEntry
@@ -5427,6 +5437,21 @@ components:
         unclear: { allOf: [ { $ref: '#/components/schemas/AuditSome' } ], description: 'Entries of a release before whose hash doesn''t fit what they say, which may be only because a number was sent in another spelling than the database keeps: nobody can tell whether they are as they were written. Absent for none' }
         late: { allOf: [ { $ref: '#/components/schemas/AuditSome' } ], description: 'Entries with a hash as the release before wrote it, more than 7 days after this one began to write. Right if that release ran then; else somebody put them in or changed them. Absent for none' }
         broken: { $ref: '#/components/schemas/AuditBreak' }
+    AuditCopy:
+      type: object
+      additionalProperties: false
+      required: [on]
+      properties:
+        on: { type: boolean, description: 'The server that answers sends a copy. If not, there is nothing else here' }
+        copiedTo: { type: string, format: date-time, description: 'The time of the last entry that was sent or skipped: nothing before it waits. Absent while nothing was written since the copy began; what was written before that is never sent' }
+        waiting: { $ref: '#/components/schemas/AuditCopyWaiting' }
+        failingSince: { type: string, format: date-time, description: 'Since when nothing could be sent; absent while nothing fails. The servers go on trying' }
+        reason:
+          type: string
+          enum: [away, slow, busy, denied, address, refused, mask, other]
+          description: 'Why. away: the PulsusDB can''t be reached. slow: it doesn''t answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn''t take log lines. refused: it refuses the entries. mask: an entry can''t be masked, as the redaction policy can''t be used. other: a fault of the servers or their database'
+        skipped: { type: integer, format: int64, description: 'How many entries were never sent since the copy began, as they were older than audit_copy.max_age or the PulsusDB refused them; absent for none. Of very many at once it is the least that it can be' }
+    AuditCopyWaiting: { type: object, additionalProperties: false, required: [count, since], description: 'The entries that are not sent yet; absent without any', properties: { count: { type: integer, format: int64, description: 'How many' }, orMore: { type: boolean, description: 'They were counted only so far' }, since: { type: string, format: date-time, description: 'The time of the oldest' } } }
     AuditSome: { type: object, additionalProperties: false, required: [count, ids], properties: { count: { type: integer, format: int64, description: 'How many in this part' }, ids: { type: array, maxItems: 20, items: { type: string }, description: 'The first 20 of them' } } }
     AuditBreak:
       type: object
@@ -8553,9 +8578,9 @@ components:
       type: object
       additionalProperties: false
       required: [kind, subject, state, since, resolvedAt, delivered, detail]
-      description: 'One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding''s details (fixed keys, string values).'
+      description: 'One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled, audit_copy_behind), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding''s details (fixed keys, string values).'
       properties:
-        kind: { type: string, x-go-type: string, enum: [rule_not_evaluating, evaluation_stalled, no_leader, outbox_stalled, dispatch_stalled, integration_failing, rate_limits_inactive] }
+        kind: { type: string, x-go-type: string, enum: [rule_not_evaluating, evaluation_stalled, no_leader, outbox_stalled, dispatch_stalled, integration_failing, rate_limits_inactive, audit_copy_behind] }
         subject: { type: string }
         state: { type: string, x-go-type: string, enum: [firing, resolved] }
         since: { $ref: '#/components/schemas/EpochMs' }

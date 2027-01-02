@@ -93,7 +93,11 @@ Entries have the time at which they were written. One that is more than a minute
 
 ## When it doesn't arrive
 
-**A copy that stands still looks like a quiet night:** no lines, and no alert. So set an alarm on these, which each server has on its [admin listener](../server/alerting-status.md#the-admin-listener):
+**A copy that stands still looks like a quiet night:** no lines, and no alert. It is said in three places:
+
+- **The audit page** ([for administrators](../user/audit-log.md#the-copy-in-your-logs)) has a line above the list: up to when everything is copied, how many entries wait, since when it fails, why and what to do, and how many were never sent. It has neither the address nor the tenant.
+- **After an hour** the [pipeline watchdog](alerting.md#pipeline-meta-alerts) sends `audit_copy_behind` to the fallback contact point, if there is one, with `since` and `reason`, and says when it is over.
+- **Metrics and the log.** Set an alarm on these, which each server has on its [admin listener](../server/alerting-status.md#the-admin-listener):
 
 | Metric | What it is | Alarm |
 |---|---|---|

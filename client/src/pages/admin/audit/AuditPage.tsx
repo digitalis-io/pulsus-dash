@@ -26,6 +26,7 @@ import { Older } from '../../shared/history/Parts';
 import rows from '../../shared/history/Rows.module.css';
 import styles from './Audit.module.css';
 import { AuditFilters } from './AuditFilters';
+import { COPY, CopyLine } from './CopyLine';
 import { Linked } from './Linked';
 import { AuditRow, type AuditContext } from './AuditRows';
 import { reasonOf } from './auditText';
@@ -80,7 +81,7 @@ export function AuditPage(): JSX.Element {
     // Another time is read by itself.
     if (isByHand || (isTick && was.asked === asked && !isReading)) {
       void refetch();
-      for (const key of [KEPT, ['auditEntry']])
+      for (const key of [KEPT, COPY, ['auditEntry']])
         void queryClient.invalidateQueries({ queryKey: key });
     }
   }, [manualEpoch, refreshEpoch, anchorMs, asked, isReading, refetch, queryClient]);
@@ -177,6 +178,7 @@ export function AuditPage(): JSX.Element {
         {exporting.said}
       </p>
       {keep.line}
+      <CopyLine timeZone={timeZone} />
       {check.result}
       {!canSignOut && <p className={cx(pages['muted'])}>{tau('signInOff')}</p>}
       <div

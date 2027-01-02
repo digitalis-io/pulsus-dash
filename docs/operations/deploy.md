@@ -341,7 +341,7 @@ changes until you make a token**, but for one thing:
 Replicas of both releases serve side by side. **No token can be made while one of the older release runs.** An older replica that comes back, or going back a release, ignores
 tokens: programs that send `X-Pulsus-User` get 401 there, and with sign-in off those that don't are the local administrator.
 
-Migration 60 brings one empty table for the [copy of the audit log](audit-copy.md). Nothing changes until you turn that on, which the older release refuses as a setting: do it once every replica runs this one.
+Migration 60 brings one empty table for the [copy of the audit log](audit-copy.md), and lets the alerting watchdog warn of it. Nothing changes until you turn that on, which the older release refuses as a setting: do it once every replica runs this one.
 
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch

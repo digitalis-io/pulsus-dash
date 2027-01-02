@@ -91,6 +91,16 @@ Somebody who owns the database could write the whole log anew, and it would be u
 
 One check runs at a time on each server. If another is running, try again in a moment.
 
+## The copy in your logs
+
+If the operators have turned it on, each entry is also sent to PulsusDB as a log line, where everybody who may query those logs can read it. A line above the list says how that goes:
+
+- **Everything is copied**, up to which entry. Or how many entries wait, and since when.
+- **Not copied since** a day and time: why, and what to look at. The server goes on trying by itself.
+- **Never copied:** how many entries were too old when they could be sent, or were refused. This log has them all.
+
+If the copy is off, the line says where operators read how to [turn it on](../operations/audit-copy.md).
+
 ## While sign-in is off
 
 What is done then is by "Local user". Entries from a time when sign-in was on keep their names; **Only** with a name in an open row shows what that person did.

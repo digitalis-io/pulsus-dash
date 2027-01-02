@@ -15,6 +15,8 @@ export interface AuditList {
   readonly more: boolean;
 }
 export type AuditCheck = Readonly<S['AuditCheck']>;
+/** How the copy of the log at a PulsusDB goes. */
+export type AuditCopy = Readonly<S['AuditCopy']>;
 export type AuditKept = Readonly<S['RetentionPolicy']>;
 export type AuditAction = S['AuditAction'];
 export type AuditChange = S['AuditChange'];
@@ -76,4 +78,6 @@ export interface AuditApi {
     q: { readonly after?: string | undefined; readonly expect?: string | undefined },
     signal?: AbortSignal,
   ): Promise<AuditCheck>;
+  /** How the copy of the log goes, if the servers send one. */
+  copy(signal?: AbortSignal): Promise<AuditCopy>;
 }

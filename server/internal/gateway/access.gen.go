@@ -54,6 +54,7 @@ var operationAccess = map[string]access{
 	"GET /api/dash/v1/alerting/status":                                                {all: []core.Permission{"alert.rule.read"}, token: tokenAny},
 	"GET /api/dash/v1/annotations":                                                    {all: []core.Permission{"annotation.read"}, token: tokenAny},
 	"GET /api/dash/v1/audit":                                                          {all: []core.Permission{"audit.read"}, token: tokenAny},
+	"GET /api/dash/v1/audit/copy":                                                     {all: []core.Permission{"audit.read"}, token: tokenAny},
 	"GET /api/dash/v1/audit/export":                                                   {all: []core.Permission{"audit.read"}, token: tokenAny},
 	"GET /api/dash/v1/audit/{id}":                                                     {all: []core.Permission{"audit.read"}, token: tokenAny},
 	"GET /api/dash/v1/board-tree":                                                     {all: []core.Permission{"board.read"}, token: tokenAny},

@@ -342,7 +342,7 @@ func TestAuditKeepsSignInGuard(t *testing.T) {
 		before := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_events")
 		for _, on := range []bool{true, false} {
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = CASE WHEN $1 THEN now() END", on)
-			for _, path := range []string{"GET /audit", "GET /audit/" + entries[0].Id, "GET /audit?resource=user:" + e.ada.ID.String(), "POST /audit/check", "GET /audit/export?format=csv"} {
+			for _, path := range []string{"GET /audit", "GET /audit/" + entries[0].Id, "GET /audit?resource=user:" + e.ada.ID.String(), "GET /audit/copy", "POST /audit/check", "GET /audit/export?format=csv"} {
 				method, p, _ := strings.Cut(path, " ")
 				w := httptest.NewRecorder()
 				behind.ServeHTTP(w, httptest.NewRequest(method, "/api/dash/v1"+p, nil))

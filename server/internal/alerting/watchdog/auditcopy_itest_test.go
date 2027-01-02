@@ -36,7 +36,7 @@ func TestWatchdogAuditCopy(t *testing.T) {
 			round(0)
 			e.exec(t, "INSERT INTO audit_export_cursors (org_id, sink, last_at) SELECT bootstrap_org_id, 'pulsusdb', '-infinity' FROM install_state")
 			at := time.Now().Add(-50 * time.Minute).Truncate(time.Second)
-			e.exec(t, "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT bootstrap_org_id, 13, $1, gen_random_uuid(), 'local', 'test', '' FROM install_state", at)
+			e.exec(t, "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT bootstrap_org_id, 13, $1, gen_random_uuid(), 'local', 'test', sha256('x') FROM install_state", at)
 			e.exec(t, "UPDATE audit_export_cursors SET failing_since = $1, last_error = 'the source answers 403'", at.Add(time.Minute))
 			round(0)
 			since := at.Add(-20 * time.Minute)

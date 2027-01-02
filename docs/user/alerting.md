@@ -2621,6 +2621,7 @@ your usual one: another channel or another provider, so a broken Slack token can
 | `dispatch_stalled` | notifications have not been decided for 2 minutes | they are decided again |
 | `integration_failing` | an integration of a contact point failed 3 notifications in a row, or fewer than half of its notifications in the last 15 minutes were delivered | it has been healthy for 10 minutes |
 | `rate_limits_inactive` | your contact points have a [rate limit or email digest](#rate-limits-and-digests) that is not enforced: an older server joined (`deactivated`), or the upgrade has been pending for 10 minutes | every server obeys the limits again |
+| `audit_copy_behind` | the [copy of the audit log](audit-log.md#the-copy-in-your-logs) has waited for more than an hour (your organisation is the installation's first) | nothing has waited that long |
 
 A pipeline notification looks like any other: `alertname` `PipelineHealth`, the label
 `pulsus_meta` with the kind, `severity` `critical` or `warning`, and labels naming what failed

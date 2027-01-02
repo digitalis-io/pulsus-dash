@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.326-rc · 2027-01-02 |
+| **Version** | 1.327-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1432,6 +1432,9 @@ the merge train), nightly (release blocker).
 | `itest:audit-copy-mark`, `itest:audit-copy-migration`, `itest:audit-copy-old-binary` | ENT-019: One server at a time moves the mark, none that has lost the claim; a failure holds all back and is over when the mark moves or nothing is left; migration 60 beside the release before, whose entries are copied | PR | yes |
 | `itest:audit-copy-order`, `itest:audit-copy-catches-up`, `itest:audit-copy-partly` | ENT-019: 2,000 entries of ten writers by three servers, each once and in order; a source that is away, busy, silent, or refuses: all arrives afterwards; lines that it doesn't take are counted and the others never sent again; a 413 is halved, and the batch grows again | PR | yes |
 | `itest:audit-copy-poison` | ENT-019: Three of 500 entries that the source refuses, by each answer: the others arrive once, and the three are skipped, counted and named; the newest waits for another; if all are refused, or the source takes lines again while they are tried, nothing is skipped; an entry that is read alone | PR | yes |
+| `itest:audit-copy-rules` | ENT-019: The file with the two alert rules is imported as it stands; both are evaluated against a source with lines: a deleted board fires once for each board and person, with both names, and ends; 21 refused sign-ins within 5 minutes fire and 20 don't | PR | yes |
+| `itest:audit-copy-state`, `unit:audit-copy-fault`, `unit:audit-copy-line-page` | ENT-019: What an administrator is told of the copy while it is off, has begun, is up to date, fails, goes on and has skipped something; each error has a word of ours, without an address | PR | yes |
+| `itest:watchdog-audit-copy`, `unit:watchdog-audit-copy`, `itest:audit-copy-behind-old-binary` | ENT-019, T16-017: One warning to the fallback contact point after an hour, and its end; a server of the release before sends it, shows it and completes its visits | PR | yes |
 | `unit:audit-sentences` | ENT-019: One fixture of sentences, of every action with a name and without and of refusals of one and of many, holds for the page and for the copy | PR | yes |
 | `itest:audit-copy-max-age`, `itest:audit-copy-clock`, `itest:audit-copy-behind`, `itest:audit-copy-withheld`, `itest:audit-copy-slows-nobody` | ENT-019: 200,000 entries that are too old are skipped in one step, counted and said; entries of a clock that is ahead; how far it is behind in each way of failing; what can't be masked waits; no open transaction, no lock and no slow change while the source is silent | PR | yes |
 | `unit:audit-copy-line`, `unit:otlp-logs` | ENT-019: Each field of a line and no other, no e-mail address; a request byte for byte with one attribute of the resource, and each answer, without the address: only a whole 200 in OTLP's form is one that took the lines | PR | yes |
@@ -2559,3 +2562,4 @@ Meta-testing:
 | 1.324-rc | 2027-01-02 | §7.1 `unit:audit-page`, `itest:audit-export-thing` without what is withheld of Personal areas (ADR-0106); `unit:audit-words` in whose Personal area; `itest:policy-audit` the order |
 | 1.325-rc | 2027-01-02 | §7.1 `itest:audit-export-only-when-configured`, `itest:audit-copy-mark`, `-migration`, `-order`, `-catches-up`, `-max-age`, `-clock`, `-behind`, `-withheld`, `-partly`, `-slows-nobody`, `-old-binary`, `unit:audit-copy-line`, `unit:audit-copy-config`, `unit:otlp-logs`; `itest:audit-every-change` holds the copy against the log |
 | 1.326-rc | 2027-01-02 | §7.1 `itest:audit-copy-poison`, `unit:audit-sentences` (ENT-019) |
+| 1.327-rc | 2027-01-02 | §7.1 `itest:audit-copy-rules`, `itest:audit-copy-state`, `itest:watchdog-audit-copy`, `itest:audit-copy-behind-old-binary`, `unit:audit-copy-fault`, `unit:audit-copy-line-page`, `unit:watchdog-audit-copy` (ENT-019) |

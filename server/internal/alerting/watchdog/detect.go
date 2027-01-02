@@ -108,6 +108,11 @@ func Detect(in OrgInput) []Finding {
 			"state": l.State, "nonCapableMembers": strconv.FormatInt(l.NonCapable, 10)}})
 	}
 
+	// The copy of the audit log (ENT-019): one that stands still looks like a quiet night.
+	if c := in.Copy; !c.Since.IsZero() && now.Sub(c.Since) > AuditCopyAfter {
+		out = append(out, Finding{Key: Key{core.PipelineAuditCopyBehind, subjectOrg}, Detail: map[string]string{"since": stamp(c.Since), "reason": cmp.Or(string(c.Why), "unknown")}})
+	}
+
 	// Integrations: the T16-017 verdict on every enabled integration of a live contact point.
 	for _, i := range in.Integrations {
 		failing, why := core.IntegrationVerdict(i.Consecutive, i.Outcomes, now)

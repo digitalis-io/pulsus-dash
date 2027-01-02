@@ -1,4 +1,4 @@
-/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one of a Personal area, a filter that finds nothing, and a shorter time as it is asked about and after, and the three outcomes of a check. Chromium only (T05-005). */
+/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one of a Personal area, a filter that finds nothing, and a shorter time as it is asked about and after, the three outcomes of a check, and the copy of the log while it is off and while it fails. Chromium only (T05-005). */
 import { expect, test } from '@playwright/test';
 import { animationsDone, open } from './helpers.ts';
 
@@ -59,5 +59,16 @@ for (const theme of ['dark', 'light'] as const)
           await page.getByRole('button', { name: 'Compare with a noted hash' }).click();
         await expect(page.getByRole('button', { name: 'Close' })).toBeEnabled();
         await shot(`check-${how === '' ? 'sound' : how}`);
+      }
+      for (const [how, says] of [
+        ['off', /^Entries can be copied/],
+        ['denied', /^Not copied to PulsusDB since/],
+      ] as const) {
+        await page.evaluate((h) => {
+          localStorage.setItem('pulsus-dash.stub.auditCopy', h);
+        }, how);
+        await open(page, '/t/demo/admin/audit?from=now-30d&to=now');
+        await expect(page.getByText(says)).toBeVisible();
+        await shot(`copy-${how}`);
       }
     });

@@ -4,6 +4,7 @@ import type {
   AuditApi,
   AuditCheck,
   AuditChange,
+  AuditCopy,
   AuditEntry,
   AuditFilter,
   AuditFormat,
@@ -539,6 +540,23 @@ export class StubAudit implements AuditApi {
               ...(before === undefined ? {} : { after: before }),
             },
           }),
+    });
+  }
+
+  /** All of it is copied. `localStorage['pulsus-dash.stub.auditCopy']`: `off`; or a reason why the last four entries wait, and some were skipped. */
+  copy(): Promise<AuditCopy> {
+    const how = globalThis.localStorage.getItem('pulsus-dash.stub.auditCopy');
+    const [newest, , , since, to] = this.entries;
+    if (how === 'off' || newest === undefined) return Promise.resolve({ on: how !== 'off' });
+    if (how === null || since === undefined || to === undefined)
+      return Promise.resolve({ on: true, copiedTo: newest.at });
+    return Promise.resolve({
+      on: true,
+      copiedTo: to.at,
+      waiting: { count: 4, since: since.at },
+      failingSince: since.at,
+      reason: how as NonNullable<AuditCopy['reason']>,
+      skipped: 12,
     });
   }
 

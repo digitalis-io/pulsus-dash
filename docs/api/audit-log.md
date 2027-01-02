@@ -180,6 +180,27 @@ Three things no hash shows: a change in an entry that is hidden as too old, entr
 
 - It leaves no entry. Each server runs one check at a time; another one gets a 429 with `Retry-After`.
 
+## The copy of the log
+
+If the servers [send each entry to a PulsusDB](../operations/audit-copy.md) too, this says how that goes:
+
+```sh
+api "$PULSUSIX/api/dash/v1/audit/copy"
+```
+
+```json
+{"on": true, "copiedTo": "2026-12-27T08:10:00.5Z", "waiting": {"count": 14, "since": "2026-12-27T08:12:00.25Z"},
+ "failingSince": "2026-12-27T08:12:04Z", "reason": "slow", "skipped": 12}
+```
+
+- **`on`** is the setting of the server that answers. If it is false there is nothing else.
+- **`copiedTo`** is the time of the last entry that was sent or skipped. Without `waiting` that is the newest one, however long ago it was. It isn't there while nothing was written since the copy began.
+- **`waiting`** counts up to 1,000 entries; `orMore` says that there may be more.
+- **`failingSince`** and **`reason`** are there while nothing can be sent: `away` (not reached), `slow` (no answer in time), `busy` (too much to do, or a fault), `denied` (the user or the password), `address` (what answers takes no log lines), `refused` (it refuses the entries), `mask` (an entry can't be masked), `other` (a fault of the servers).
+- **`skipped`** is how many entries were never sent since the copy began, as they were too old or refused. This log has them.
+
+Where the copy goes is never said.
+
 ## Actions
 
 An action is the kind of thing and what was done to it: `board.update`, `silence.end`. The [OpenAPI document](../../api/openapi.yaml) has all of them as `AuditAction`.

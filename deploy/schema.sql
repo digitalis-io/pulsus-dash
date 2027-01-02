@@ -5276,7 +5276,7 @@ ALTER TABLE ONLY public.orgs
 --
 
 ALTER TABLE public.pipeline_alerts
-    ADD CONSTRAINT pipeline_alerts_kind_check CHECK ((kind = ANY (ARRAY['rule_not_evaluating'::text, 'evaluation_stalled'::text, 'no_leader'::text, 'outbox_stalled'::text, 'dispatch_stalled'::text, 'integration_failing'::text, 'rate_limits_inactive'::text]))) NOT VALID;
+    ADD CONSTRAINT pipeline_alerts_kind_check CHECK ((kind = ANY (ARRAY['rule_not_evaluating'::text, 'evaluation_stalled'::text, 'no_leader'::text, 'outbox_stalled'::text, 'dispatch_stalled'::text, 'integration_failing'::text, 'rate_limits_inactive'::text, 'audit_copy_behind'::text]))) NOT VALID;
 
 
 --

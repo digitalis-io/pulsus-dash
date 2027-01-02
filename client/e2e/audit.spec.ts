@@ -1,6 +1,6 @@
 /**
  * `e2e:audit` (ENT-018, #992), on the stub: the audit log with the keyboard, from Admin to the exact change of an entry and to
- * everything about one thing; the export; how long the log is kept, shorter and back; the check of the log; axe in both themes, and nothing wider than the window from a phone to a desktop.
+ * everything about one thing; the export; how long the log is kept, shorter and back; the check of the log; how its copy goes; axe in both themes, and nothing wider than the window from a phone to a desktop.
  */
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
@@ -14,6 +14,11 @@ const RULE = 'Changed the alert rule Checkout error ratio';
 const checkGoes = (page: Page, how: string) =>
   page.addInitScript((h) => {
     localStorage.setItem('pulsus-dash.stub.audit', h);
+  }, how);
+/** How the stub's copy goes (`StubAudit.copy`). */
+const copyGoes = (page: Page, how: string) =>
+  page.addInitScript((h) => {
+    localStorage.setItem('pulsus-dash.stub.auditCopy', h);
   }, how);
 const rows = (page: Page) => page.locator('[data-entry]');
 /** Thirteen months instead of 37, by keyboard, up to the server's question. */
@@ -178,7 +183,7 @@ test.describe('e2e:audit', () => {
   });
 
   for (const theme of ['dark', 'light'] as const)
-    test(`axe, ${theme}: the list, an open entry, the export, nothing found, a shorter time, a check`, async ({
+    test(`axe, ${theme}: the list, an open entry, the export, nothing found, a shorter time, a check, a copy that fails`, async ({
       page,
     }) => {
       await page.addInitScript((t) => {
@@ -223,6 +228,10 @@ test.describe('e2e:audit', () => {
         await expect(page.getByText(/^A hash has 64 signs/)).toBeVisible();
         await check();
       }
+      await copyGoes(page, 'slow');
+      await open(page, PAGE);
+      await expect(page.getByText(/^Not copied to PulsusDB since/)).toBeVisible();
+      await check();
     });
 
   for (const width of [390, 768, 1024, 1280, 1440])
@@ -231,6 +240,7 @@ test.describe('e2e:audit', () => {
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await checkGoes(page, 'look');
+      await copyGoes(page, 'address');
       await open(page, `${PAGE}&token=t-prod`);
       await page
         .getByRole('button', { name: 'Show what changed: Changed the contact point Payments' })

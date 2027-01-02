@@ -444,6 +444,14 @@ func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoin
 		return in, nil, err
 	}
 	in.Limits = LimitsInput{State: act.State, Since: act.Since, NonCapable: act.NonCapable, HostLimits: p.w.o.HostLimits}
+	if p.w.o.AuditCopy && in.Bootstrap {
+		switch c, err := tx.AuditCopyState(ctx); {
+		case err == nil:
+			in.Copy = CopyInput{Since: c.BehindSince(), Why: core.AuditCopyFaultOf(c.Error)}
+		case !errors.Is(err, core.ErrNotFound): // that is before the copy's first look
+			return in, nil, err
+		}
+	}
 	for _, cp := range cps {
 		var integs []integration
 		if json.Unmarshal(cp.Integrations, &integs) != nil {

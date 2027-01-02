@@ -144,6 +144,19 @@ describe('unit:audit-api', () => {
     ]);
   });
 
+  it('reads how the copy goes', async () => {
+    const sent: unknown[] = [];
+    const client = createClient<paths>({
+      baseUrl: 'http://localhost',
+      fetch: (r: Request) => {
+        sent.push([r.method, new URL(r.url).pathname]);
+        return Promise.resolve(json({ on: false }));
+      },
+    });
+    expect(await new HttpAudit(client).copy()).toEqual({ on: false });
+    expect(sent).toEqual([['GET', '/api/dash/v1/audit/copy']]);
+  });
+
   it('checks a part, after the one before and with a noted hash', async () => {
     const sent: unknown[] = [];
     const client = createClient<paths>({

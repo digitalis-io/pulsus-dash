@@ -42,7 +42,7 @@
 # TestImportsOldBinary whenever its schema is 48 and this one has migration 49 (the import records, #888), and
 # TestSignInOldBinary whenever its schema is 49 and this one has migration 50 (sign-in turned on, #60), and
 # TestTokensOldBinary whenever its schema is 50 and this one has migration 51 (access tokens, #60), and
-# TestAuditCopyOldBinary whenever its schema is 59 and this one has migration 60 (the copy of the audit log, ENT-019). A required local gate for every change to the board schema or spec (hosted CI is
+# TestAuditCopyOldBinary and TestAuditCopyBehindOldBinary whenever its schema is 59 and this one has migration 60 (the copy of the audit log, ENT-019). A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -265,7 +265,9 @@ fi
 if [ "$OLD_SCHEMA" -eq 50 ] && [ "$CUR_SCHEMA" -ge 51 ] && ! grep -qE -- '^--- PASS: TestTokensOldBinary \(' "$LOG"; then
   fail "TestTokensOldBinary did not pass for schema $OLD_SCHEMA < 51 <= $CUR_SCHEMA"
 fi
-if [ "$OLD_SCHEMA" -eq 59 ] && [ "$CUR_SCHEMA" -ge 60 ] && ! grep -qE -- '^--- PASS: TestAuditCopyOldBinary \(' "$LOG"; then
-  fail "TestAuditCopyOldBinary did not pass for schema $OLD_SCHEMA < 60 <= $CUR_SCHEMA"
+if [ "$OLD_SCHEMA" -eq 59 ] && [ "$CUR_SCHEMA" -ge 60 ]; then
+  for t in TestAuditCopyOldBinary TestAuditCopyBehindOldBinary; do
+    grep -qE -- "^--- PASS: $t \(" "$LOG" || fail "$t did not pass for schema $OLD_SCHEMA < 60 <= $CUR_SCHEMA"
+  done
 fi
 echo "itest-old-binary: PASS"

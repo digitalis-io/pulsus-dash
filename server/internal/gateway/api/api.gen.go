@@ -1352,6 +1352,42 @@ func (e AuditCheckStart) Valid() bool {
 	}
 }
 
+// Defines values for AuditCopyReason.
+const (
+	AuditCopyReasonAddress AuditCopyReason = "address"
+	AuditCopyReasonAway    AuditCopyReason = "away"
+	AuditCopyReasonBusy    AuditCopyReason = "busy"
+	AuditCopyReasonDenied  AuditCopyReason = "denied"
+	AuditCopyReasonMask    AuditCopyReason = "mask"
+	AuditCopyReasonOther   AuditCopyReason = "other"
+	AuditCopyReasonRefused AuditCopyReason = "refused"
+	AuditCopyReasonSlow    AuditCopyReason = "slow"
+)
+
+// Valid indicates whether the value is a known member of the AuditCopyReason enum.
+func (e AuditCopyReason) Valid() bool {
+	switch e {
+	case AuditCopyReasonAddress:
+		return true
+	case AuditCopyReasonAway:
+		return true
+	case AuditCopyReasonBusy:
+		return true
+	case AuditCopyReasonDenied:
+		return true
+	case AuditCopyReasonMask:
+		return true
+	case AuditCopyReasonOther:
+		return true
+	case AuditCopyReasonRefused:
+		return true
+	case AuditCopyReasonSlow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditEntryChange.
 const (
 	AuditEntryChangeAccess  AuditEntryChange = "access"
@@ -1948,22 +1984,22 @@ func (e CompletenessApproximation) Valid() bool {
 
 // Defines values for CompletenessReadCache.
 const (
-	Bypass CompletenessReadCache = "bypass"
-	Hit    CompletenessReadCache = "hit"
-	Miss   CompletenessReadCache = "miss"
-	Other  CompletenessReadCache = "other"
+	CompletenessReadCacheBypass CompletenessReadCache = "bypass"
+	CompletenessReadCacheHit    CompletenessReadCache = "hit"
+	CompletenessReadCacheMiss   CompletenessReadCache = "miss"
+	CompletenessReadCacheOther  CompletenessReadCache = "other"
 )
 
 // Valid indicates whether the value is a known member of the CompletenessReadCache enum.
 func (e CompletenessReadCache) Valid() bool {
 	switch e {
-	case Bypass:
+	case CompletenessReadCacheBypass:
 		return true
-	case Hit:
+	case CompletenessReadCacheHit:
 		return true
-	case Miss:
+	case CompletenessReadCacheMiss:
 		return true
-	case Other:
+	case CompletenessReadCacheOther:
 		return true
 	default:
 		return false
@@ -8610,7 +8646,7 @@ type AlertingPipeline struct {
 	LeaderGapMs int64  `json:"leaderGapMs"`
 }
 
-// AlertingPipelineAlert One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values).
+// AlertingPipelineAlert One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled, audit_copy_behind), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values).
 type AlertingPipelineAlert struct {
 	Delivered map[string]string `json:"delivered"`
 	Detail    map[string]string `json:"detail"`
@@ -8861,6 +8897,42 @@ type AuditCheckRequest struct {
 
 	// Expect A hash that an earlier check gave and somebody kept: expected says which entry has it
 	Expect *string `json:"expect,omitempty"`
+}
+
+// AuditCopy defines model for AuditCopy.
+type AuditCopy struct {
+	// CopiedTo The time of the last entry that was sent or skipped: nothing before it waits. Absent while nothing was written since the copy began; what was written before that is never sent
+	CopiedTo *time.Time `json:"copiedTo,omitempty"`
+
+	// FailingSince Since when nothing could be sent; absent while nothing fails. The servers go on trying
+	FailingSince *time.Time `json:"failingSince,omitempty"`
+
+	// On The server that answers sends a copy. If not, there is nothing else here
+	On bool `json:"on"`
+
+	// Reason Why. away: the PulsusDB can't be reached. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
+	Reason *AuditCopyReason `json:"reason,omitempty"`
+
+	// Skipped How many entries were never sent since the copy began, as they were older than audit_copy.max_age or the PulsusDB refused them; absent for none. Of very many at once it is the least that it can be
+	Skipped *int64 `json:"skipped,omitempty"`
+
+	// Waiting The entries that are not sent yet; absent without any
+	Waiting *AuditCopyWaiting `json:"waiting,omitempty"`
+}
+
+// AuditCopyReason Why. away: the PulsusDB can't be reached. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
+type AuditCopyReason string
+
+// AuditCopyWaiting The entries that are not sent yet; absent without any
+type AuditCopyWaiting struct {
+	// Count How many
+	Count int64 `json:"count"`
+
+	// OrMore They were counted only so far
+	OrMore *bool `json:"orMore,omitempty"`
+
+	// Since The time of the oldest
+	Since time.Time `json:"since"`
 }
 
 // AuditEntry defines model for AuditEntry.

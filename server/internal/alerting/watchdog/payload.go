@@ -110,6 +110,8 @@ func summary(m Member) string {
 		return "contact point " + m.Detail["contactPoint"] + " failing"
 	case core.PipelineRateLimitsInactive:
 		return "notification rate limits are not enforced (" + m.Detail["state"] + ")"
+	case core.PipelineAuditCopyBehind:
+		return "the copy of the audit log isn't sent"
 	}
 	return string(m.Kind)
 }

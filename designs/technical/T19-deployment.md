@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2027-01-02 |
+| **Version** | 1.25-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -486,6 +486,7 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
   are due, and wait as the database's clock may have jumped (#992).
   `dash_audit_copy_behind_seconds`, `dash_audit_copy_entries_total{result}` and `dash_audit_copy_requests_total{result}`: the copy of the audit log (ENT-019). Operators alert on the first above 900 and on
   `skipped`, since a copy that stands still looks like a quiet night.
+  After an hour the watchdog says so too (T16-017), and the audit page always does.
 
 #### T19-018 — Metrics only on the admin port
 **MUST** — The Prometheus `/metrics` endpoint MUST be exposed only on a separate admin port
@@ -513,7 +514,7 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
     - Postgres clock offset > 2 s for 5 min; alert outbox oldest pending > 60 s;
     - contact point failure ratio > 20 % over 10 min;
     - scope violations > 0 (T10 (draft));
-    - audit export backlog > 1 h;
+    - audit export backlog > 1 h (built as the watchdog's `audit_copy_behind`, ENT-019);
     - KEK unwrap failures;
     - Postgres replication lag > 30 s;
     - partition horizon < 1 grain ([T11](T11-postgres-schema.md) T11-021);
@@ -799,3 +800,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.22-rc | 2026-12-31 | T19-020 the server's own profiles, off by default; T19-011 and T19-012 name them; §4.9 `[selftelemetry]` has `url` |
 | 1.23-rc | 2027-01-01 | #992: §4.10 `dash_retention_audit_held_months`, `audit_drop_waits` |
 | 1.24-rc | 2027-01-02 | ENT-019: §4.9 `[audit_copy]` in place of `[audit_export]`; T19-011 names it; §4.10 its metrics |
+| 1.25-rc | 2027-01-02 | §4.10 the watchdog and the audit page say when the copy of the audit log stands still (ENT-019) |

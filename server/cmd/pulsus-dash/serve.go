@@ -285,7 +285,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// The pipeline watchdog (#577, ADR-0078): every replica, lease-free, delivery enabled or not
 	// (without delivery it detects and records, and enqueues nothing).
 	wd, err := watchdog.New(watchdog.Options{DB: db, Bootstrap: install.BootstrapOrg, DeliveryEnabled: delivery,
-		PublicURL: cfg.Server.PublicURL, HostLimits: len(hostLimits) > 0, Logger: logger, Registerer: reg})
+		PublicURL: cfg.Server.PublicURL, HostLimits: len(hostLimits) > 0, AuditCopy: cfg.AuditCopy.Enabled, Logger: logger, Registerer: reg})
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
@@ -374,6 +374,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, exitRuntime, err.Error())
 	}
 	audit := auditlog.New(db, loader)
+	audit.CopyOn = cfg.AuditCopy.Enabled
 	// The alert history service is also the incident API (#695).
 	hist := history.New(db, loader, sec).WithLogger(logger)
 	srv := &http.Server{

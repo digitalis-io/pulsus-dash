@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 
 // unit:audit-copy-fault (ENT-019): each error that the cursor can keep has a word of ours, by the sender itself, and what nobody knows is of this side.
 func TestAuditCopyFaults(t *testing.T) {
-	var a pulsusfake.LogsAnswer
-	srv := httptest.NewServer(&pulsusfake.Logs{Answer: func(int, []pulsusfake.LogLine) pulsusfake.LogsAnswer { return a }})
+	var now atomic.Pointer[pulsusfake.LogsAnswer]
+	srv := httptest.NewServer(&pulsusfake.Logs{Answer: func(int, []pulsusfake.LogLine) pulsusfake.LogsAnswer { return *now.Load() }})
 	defer srv.Close()
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
@@ -32,7 +33,7 @@ func TestAuditCopyFaults(t *testing.T) {
 	defer broken.Close()
 	send := func(url string, answer pulsusfake.LogsAnswer) error {
 		t.Helper()
-		a = answer
+		now.Store(&answer)
 		s, err := otlplogs.New(otlplogs.Options{URL: url, Service: "made-up"})
 		if err != nil {
 			t.Fatal(err)
@@ -44,6 +45,7 @@ func TestAuditCopyFaults(t *testing.T) {
 		}
 		return err
 	}
+	var a pulsusfake.LogsAnswer
 	of := func(status int) error { return send(srv.URL, pulsusfake.LogsAnswer{Status: status}) }
 	for want, errs := range map[core.AuditCopyFault][]error{
 		core.AuditCopyAway:    {send(gone.URL, a), send(cut.URL, a), send(broken.URL, a), send("http://made-up.invalid", a)},

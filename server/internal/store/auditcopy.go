@@ -26,7 +26,10 @@ type AuditCopyState struct {
 
 // BehindSince is since when it waits, and zero if nothing does: the time of the oldest entry, or that of the first failure if that is earlier, as an entry from a clock that is ahead says nothing.
 func (s AuditCopyState) BehindSince() time.Time {
-	return time.Time{}
+	if s.Oldest.IsZero() || s.FailingSince.IsZero() || s.Oldest.Before(s.FailingSince) {
+		return s.Oldest
+	}
+	return s.FailingSince
 }
 
 // AuditCopyCursor is the time of the last entry that is sent or skipped, which no other has, and how often the next one has failed since.
@@ -59,16 +62,28 @@ func (t *OrgTx) StartAuditCopy(ctx context.Context) error {
 	return nil
 }
 
-// AuditCopyState reads how far the copy is.
+// AuditCopyState reads how far the copy is; before StartAuditCopy it is core.ErrNotFound.
 func (t *OrgTx) AuditCopyState(ctx context.Context) (s AuditCopyState, err error) {
 	var oldest, last, failing pgtype.Timestamptz
-	err = t.tx.QueryRow(ctx, `SELECT (SELECT e.at FROM audit_events e WHERE e.org_id = $1 AND e.rclass = $2 AND e.at > c.last_at ORDER BY e.at LIMIT 1), last_at, failing_since, clock_timestamp(), NOT (`+copyFree+`)
-		FROM audit_export_cursors c`+copyRow, pgUUID(t.org), auditClass).Scan(&oldest, &last, &failing, &s.Now, &s.Busy)
+	err = t.tx.QueryRow(ctx, `SELECT (SELECT e.at FROM audit_events e WHERE e.org_id = $1 AND e.rclass = $2 AND e.at > c.last_at ORDER BY e.at LIMIT 1), last_at, failing_since, clock_timestamp(), NOT (`+copyFree+`), started_at, skipped, coalesce(last_error, '')
+		FROM audit_export_cursors c`+copyRow, pgUUID(t.org), auditClass).Scan(&oldest, &last, &failing, &s.Now, &s.Busy, &s.Started, &s.Skipped, &s.Error)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = core.ErrNotFound
+	}
 	if err != nil {
 		return AuditCopyState{}, fmt.Errorf("store: audit copy: %w", err)
 	}
 	s.Oldest, s.Last, s.FailingSince = timeOf(oldest), timeOf(last), timeOf(failing)
 	return s, nil
+}
+
+// AuditCopyWaiting counts the entries after the mark, up to most.
+func (t *OrgTx) AuditCopyWaiting(ctx context.Context, most int) (n int, err error) {
+	if err = t.tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT FROM audit_events e, (SELECT last_at FROM audit_export_cursors`+copyRow+`) c WHERE e.org_id = $1 AND e.rclass = $2 AND e.at > c.last_at LIMIT $3) w`,
+		pgUUID(t.org), auditClass, most).Scan(&n); err != nil {
+		return 0, fmt.Errorf("store: audit copy: %w", err)
+	}
+	return n, nil
 }
 
 // ClaimAuditCopy takes the copy for ttl, and says false if it is Busy.

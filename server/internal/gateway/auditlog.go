@@ -40,6 +40,7 @@ func (a *auditRoutes) mount(r chi.Router) {
 	r.Get(auditRoute, a.list)
 	r.Get(auditRoute+"/export", a.export)
 	r.Post(auditRoute+"/check", a.check)
+	r.Get(auditRoute+"/copy", a.copy)
 	r.Get(auditRoute+"/{id}", a.get)
 }
 
@@ -177,6 +178,22 @@ func (a *auditRoutes) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toAPIAudit(v))
+}
+
+func (a *auditRoutes) copy(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	c, err := a.d.AuditLog.AuditCopy(r.Context(), rcFrom(r.Context()))
+	if err != nil {
+		a.fail(r.Context(), w, "copy", err)
+		return
+	}
+	out := api.AuditCopy{On: c.On, CopiedTo: present(c.To), FailingSince: present(c.Failing), Reason: present(api.AuditCopyReason(c.Why)), Skipped: present(c.Skipped)}
+	if c.Waiting > 0 {
+		out.Waiting = &api.AuditCopyWaiting{Count: int64(c.Waiting), OrMore: present(c.OrMore), Since: c.Since}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func toAPIAudit(v core.AuditView) api.AuditEntry {

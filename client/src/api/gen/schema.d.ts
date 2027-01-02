@@ -1326,6 +1326,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/audit/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the copy of the audit log at a PulsusDB goes
+         * @description Whether the servers send each entry to a PulsusDB too (audit_copy, ENT-019), how far that is, and why it stands still if it does. It never says where the copy goes. Hand-written handler; excluded from server generation.
+         */
+        get: operations["getAuditCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/audit/{id}": {
         parameters: {
             query?: never;
@@ -5781,6 +5801,46 @@ export interface components {
             late?: components["schemas"]["AuditSome"];
             broken?: components["schemas"]["AuditBreak"];
         };
+        AuditCopy: {
+            /** @description The server that answers sends a copy. If not, there is nothing else here */
+            on: boolean;
+            /**
+             * Format: date-time
+             * @description The time of the last entry that was sent or skipped: nothing before it waits. Absent while nothing was written since the copy began; what was written before that is never sent
+             */
+            copiedTo?: string;
+            waiting?: components["schemas"]["AuditCopyWaiting"];
+            /**
+             * Format: date-time
+             * @description Since when nothing could be sent; absent while nothing fails. The servers go on trying
+             */
+            failingSince?: string;
+            /**
+             * @description Why. away: the PulsusDB can't be reached. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
+             * @enum {string}
+             */
+            reason?: "away" | "slow" | "busy" | "denied" | "address" | "refused" | "mask" | "other";
+            /**
+             * Format: int64
+             * @description How many entries were never sent since the copy began, as they were older than audit_copy.max_age or the PulsusDB refused them; absent for none. Of very many at once it is the least that it can be
+             */
+            skipped?: number;
+        };
+        /** @description The entries that are not sent yet; absent without any */
+        AuditCopyWaiting: {
+            /**
+             * Format: int64
+             * @description How many
+             */
+            count: number;
+            /** @description They were counted only so far */
+            orMore?: boolean;
+            /**
+             * Format: date-time
+             * @description The time of the oldest
+             */
+            since: string;
+        };
         AuditSome: {
             /**
              * Format: int64
@@ -9609,10 +9669,10 @@ export interface components {
             /** @description At least one of its integrations is enabled */
             usable: boolean;
         };
-        /** @description One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values). */
+        /** @description One pipeline alert. subject is a rule id (rule_not_evaluating), org (evaluation_stalled, outbox_stalled, dispatch_stalled, audit_copy_behind), deployment (no_leader, rate_limits_inactive) or <contact point uid>/<integration uid> (integration_failing). delivered maps each fallback integration (lane) to the state its receiver holds; detail holds the finding's details (fixed keys, string values). */
         AlertingPipelineAlert: {
             /** @enum {string} */
-            kind: "rule_not_evaluating" | "evaluation_stalled" | "no_leader" | "outbox_stalled" | "dispatch_stalled" | "integration_failing" | "rate_limits_inactive";
+            kind: "rule_not_evaluating" | "evaluation_stalled" | "no_leader" | "outbox_stalled" | "dispatch_stalled" | "integration_failing" | "rate_limits_inactive" | "audit_copy_behind";
             subject: string;
             /** @enum {string} */
             state: "firing" | "resolved";
@@ -14977,6 +15037,35 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable, or a read took more than 5 s (hint.reason audit.slow) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAuditCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How it goes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditCopy"];
+                };
+            };
+            /** @description Configuration store unavailable, or the read took more than 5 s (hint.reason audit.slow) */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -141,11 +141,8 @@ func (c *Copier) state(ctx context.Context) (st store.AuditCopyState, err error)
 		return st, err
 	}
 	c.started, c.readAt, c.behind = true, time.Now(), 0
-	if !st.Oldest.IsZero() {
-		c.behind = max(0, st.Now.Sub(st.Oldest))
-		if !st.FailingSince.IsZero() { // that of an entry from a clock that is ahead says nothing
-			c.behind = max(c.behind, st.Now.Sub(st.FailingSince))
-		}
+	if since := st.BehindSince(); !since.IsZero() {
+		c.behind = max(0, st.Now.Sub(since))
 	}
 	return st, nil
 }

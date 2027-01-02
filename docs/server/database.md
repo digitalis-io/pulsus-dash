@@ -1641,7 +1641,7 @@ It takes a lock on `audit_events`, `audit_chain_heads`, `retention_policies` and
 
 ## Schema (migration 60)
 
-How far the [copy of the audit log](../operations/audit-copy.md) at a PulsusDB is (ENT-019). Additive: one empty table, which stays empty while `audit_copy` is off.
+How far the [copy of the audit log](../operations/audit-copy.md) at a PulsusDB is (ENT-019). Additive: one empty table, which stays empty while `audit_copy` is off, and the kind `audit_copy_behind` in `pipeline_alerts_kind_check` (`NOT VALID`, so no row is read), for the [watchdog's warning](alert-watchdog.md).
 
 | Column of `audit_export_cursors` | What it is |
 |---|---|
@@ -1653,7 +1653,8 @@ How far the [copy of the audit log](../operations/audit-copy.md) at a PulsusDB i
 | `skipped` | Entries that were never sent: too old, or not taken by the source |
 
 - `pulsus_app` may read, insert and update, not delete.
-- A server of the release before doesn't know the table. What it writes into the log is copied by those beside it (`TestAuditCopyOldBinary`).
+- A server of the release before doesn't know the table. What it writes into the log is copied by those beside it (`TestAuditCopyOldBinary`). It sends and shows a warning of the new kind like any other; its watchdog finds nothing of that kind and ends it, and this release's raises it
+  again, so while both run a fallback contact point may be told more than once (`TestAuditCopyBehindOldBinary`).
 - There is no Down section; the reverse drops the table. The copy then begins anew at the head of the log.
 
 ## Row-level security

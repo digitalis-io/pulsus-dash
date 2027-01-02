@@ -4,6 +4,7 @@ import {
   isWholeExport,
   type AuditApi,
   type AuditCheck,
+  type AuditCopy,
   type AuditEntry,
   type AuditFilter,
   type AuditFormat,
@@ -89,5 +90,9 @@ export class HttpAudit implements AuditApi {
       ...(expect === undefined ? {} : { expect }),
     };
     return call(() => this.client.POST(`${ROUTE}/check`, { body, ...sig(signal) }));
+  }
+
+  copy(signal?: AbortSignal): Promise<AuditCopy> {
+    return call(() => this.client.GET(`${ROUTE}/copy`, sig(signal)));
   }
 }

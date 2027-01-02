@@ -38,6 +38,7 @@ func TestAuditCopyState(t *testing.T) {
 		c := e.copier(24 * time.Hour)
 		is("begun", core.AuditCopy{On: true})
 
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_export_cursors SET started_at = started_at - interval '30 minutes'") // what follows is of minutes ago
 		first := now.Add(-10 * time.Minute)
 		e.many(5, first, time.Second)
 		e.until("five lines", e.has(5))

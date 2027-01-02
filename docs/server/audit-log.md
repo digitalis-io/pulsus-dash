@@ -210,6 +210,8 @@ With `audit_copy` on ([for operators](../operations/audit-copy.md)) every server
 - **A failure** is kept in the cursor: `failures`, `retry_at`, and `failing_since` from the first one on. They go when the mark moves by sending, or when nothing is left after skipping.
 - **A line that is refused** (`Copier.pass`): the request is halved until one line is refused alone, and the next ones are tried one by one, at most 10. Only when one of them is taken are those before it skipped, after another try, and the mark goes past it. So a source that refuses everything loses nothing.
 - **Without a redaction policy that can be used** entries about silences, rules and incidents wait, and so does whatever else `views` withholds: a line can't be mended later.
+- **How it goes** is told by `auditlog.Service.AuditCopy` (`GET /api/dash/v1/audit/copy`, permission `audit.read`, [for programs](../api/audit-log.md#the-copy-of-the-log)), from the cursor alone. `last_error` never gets out: `core.AuditCopyFaultOf` makes one of eight words of it. A new error of `otlplogs` or `pushto` needs its place there, and `TestAuditCopyFaults` the error.
+- **After an hour** of waiting the [watchdog](alert-watchdog.md) warns.
 
 ## A new action
 
