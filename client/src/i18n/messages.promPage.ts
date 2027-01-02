@@ -305,6 +305,9 @@ export const promPageMessages = {
   'save.limit.one':
     'The limit isn’t taken along to an alert: the query has no numbers on the chart that it could be about.',
   'save.top': 'An alert is on all series of the query, not only the {k} highest that show.',
+  'save.range': 'An alert is on each series of the query, not on their range.',
+  'save.range.part':
+    'The data source doesn’t give all series of the query, so on a board the range is of a part of them.',
   'save.top.own':
     'The query chooses its own top, so a panel shows all lines of it, not only the {k} highest.',
   'save.top.part':

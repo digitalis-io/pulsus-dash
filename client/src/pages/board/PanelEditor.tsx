@@ -106,6 +106,7 @@ import { SplitHandle, useEditorSplits } from './EditorSplit';
 import { percentOf, stepsInForce } from '../../vis/thresholds';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
+import { ShownField } from './ShownField';
 import { LegendFormatField } from './LegendFormatField';
 import { LogDisplayField } from './LogDisplayField';
 import { StatOptionsField } from './StatOptionsField';
@@ -663,6 +664,7 @@ const VisExtras = memo(function VisExtras({
           />
         </div>
       )}
+      <ShownField vis={vis} error={errorAt('/vis/shown')} readOnly={readOnly} onVis={onVis} />
       {vis.kind === 'table' && overrides}
       {vis.kind === 'stat' && (
         <div className={cx(styles['editorWide'])}>

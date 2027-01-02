@@ -38,7 +38,7 @@ const filtersOf = (rest: Pairs) =>
 /** What the PromQL page is asked for, as it is saved; blank queries are left out. Null: nothing is asked. */
 export function promSpecOf(rest: Pairs): SavedQuerySpec | null {
   const { queries, cmp, line } = readPromAsks(rest);
-  const { vis, rank } = readExploreParams(rest);
+  const { vis, rank, shown } = readExploreParams(rest);
   const asked = queries.filter((x) => !isBlank(x.text));
   const kind = VIS_VALUES.find((k) => k === vis);
   if (asked.length === 0) return null;
@@ -54,6 +54,7 @@ export function promSpecOf(rest: Pairs): SavedQuerySpec | null {
     ...some('chart', {
       ...(kind === undefined ? {} : { vis: kind }),
       ...(rank === 'mean' ? {} : { rankBy: rank }),
+      ...(shown === undefined ? {} : { shown }),
       ...(cmp === null ? {} : { compare: cmp }),
       ...(line === null ? {} : { limit: line }),
     }),
@@ -145,6 +146,7 @@ function pairsOf(spec: SavedQuerySpec, rest: Pairs): Pairs {
     rate: 'auto',
     vis: chart.vis ?? 'auto',
     rank: chart.rankBy ?? 'mean',
+    ...(chart.shown === undefined ? {} : { shown: chart.shown }),
   });
   return writePromAsks(drawn, {
     queries: queries.map((x) => ({

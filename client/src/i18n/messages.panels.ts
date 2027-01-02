@@ -294,6 +294,7 @@ export const panelMessages = {
   'shown.by.mean': 'by average',
   'shown.by.max': 'by highest value',
   'shown.by.p95': 'by 95th percentile',
+  'shown.by.value': 'by value',
   'shown.by.last': 'by latest value',
   'shown.other': 'Other ({n})',
   'range.highest': 'Highest',

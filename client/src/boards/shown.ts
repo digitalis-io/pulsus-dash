@@ -3,6 +3,8 @@
  * range, all of them, or the range that they span. One choice for the boards and the PromQL page (`charts/ShownMenu`). Pure.
  */
 
+import type { RankStat } from '../data/decode';
+
 /** `all` is the usual on a board, and isn't stored. */
 export type Shown = 'top10' | 'top20' | 'top50' | 'top100' | 'all' | 'range';
 
@@ -11,6 +13,19 @@ export const SHOWN: readonly Shown[] = ['top10', 'top20', 'top50', 'top100', 'al
 
 /** What the PromQL page shows of a query with more series, until somebody chooses. */
 export const USUAL_ON_PAGE: Shown = 'top50';
+
+/** What the menu says of a panel's series. */
+export interface ShownOf {
+  /** How many have a value in the range. */
+  readonly n: number;
+  /** How many of them are drawn. */
+  readonly drawn: number;
+  /** There are several queries, each with a top of its own. */
+  readonly each: boolean;
+  /** By what the highest are the highest; `value`: by what is shown of each. */
+  readonly by: RankStat | 'value';
+  readonly choices: readonly Shown[];
+}
 
 const TOPS = SHOWN.filter((x) => x !== 'range');
 

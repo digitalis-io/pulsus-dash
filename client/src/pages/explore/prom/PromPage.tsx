@@ -720,6 +720,7 @@ function PromView(): JSX.Element {
     drawing,
     vis: params.vis,
     rank: params.rank,
+    shown: params.shown,
     sort,
     filters,
     inspected,

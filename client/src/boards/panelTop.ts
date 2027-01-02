@@ -3,6 +3,7 @@
  * view is planned over all of them first, so every line keeps its colour, its axis and its name whatever is left out. Where
  * they are stacked, those left out become one last part, and the total stays right. Each query has a top of its own.
  */
+import type { DataPanelSpec } from '../api/types';
 import type { SeriesFrame } from '../data/frames';
 import type { FieldFormats, SeriesStyle, VisSpec } from '../engine/api';
 import { OTHER_COLOUR } from '../engine/canvas2d/seriesColour';
@@ -19,21 +20,11 @@ import {
 } from '../vis/madeUp';
 import { styleOf } from '../vis/style';
 import type { PanelView } from './panelRun';
-import { choicesOf, mostOf, type Shown } from './shown';
+import { shownMarks } from './panelMarks';
+import { choicesOf, mostOf, type Shown, type ShownOf } from './shown';
 import { tp } from './t';
 
 type FrameView = Extract<PanelView, { kind: 'frame' }>;
-
-/** What the menu says of a panel's series. */
-export interface ShownOf {
-  /** How many have a value in the range. */
-  readonly n: number;
-  /** How many of them are drawn. */
-  readonly drawn: number;
-  /** There are several queries, each with a top of its own. */
-  readonly each: boolean;
-  readonly choices: readonly Shown[];
-}
 
 /** The series of `v` that can be cut; null: its kind isn't one of these. */
 function seriesOf(v: PanelView): readonly SeriesFrame[] | null {
@@ -130,8 +121,11 @@ function changedView(v: FrameView, c: Change, spec: VisSpec): FrameView {
 export function shownView(
   v: PanelView,
   shown: Shown,
+  vis: DataPanelSpec['vis'],
   sources?: FieldSources,
 ): { readonly view: PanelView; readonly of: ShownOf | null } {
+  const marks = shownMarks(v, shown, vis);
+  if (marks !== null) return marks;
   const series = seriesOf(v);
   if (series === null || v.kind !== 'frame') return { view: v, of: null };
   const refOf = (key: string): string => sources?.byKey?.get(key)?.ref ?? '';
@@ -139,7 +133,7 @@ export function shownView(
   const n = [...refs.values()].reduce((sum, keys) => sum + keys.length, 0);
   if (n < 2) return { view: v, of: null };
   const choices = choicesOf(v.vis).filter((x) => x !== 'range' || !isStacked(v.spec));
-  const of = { n, drawn: n, each: refs.size > 1, choices };
+  const of = { n, drawn: n, each: refs.size > 1, by: 'mean' as const, choices };
   if (shown === 'range' && choices.includes(shown)) return { view: rangeView(v, refOf, n), of };
   const most = mostOf(shown);
   if (most === null || [...refs.values()].every((keys) => keys.length <= most))

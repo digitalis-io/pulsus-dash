@@ -8,6 +8,7 @@ import type { NewPanel } from '../../boards/addPanel';
 import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../../boards/panelQueries';
 import { FIELD_KIND_PROPS } from '../../boards/fields';
 import { mayRank, rankedKind, type RankBy } from '../../boards/rank';
+import { choicesOf, shownOnPage, type Shown } from '../../boards/shown';
 import { canonicalJson } from '../../boards/spec';
 import type { PromReading, Selector } from '../../editor/lang/promql/read';
 import { quote } from '../../editor/lang/strings';
@@ -31,6 +32,8 @@ export interface PageNow {
   /** The kind that was chosen. */
   readonly vis: VisParam;
   readonly rank: RankBy;
+  /** How many series show, as it was chosen; absent: as the page has it by itself. */
+  readonly shown?: Shown | undefined;
   /** How the table of its series is sorted. */
   readonly sort: SortState;
 }
@@ -111,7 +114,19 @@ function withTop(text: string, k: number, isRated: boolean): string {
   return `topk(${String(k)}, ${rated}${rated.includes('#') ? '\n' : ''})`;
 }
 
-/** Whether a panel can have the cut of a query's answer. */
+/**
+ * How many series a panel shows as the page does, out of all that its queries give (VIZ-153); undefined: all, or the kind has
+ * no such choice, or a source doesn't give all series and chooses itself (`withTop`).
+ */
+export function shownOnPanel(now: DrawnNow, p: Pick<PageNow, 'vis' | 'shown'>): Shown | undefined {
+  if (!choicesOf(now.kind ?? p.vis).includes('top10')) return undefined;
+  const cuts = forPanel(now).flatMap((q) => cutOf(q) ?? []);
+  const shown = shownOnPage(p.vis, p.shown);
+  if (shown === 'all' || (p.shown === undefined && cuts.length === 0)) return undefined;
+  return shown !== 'range' && cuts.some((c) => c.partial) ? undefined : shown;
+}
+
+/** Whether a panel can have the cut of a query's answer in its text. */
 export const keepsCut = (text: string): boolean => !mayRank(text);
 
 /** The stored unit that a board draws as `u`. `isRated`: the server draws the rate, and a board the unit for each second. */
@@ -150,11 +165,11 @@ export function refsOf(letters: readonly string[]): readonly QueryRef[] {
 }
 
 /** One query as a panel has it; null when its filters can't be written into it. */
-function queryOn(p: PageNow, q: DrawnQuery, kind: VisParam) {
+function queryOn(p: PageNow, q: DrawnQuery, kind: VisParam, isShown: boolean) {
   const filtered = withFilters(q.text, p.filters);
   if (filtered === null) return null;
   const answer = q.shown;
-  const top = keepsCut(q.text) ? cutOf(q) : undefined;
+  const top = keepsCut(q.text) && !isShown ? cutOf(q) : undefined;
   const isRated = answer?.planned.rateApplied === true;
   const text =
     top !== undefined
@@ -214,7 +229,8 @@ export function panelOf(now: DrawnNow, p: PageNow): NewPanel | null {
   const all = forPanel(now);
   // What Auto chose: a board's Auto may choose otherwise.
   const kind = now.kind ?? p.vis;
-  const queries = all.flatMap((q) => queryOn(p, q, kind) ?? []);
+  const shown = shownOnPanel(now, p);
+  const queries = all.flatMap((q) => queryOn(p, q, kind, shown !== undefined) ?? []);
   const [first] = queries;
   if (first === undefined || queries.length < all.length) return null;
   const isOne = queries.length === 1;
@@ -234,6 +250,7 @@ export function panelOf(now: DrawnNow, p: PageNow): NewPanel | null {
         }),
     vis: {
       kind,
+      ...(shown === undefined || shown === 'all' ? {} : { shown }),
       ...(unit === undefined ? {} : { unit }),
       ...(overrides.length === 0 ? {} : { fields: { overrides } }),
       ...(limit !== null

@@ -68,8 +68,9 @@ import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns, type PanelRuns } from '../../boards/usePanelRuns';
 import { rankNotes, type RankEntry } from '../../boards/rank';
-import { shownView, type ShownOf } from '../../boards/panelTop';
-import type { Shown } from '../../boards/shown';
+import { shownTable } from '../../boards/panelMarks';
+import { shownView } from '../../boards/panelTop';
+import type { Shown, ShownOf } from '../../boards/shown';
 import { usePanelShown } from './usePanelShown';
 import { ShownMenu } from '../../charts/ShownMenu';
 import { PanelAgeNote } from './PanelAgeNote';
@@ -550,7 +551,8 @@ function useSwatchEdit(
     button: (r) => {
       const series = infos.find((f) => f.key === r.key);
       return (
-        series !== undefined && (
+        series !== undefined &&
+        !isMadeUp(r.key) && (
           <LegendSwatch
             name={r.name}
             panel={c.panel}
@@ -1364,10 +1366,16 @@ export const PanelPreview = memo(function PanelPreview({
 }) {
   const { dispatch } = useTimeContext();
   const title = usePanelTitle(panel);
-  const view = useMemo(
-    () => colouredBy(panelView(run, panel.vis, title, 'preview'), panel.title),
-    [run, panel.vis, title, panel.title],
-  );
+  const view = useMemo(() => {
+    const whole = colouredBy(panelView(run, panel.vis, title, 'preview'), panel.title);
+    return shownView(whole, panel.vis.shown ?? 'all', panel.vis, run.outcome?.sources).view;
+  }, [run, panel.vis, title, panel.title]);
+  const previewRefs = useMemo(() => {
+    const all = refs ?? [{ ref: 'A' as const, run }];
+    return panel.vis.kind !== 'table'
+      ? all
+      : (shownTable(all, panel.vis.shown ?? 'all', panel.vis)?.refs ?? all);
+  }, [refs, run, panel.vis]);
   const barsNote = useBarsNote();
   // The preview has no badge for a cut or warned query.
   const statNote = useStatNote(false);
@@ -1452,7 +1460,7 @@ export const PanelPreview = memo(function PanelPreview({
                   table={{
                     panel,
                     title,
-                    refs: refs ?? [{ ref: 'A', run }],
+                    refs: previewRefs,
                     run,
                     inspectorSource: false,
                     preview: true,
@@ -1650,12 +1658,17 @@ const DataPanelFrame = forwardRef<
     () => colouredBy(panelView(run, panel.vis, title), panel.title),
     [run, panel.vis, title, panel.title],
   );
-  const [shown, onShown] = usePanelShown();
+  const [shown, onShown] = usePanelShown(panel);
   const sources = run.outcome?.sources;
-  const { view, of: shownOf } = useMemo(
-    () => shownView(whole, shown, sources),
-    [whole, shown, sources],
+  const { view, of: ofView } = useMemo(
+    () => shownView(whole, shown, panel.vis, sources),
+    [whole, shown, panel.vis, sources],
   );
+  const ofTable = useMemo(
+    () => (panel.vis.kind === 'table' ? shownTable(refs, shown, panel.vis) : null),
+    [refs, shown, panel.vis],
+  );
+  const shownOf = ofTable?.of ?? ofView;
   const shownMenu = shownOf !== null && (
     <ShownMenu
       {...shownOf}
@@ -1821,7 +1834,7 @@ const DataPanelFrame = forwardRef<
     () => ({
       panel,
       title,
-      refs,
+      refs: ofTable?.refs ?? refs,
       run,
       inspectorSource: true,
       ...(onVis === undefined ? {} : { onVis }),
@@ -1829,15 +1842,15 @@ const DataPanelFrame = forwardRef<
       ...(onColour === undefined ? {} : { onColour, busy: readOnly }),
       ...(onInspect === undefined ? {} : { onInspect }),
     }),
-    [panel, title, refs, run, onVis, onColumn, onColour, readOnly, onInspect],
+    [panel, title, refs, ofTable, run, onVis, onColumn, onColour, readOnly, onInspect],
   );
 
   // Beside a rule's form the chart is only read, in Edit mode too.
   const alertTable = useMemo<PanelTableBody>(() => {
-    const read = { ...tableBody, inspectorSource: false };
+    const read = { ...tableBody, refs, inspectorSource: false };
     delete read.onColour;
     return read;
-  }, [tableBody]);
+  }, [tableBody, refs]);
 
   // Stable (#596): a new callback each render is detached and attached again on every commit, and
   // its state update then queued a render after every commit.

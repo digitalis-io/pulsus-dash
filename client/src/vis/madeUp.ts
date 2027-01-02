@@ -60,6 +60,10 @@ export function otherOf(series: readonly SeriesFrame[], n = series.length): Seri
   );
 }
 
+/** What `n` that are left out are called together. */
+export const otherName = (n: number): string =>
+  tp('shown.other', { n: new Intl.NumberFormat('en-GB').format(n) });
+
 /** `s` as the sum of `n` series. */
 export const otherNamed = (
   { timestamps, values }: Pick<SeriesFrame, 'timestamps' | 'values'>,
@@ -67,7 +71,7 @@ export const otherNamed = (
 ): SeriesFrame => ({
   key: OTHER_KEY,
   labels: {},
-  name: tp('shown.other', { n: new Intl.NumberFormat('en-GB').format(n) }),
+  name: otherName(n),
   colourIndex: OTHER_COLOUR,
   timestamps,
   values,

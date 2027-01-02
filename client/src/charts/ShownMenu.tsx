@@ -25,7 +25,8 @@ export interface ShownMenuProps {
   readonly each?: boolean;
   /** The source doesn't give all: there are at least `n`. */
   readonly atLeast?: boolean;
-  readonly by?: RankStat;
+  /** What the highest are the highest by; absent: their average. */
+  readonly by?: RankStat | 'value';
   /** The kinds of choice that the chart has. */
   readonly choices?: readonly Shown[];
   /** The panel that it is about, where there are others. */

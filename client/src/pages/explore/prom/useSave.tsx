@@ -22,6 +22,7 @@ import {
   forPanel,
   keepsCut,
   panelOf,
+  shownOnPanel,
   refsOf,
   whyNoPanel,
   type PageNow,
@@ -57,6 +58,7 @@ export interface SaveInput {
   /** The kind that was chosen, how a top chooses its lines, how the table is sorted. */
   readonly vis: PageNow['vis'];
   readonly rank: PageNow['rank'];
+  readonly shown: PageNow['shown'];
   readonly sort: PageNow['sort'];
   readonly filters: PageNow['filters'];
   /** The letter of the query whose line the Inspector is about; null: of none. */
@@ -96,7 +98,7 @@ function ofLine(req: InspectRequest): InspectRequest {
 }
 
 export function useSave(p: SaveInput): Save {
-  const { tenant, asks, hand, drawing, vis, rank, sort, filters, inspected, announce } = p;
+  const { tenant, asks, hand, drawing, vis, rank, shown, sort, filters, inspected, announce } = p;
   const boardRef = useRef<HTMLButtonElement>(null);
   const { queries, cmp, line } = asks;
   const { now } = drawing;
@@ -160,7 +162,7 @@ export function useSave(p: SaveInput): Save {
   const no = whyNoPanel(now);
   const onBoard = () => {
     if (no !== null) return;
-    const panel = panelOf(now, { filters, line, vis, rank, sort });
+    const panel = panelOf(now, { filters, line, vis, rank, shown, sort });
     setAdding(panel);
     setCannotAdd(panel === null ? q : null);
   };
@@ -188,7 +190,11 @@ export function useSave(p: SaveInput): Save {
   const earlier = cmp === null ? [] : [tq('save.earlier', { cmp })];
   const noAlert = q.trim() === '' && !isAlone(queries) ? tq('save.blank', { letter }) : null;
   const handCut = cutOf(now.queries[hand]);
-  const ownCut = onPanel.find((x) => !keepsCut(x.text) && cutOf(x) !== undefined);
+  // What the panel chooses itself needs nothing in the text.
+  const isChosen = shownOnPanel(now, { vis, shown }) !== undefined;
+  const ownCut = isChosen
+    ? undefined
+    : onPanel.find((x) => !keepsCut(x.text) && cutOf(x) !== undefined);
   const partCut = onPanel.some(
     (x) => x.shown !== null && manyOf(x.shown.planned, null) !== undefined,
   );
@@ -198,14 +204,18 @@ export function useSave(p: SaveInput): Save {
     ...(line !== null && isAlertable && now.queries[hand]?.takesLimit !== true
       ? [isSeveral ? tq('save.limit', { letter }) : tq('save.limit.one')]
       : []),
-    ...(isAlertable && handCut !== undefined ? [tq('save.top', { k: handCut.k })] : []),
+    ...(isAlertable && handCut !== undefined
+      ? [handCut.rest === 'range' ? tq('save.range') : tq('save.top', { k: handCut.k })]
+      : []),
     ...earlier,
   ];
   const boardNotes = [
     ...(noBoard === null ? [] : [noBoard]),
     ...(queries.some((x) => x.hidden && isFilled(x)) ? [tq('save.hidden')] : []),
     ...(ownCut === undefined ? [] : [tq('save.top.own', { k: cutOf(ownCut)?.k ?? 0 })]),
-    ...(partCut ? [tq('save.top.part')] : []),
+    ...(partCut
+      ? [tq(onPanel.some((x) => cutOf(x)?.rest === 'range') ? 'save.range.part' : 'save.top.part')]
+      : []),
     ...(refsOf(letters).join('') !== letters.join('') ? [tq('save.letters')] : []),
     ...earlier,
   ];
