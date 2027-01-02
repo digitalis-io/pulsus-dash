@@ -3,17 +3,21 @@
   flex-direction: column;
   gap: var(--space-3);
   align-items: flex-start;
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
 }
 
+/* As high as what it says, wrapped lines too, and no higher than the window leaves. */
 .text {
   box-sizing: border-box;
-  flex: 1;
+  flex: 0 1 auto;
+  field-sizing: content;
   width: 100%;
   min-height: 0;
   padding: var(--space-3);
   overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   resize: none;
   border: var(--border-hairline) solid var(--border-field);
   border-radius: var(--radius);
