@@ -1025,6 +1025,36 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     expect(ladderCalls(api.calls)).toHaveLength(0);
   });
 
+  it('R2 behind a whole answer of one request the visible part is read in the background, then the flanks', async () => {
+    const { api, t, store } = setupB('gated', undefined, SIX_RUNS);
+    answerAll(api);
+    store.setForeground(true);
+    const v = view(SIX);
+    store.retain('o', v);
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    // Nothing is held, and nobody says that it shows.
+    expect(api.calls).toHaveLength(0);
+    store.setForeground(true);
+    store.retain('o', { ...v, answered: true });
+    await drain(12);
+    expect(api.calls).toHaveLength(0);
+    store.setForeground(false);
+    t.advance(CONTEXT_QUIET_MS);
+    await drain(12);
+    expect(store.fresh(v)).toBe(true);
+    expect(new Set(api.calls.map((c) => c.req.priority))).toEqual(new Set(['low']));
+    expect(new Set(api.calls.map((c) => c.req.stepMs))).toEqual(new Set([STEP]));
+    const isBeside = api.calls.map(
+      (c) => c.req.toMs < v.grid.startMs || c.req.fromMs > v.grid.endMs,
+    );
+    expect(isBeside[0]).toBe(false);
+    expect(isBeside.at(-1)).toBe(true);
+    // Each part once.
+    expect(new Set(api.calls.map((c) => c.req.fromMs)).size).toBe(api.calls.length);
+  });
+
   it('R3 ladder after 5 s idle', async () => {
     const { api, t, store } = await busyLoad();
     store.setForeground(false);

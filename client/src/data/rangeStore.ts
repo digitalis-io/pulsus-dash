@@ -90,6 +90,8 @@ export interface RangeView {
   readonly layer?: () => boolean;
   /** No part of the range is held with more series than these (T07-043): the server says so, and sends no more. Absent: any. */
   readonly most?: TopRequest;
+  /** Its answer shows and came in one request (T07-043), so nothing of it is held: it is read as the flanks are, before them. */
+  readonly answered?: boolean;
 }
 
 export interface Assembled {
