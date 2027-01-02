@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// Logs takes log lines as a PulsusDB does, at POST /v1/logs (OTLP/HTTP, protobuf), and keeps them. The zero value takes all.
+// Logs takes log lines as a PulsusDB does, at POST /v1/logs (OTLP/HTTP, protobuf), and keeps them. The zero value takes all. It answers a few queries of them (logsquery.go).
 type Logs struct {
 	// Answer, if set, says what becomes of the nth request, from 1. What isn't taken isn't kept.
 	Answer func(n int, lines []LogLine) LogsAnswer
@@ -51,6 +51,10 @@ func (l *Logs) Heads() []http.Header {
 }
 
 func (l *Logs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/api/logs/v1/query" {
+		l.query(w, r)
+		return
+	}
 	body, err := io.ReadAll(r.Body)
 	lines, ok := readLogs(body)
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/logs" {
