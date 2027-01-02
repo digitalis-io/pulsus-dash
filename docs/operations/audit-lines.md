@@ -164,7 +164,7 @@ With `log.format: text` and `stream` write `logfmt` for `json`. In a query that 
 
 ## When something goes wrong
 
-- **Every entry gets its line, and a few get two:** if a server dies or loses the database after the writing and before it could note that, or the writing of up to 200 lines takes longer than a minute, they are written again, perhaps on another machine. `id` tells. On a disk so slow that it always takes longer, they come again each time, and `audit_lines_wait` says so.
+- **Every entry gets its line, and a few get two:** if a server dies or loses the database after the writing and before it could note that, or the writing of up to 200 lines takes longer than a minute and another server has begun meanwhile, they are written again, perhaps on another machine. `id` tells.
 - **A server dies or hangs while it writes:** the others, or the same one after its start, go on up to a minute later. Nothing else waits for it, and a server that hangs there stops all the same.
 - **The server can't write,** or can't read the log: it says `audit_lines_wait` with the `error`, at most once an hour, and tries every 5 seconds; `audit_lines_written` says that this server writes again. What a full disk had taken of a batch is removed from the file. Meanwhile another server that can write does. All that waited comes then, as long as the audit log [is kept](../user/audit-log.md#how-long-it-is-kept).
 - **The collector stands still:** the server doesn't know. The lines stay in the file or the journal, as long as your rotation or the journal keeps them, and the original is in PostgreSQL: read it on the audit page, or export it there. No lines looks like a quiet night, so watch the collector itself.

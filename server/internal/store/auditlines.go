@@ -49,9 +49,9 @@ func (t *OrgTx) TakeAuditLines(ctx context.Context, claim uuid.UUID, hold time.D
 	return last, true, nil
 }
 
-// EndAuditLines gives the claim back and says that every entry up to this time has its line, or nothing of that for the zero time. If the claim has run out it changes nothing, and is core.ErrFenced.
+// EndAuditLines gives the claim back and says that every entry up to this time has its line, or nothing of that for the zero time. It holds also after the claim ran out, as long as nobody else has claimed since; then it changes nothing, and is core.ErrFenced.
 func (t *OrgTx) EndAuditLines(ctx context.Context, claim uuid.UUID, last time.Time) error {
-	tag, err := t.tx.Exec(ctx, `UPDATE audit_line_cursors SET last_at = coalesce($3, last_at), claim = NULL, claim_until = NULL WHERE org_id = $1 AND claim = $2 AND claim_until > clock_timestamp()`,
+	tag, err := t.tx.Exec(ctx, `UPDATE audit_line_cursors SET last_at = coalesce($3, last_at), claim = NULL, claim_until = NULL WHERE org_id = $1 AND claim = $2`,
 		pgUUID(t.org), pgUUID(claim), pgtype.Timestamptz{Time: last, Valid: !last.IsZero()})
 	if err == nil && tag.RowsAffected() == 0 {
 		err = core.ErrFenced

@@ -14,7 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// itest:audit-lines-cursor (T11-017, ENT-019): one server at a time has the claim, and only it moves the cursor, as long as the claim runs; it begins at the head of the log.
+// itest:audit-lines-cursor (T11-017, ENT-019): one server at a time has the claim, and only the last one to claim moves the cursor, also when its time ran out; it begins at the head of the log.
 func TestAuditLinesCursor(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -81,9 +81,11 @@ func TestAuditLinesCursor(t *testing.T) {
 			waits(2) // no further than that
 			take(one, 50*time.Millisecond, first, true)
 			time.Sleep(100 * time.Millisecond)
-			end(one, now, core.ErrFenced) // it ran out
-			take(two, time.Minute, first, true)
-			end(one, now, core.ErrFenced)
+			take(two, 50*time.Millisecond, first, true)
+			time.Sleep(100 * time.Millisecond)
+			end(one, now, core.ErrFenced)              // another one has claimed since, though that ran out too
+			end(two, first.Add(time.Microsecond), nil) // nobody has
+			take(two, time.Minute, first.Add(time.Microsecond), true)
 			end(two, now.Add(time.Second), nil)
 			waits(0)
 			storetest.Exec(t, db.SuperURL, "DELETE FROM audit_line_cursors")

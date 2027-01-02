@@ -203,7 +203,7 @@ With `log.audit` set ([for operators](../operations/audit-lines.md)) every serve
 2. It claims the next lines for a minute, by the database's clock; while another server's claim runs it leaves the work to that one.
 3. It reads the next entries with `AuditLinks` (200, or 1 MB of diffs) and tells them by `views`. `copyLine` fills a struct of its own, so a new field of a view is in no line before somebody puts it there, and into `docs/operations/audit-lines.md`. The transaction of 1 to 3 ends here.
 4. It writes the lines, with no transaction open and no connection held: to the file, and waits for the disk; or to the logger's own stream, each line in one call and past its level. If the file doesn't take them all it is cut back to what it was, unless somebody else has written behind them.
-5. It moves the time in the cursor and gives the claim back, if that still runs; else it is `core.ErrFenced`, and the lines are written again.
+5. It moves the time in the cursor and gives the claim back, also when its time ran out. If another server has claimed since it is `core.ErrFenced`, and the lines are written again.
 
 - **Nothing is missed:** `at` is given under the audit lock, which is held until the commit, and always rises. So once an entry can be seen, all before it can, and the cursor needs no more than its time.
 - **Nothing waits for it:** it takes none of the log's locks, and a write that hangs keeps nothing but its own goroutine. Another server goes on when the claim has run out, and a server that stops waits 2 s for it.

@@ -221,7 +221,7 @@ func TestAuditLinesFailingWord(t *testing.T) {
 	})
 }
 
-// itest:audit-lines-twice (ENT-019): what was written before the cursor could move comes again, with the same ids; a write that takes long counts.
+// itest:audit-lines-twice (ENT-019): what was written before the cursor could move comes again, with the same ids; a write that takes longer than the claim counts while no other server has claimed.
 func TestAuditLinesTwice(t *testing.T) {
 	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
 		rename := func(from, to string) { storetest.Exec(t, e.tdb.SuperURL, "ALTER TABLE "+from+" RENAME TO "+to) }
@@ -238,7 +238,7 @@ func TestAuditLinesTwice(t *testing.T) {
 		s.stop()
 
 		slow := &saidLog{before: func() { time.Sleep(20 * time.Millisecond) }}
-		s = e.lines(LineTo{Stream: slow}, nil, func(p *lineLimits) { p.hold, p.entries = time.Minute, 30 })
+		s = e.lines(LineTo{Stream: slow}, nil, func(p *lineLimits) { p.hold, p.entries = 100*time.Millisecond, 30 })
 		for range 60 {
 			e.write(0, time.Now())
 		}
