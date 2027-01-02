@@ -72,9 +72,17 @@ test.describe('e2e:series-shown on a board (fake)', () => {
           },
         },
       },
+      {
+        id: 'p-5',
+        title: 'One column',
+        description: 'What it is',
+        text: 'e',
+        grid: [8, 12, 1, 12],
+        vis: { kind: 'line', legend },
+      },
     ]);
     await page.goto(boardUrl(uid));
-    await drawn(page, 4);
+    await drawn(page, 5);
   });
   test.afterEach(async ({ request }) => {
     await deleteBoard(request, uid);
@@ -113,9 +121,10 @@ test.describe('e2e:series-shown on a board (fake)', () => {
       undefined,
       'range',
       'top10',
+      undefined,
     ]);
     await page.reload();
-    await drawn(page, 4);
+    await drawn(page, 5);
     await expect(menuOf(lines)).toHaveText('All 30');
   });
 
@@ -147,6 +156,9 @@ test.describe('e2e:series-shown on a board (fake)', () => {
       .getByRole('heading', { name: 'Up and down' })
       .evaluate((e) => e.scrollWidth <= e.clientWidth);
     expect(isWhole).toBe(true);
+    // In the narrowest one the button is a sign, and as large as the other tools.
+    const box = await menuOf(panel(page, 'One column')).boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(24);
   });
 
   test('e2e:series-shown: everybody’s choice is a setting of the panel, by keys', async ({
@@ -167,7 +179,7 @@ test.describe('e2e:series-shown on a board (fake)', () => {
     await page.keyboard.press('ControlOrMeta+S');
     await expect(editor.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
     await page.reload();
-    await drawn(page, 4);
+    await drawn(page, 5);
     await expect(menuOf(panel(page, 'Lines'))).toHaveAccessibleName(
       'Series shown in Lines: Top 10 of 30 by average',
     );

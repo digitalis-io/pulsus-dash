@@ -13,7 +13,7 @@ import { shownTable } from './panelMarks';
 import { shownView } from './panelTop';
 import type { FieldSources } from '../vis/fields';
 import * as highest from '../vis/highest';
-import { drawnOf } from '../vis/style';
+import { drawnOf, styleGroups } from '../vis/style';
 import type { Shown } from './shown';
 import type { TableRef } from './tableData';
 
@@ -348,6 +348,47 @@ describe('unit:panel-shown, of charts whose lines are drawn in several ways', ()
             'mirrored · Average': -155,
           },
     );
+  });
+
+  it.each([{}, { lineWidth: 3 }])(
+    'lines of the right axis stay plain when a top leaves none on the left (own style: %o)',
+    (style) => {
+      const vis = line([{ match: regex('tx.*'), set: { axisPlacement: 'right', style } }]);
+      const { whole, view } = show(vis, 'top10');
+      const styles = (v: typeof view) =>
+        v.data.kind === 'series'
+          ? new Map(
+              styleGroups(
+                v.spec,
+                v.data.series.map((s) => s.key),
+              ).flatMap((g) => g.series.map((i) => [drawn(v)[i]?.key, g.style] as const)),
+            )
+          : new Map<string | undefined, unknown>();
+      const [was, is] = [styles(whole), styles(view)];
+      expect(is.size).toBe(10);
+      for (const [key, its] of is) expect(its).toEqual(was.get(key));
+    },
+  );
+
+  it('the chart and its legend count alike after a move within what is held', () => {
+    const vis = line([], { stack: 'normal' });
+    const whole = seriesFrameView('line', result(both), vis, 'T');
+    if (whole.kind !== 'frame') throw new Error('no frame');
+    // One that is left out has no value in the second window.
+    const fewer = both.map((s, i) => (i === 0 ? { ...s, values: s.values.map(() => NaN) } : s));
+    const names = [both, fewer].map((inside) => {
+      const { view } = shownView(
+        { ...whole, held: whole.result, result: result(inside) },
+        'top10',
+        vis,
+      );
+      if (view.kind !== 'frame' || view.result.kind !== 'series') throw new Error('no frame');
+      return [drawn(view).at(-1)?.name, view.result.series.at(-1)?.name];
+    });
+    expect(names).toEqual([
+      ['Other (50)', 'Other (50)'],
+      ['Other (49)', 'Other (49)'],
+    ]);
   });
 
   it('a side of a range alone has no band', () => {
