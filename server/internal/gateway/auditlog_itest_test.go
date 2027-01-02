@@ -117,7 +117,11 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
 		admin := e.program("reader", core.RoleAdmin, core.RoleAdmin)
 		entries, _ := e.audit(admin, "")
-		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id, "/api/dash/v1/audit/export?format=csv"} {
+		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id, "/api/dash/v1/audit/export?format=csv", "/api/dash/v1/audit/check"} {
+			method := "GET"
+			if strings.HasSuffix(path, "check") {
+				method = "POST"
+			}
 			for _, role := range append([]string{""}, core.Roles...) {
 				want, token := 403, "a program of a viewer's role"
 				switch role {
@@ -126,16 +130,31 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 				case core.RoleAdmin:
 					want, token = 200, ""
 				}
-				w := e.call(role, "GET", path, nil)
+				w := e.call(role, method, path, nil)
 				if w.Code != want || want == 403 && !strings.Contains(w.Body.String(), `"reason":"audit.read","request_access":{"role":"admin"}`) {
 					t.Errorf("%q, %s: %d %s", role, path, w.Code, w.Body)
 				}
 				if role != "" && token != "" {
-					if w := e.ask("GET", path, nil, e.program(path[len(path)-3:]+role, core.RoleAdmin, role).auth()...); w.Code != 403 {
+					if w := e.ask(method, path, nil, e.program(path[len(path)-3:]+role, core.RoleAdmin, role).auth()...); w.Code != 403 {
 						t.Errorf("a token of the role %s, %s: %d", role, path, w.Code)
 					}
 				}
 			}
+		}
+		// How long the log is kept no token changes, whatever its role; a person who is administrator does.
+		const keep = "/api/dash/v1/retention/audit"
+		if w := e.ask("PUT", keep, strings.NewReader(`{"class":84}`), admin.auth()...); w.Code != 403 || !strings.Contains(w.Body.String(), "token.not_allowed") {
+			t.Errorf("a token changes how long the log is kept: %d %s", w.Code, w.Body)
+		}
+		if w := e.ask("PUT", "/api/dash/v1/retention/alert_history", strings.NewReader(`{"class":25}`), admin.auth()...); w.Code != 200 {
+			t.Errorf("a token changes the alert history: %d %s", w.Code, w.Body)
+		}
+		if w := e.call(core.RoleEditor, "PUT", keep, strings.NewReader(`{"class":84}`)); w.Code != 403 {
+			t.Errorf("an editor changes how long the log is kept: %d", w.Code)
+		}
+		e.must(core.RoleAdmin, "PUT", keep, `{"class":84}`, 200)
+		if l, _ := e.audit(admin, "kind=retention_policy&resource=retention_policy:audit"); len(l) != 1 || l[0].Actor.Name != e.ada.Name || string(*l[0].Values) != `{"from":13,"to":84}` {
+			t.Errorf("the change in the log: %+v", l)
 		}
 		for _, id := range []string{"1", "x", "-1", uuid.NewString()} {
 			if w := e.ask("GET", "/api/dash/v1/audit/"+id, nil, admin.auth()...); w.Code != 404 {

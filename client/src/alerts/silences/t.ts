@@ -1,6 +1,6 @@
 /** The strings of silences: `t` over `i18n/messages.silences.ts`, loaded with what shows them. */
 import { silenceMessages } from '../../i18n/messages.silences';
-import { fill } from '../../i18n/t';
+import { fill } from '../../i18n/start';
 
 export type SilenceMessageId = keyof typeof silenceMessages;
 type Values = Readonly<Record<string, string | number>>;

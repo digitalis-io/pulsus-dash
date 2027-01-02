@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, BoardSpec, DataPanelSpec, FieldOverride, FieldProps } from '../api/types';
 import { panel } from '../test/boardTestKit';
-import { allPanels, boardReducer, initialState, type BoardPageState } from './editorState';
+import { allPanels } from './allPanels';
+import { boardReducer, initialState, type BoardPageState } from './editorState';
 import { FIELD_PROPS } from './fieldsEditor';
 import {
   changeKind,

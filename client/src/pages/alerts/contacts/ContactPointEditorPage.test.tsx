@@ -63,6 +63,15 @@ async function addSlack(user: User, url = URL_A): Promise<HTMLElement> {
 const settingsOf = (call: readonly unknown[] | undefined, at: number): unknown =>
   (call?.[at] as { integrations: { settings: unknown }[] } | undefined)?.integrations[0]?.settings;
 
+it('says when it was changed, as the list has no room for that in a narrow window', async () => {
+  const updatedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  await open('payments', [point({ updatedAt })]);
+  expect(screen.getByText('Updated 5 min ago')).toHaveAttribute(
+    'title',
+    expect.stringMatching(/\d{4}, \d\d:\d\d/),
+  );
+});
+
 describe('secrets (#763 §4.3, ALR-062)', () => {
   it('keeps an untouched secret and one put back', async () => {
     const s = await open('payments', [point()]);
@@ -138,6 +147,20 @@ describe('secrets (#763 §4.3, ALR-062)', () => {
     expect(await screen.findByText(/has not set up an encryption key/)).toBeTruthy();
     expect(within(c).getByLabelText<HTMLInputElement>('Webhook URL').value).toBe(URL_A);
   });
+});
+
+it('an integration that is folded still says what is to know about it', async () => {
+  await open('payments', [
+    point({
+      integrations: [
+        integration('s1', 'slack', undefined, { disabled: true }),
+        integration('e1', 'email'),
+      ],
+    }),
+  ]);
+  const c = await card(/^Slack/);
+  expect(within(c).queryByText('Webhook URL')).toBeNull();
+  expect(within(c).getByText('Enable it to send a test.')).toBeTruthy();
 });
 
 describe('error on its field (#763 §4.5)', () => {
@@ -703,6 +726,20 @@ describe('review r1 (#763)', () => {
     const said = await within(c).findByText(/^No answer within/);
     expect(said.closest('[role="status"]')).not.toBeNull();
     expect(said.closest('[inert]')).toBeNull();
+  });
+
+  it('the region that a test is said in is there before it, folded or not (look C, finding 4)', async () => {
+    const s = await open('payments', [point()]);
+    s.test.mockImplementationOnce(() => new Promise(() => undefined));
+    const c = await card(/^Slack/);
+    const region = within(c).getByRole('status');
+    expect(region.textContent).toBe('');
+    await s.user.click(within(c).getByRole('button', { name: 'Slack' }));
+    expect(within(c).getByRole('status')).toBe(region);
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await waitFor(() => {
+      expect(region.textContent).toBe('Sending…');
+    });
   });
 
   it('4: a save that stays on the page puts the focus back', async () => {

@@ -106,6 +106,7 @@ export default tseslint.config(
       'dist-release-http',
       'dist-probe',
       'src/styles/tokens.ts',
+      'src/styles/measures.ts',
       'test-results',
       'test-results-*',
       'playwright-report',

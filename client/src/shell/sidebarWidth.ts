@@ -12,7 +12,7 @@ import {
   writeWidth,
   type WidthState,
 } from '../kit/widths';
-import { size } from '../styles/tokens';
+import { size } from '../styles/measures';
 
 export { clampWidth, shownWidth, WIDTH_MAX, WIDTH_MIN };
 

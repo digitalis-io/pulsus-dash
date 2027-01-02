@@ -18,6 +18,34 @@ const SLACK = 4;
 export const snapped = (ms: number, minutes: number): number =>
   Math.round(ms / (minutes * MIN)) * minutes * MIN;
 
+/** What can be taken hold of is no smaller (`--size-target-min`). */
+const LEAST = 24;
+
+/**
+ * The end whose grip was taken. For a finger the browser also gives a grip that is only near it, so the grip counts in the outer
+ * third of the block alone: what is between is for moving it.
+ */
+function edgeAt(
+  grip: HTMLElement | null,
+  block: HTMLElement | null,
+  at: { readonly clientX: number; readonly clientY: number },
+): string | undefined {
+  if (grip === null || block === null) return undefined;
+  const edge = grip.dataset['edge'];
+  const [g, b] = [grip.getBoundingClientRect(), block.getBoundingClientRect()];
+  // A grip along the lower edge of a day's block, or one at a side.
+  const isAcross = g.width > g.height;
+  const size = Math.max(isAcross ? b.height : b.width, LEAST);
+  const far = isAcross
+    ? edge === 'end'
+      ? g.bottom - at.clientY
+      : at.clientY - g.top
+    : edge === 'end'
+      ? g.right - at.clientX
+      : at.clientX - g.left;
+  return far > size / 3 ? undefined : edge;
+}
+
 export function useDrag(p: {
   readonly when: When;
   readonly now: number;
@@ -57,7 +85,7 @@ export function useDrag(p: {
       if (e.button !== 0) return;
       const el = e.target as HTMLElement;
       const block = el.closest<HTMLElement>('[data-block]');
-      const edge = el.closest<HTMLElement>('[data-edge]')?.dataset['edge'];
+      const edge = edgeAt(el.closest<HTMLElement>('[data-edge]'), block, e);
       const part = block === null ? null : edge === 'start' || edge === 'end' ? edge : 'all';
       grip.current = {
         was: p.when,

@@ -9,7 +9,7 @@
 import { Button, MenuTrigger } from 'react-aria-components';
 import { useNavigate } from 'react-router';
 import { useSession } from '../app/providers';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';
 import { Menu, MenuItem } from '../kit/Menu';

@@ -3,7 +3,7 @@
  * and what became of it, its chart, whom it was told to, what happened, and where to look next. It says
  * nothing that the stored data doesn't prove, and each of its three reads fails alone.
  */
-import { useCallback, useEffect, useRef, type JSX, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type JSX, type RefObject } from 'react';
 import { useCan } from '../../../app/can';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
@@ -25,8 +25,13 @@ import {
   useEventRefresh,
 } from '../../../alerts/history/useEvent';
 import { formatDate, formatMoment, formatValue } from '../../../i18n/format';
+import { Bar, ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
+import { ButtonLink } from '../../../kit/ButtonLink';
 import { cx } from '../../../kit/cx';
+import { EmptyState } from '../../../kit/EmptyState';
+import { panelCard } from '../../../kit/panelCard';
+import litRow from '../../../kit/row.module.css';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { useRangeOf } from '../../../state/useRangeOf';
@@ -45,18 +50,19 @@ export const STEP = { step: true } as const;
 const plain = (v: number): string => formatValue(v, { kind: 'none' });
 
 /** The page without an alert: why, and a way on. */
-function Nothing(p: { readonly children: ReactNode; readonly retry?: () => void }): JSX.Element {
+function Nothing(p: { readonly children: string; readonly retry?: () => void }): JSX.Element {
   const { tenant } = useShellRoute();
   return (
     <div className={cx(pages['page'])}>
-      <div className={cx(styles['nothing'])} role="alert">
-        <p className={cx(styles['nothingText'])}>{p.children}</p>
-        <div className={cx(styles['actions'])}>
-          {p.retry !== undefined && <Button onPress={p.retry}>{th('history.retry')}</Button>}
-          <Link className={cx(pages['link'])} to={`/t/${tenant}/alerts/history`}>
-            {th('event.toList')}
-          </Link>
-        </div>
+      <div role="alert">
+        <EmptyState title={p.children}>
+          <div className={cx(styles['actions'])}>
+            {p.retry !== undefined && <Button onPress={p.retry}>{th('history.retry')}</Button>}
+            <Link className={cx(pages['link'])} to={`/t/${tenant}/alerts/history`}>
+              {th('event.toList')}
+            </Link>
+          </div>
+        </EmptyState>
       </div>
     </div>
   );
@@ -70,55 +76,112 @@ function expired(error: unknown): number | null {
   return reason === 'history.event.outOfRetention' && typeof oldest === 'number' ? oldest : null;
 }
 
-/** The ack of this run: whether, when, and the button, with what came of pressing it. */
-function Ack(p: {
+/**
+ * The row over the page: the way back and to the alerts beside this one; at the right what can be done, and under it what came of
+ * an ack.
+ */
+function Top(p: {
   readonly e: AlertEventDetail;
   readonly at: AlertEventRef;
+  readonly tenant: string;
   readonly moment: Moment;
 }): JSX.Element {
   const { e } = p;
+  const { list, beside, pathAt } = useBeside(p.tenant, p.at);
+  const navigate = useNavigate();
   const ack = useAck(p.at);
   const mayAck = useCan('alert.ack');
   const maySilence = useCan('alert.silence');
   const runs = e.end === undefined;
   const acked = e.ackedAt !== undefined;
   return (
-    <div className={cx(styles['ack'])} data-acked={acked}>
-      <span className={cx(styles['ackText'])}>
-        {e.ackedAt === undefined
-          ? th('event.unacked')
-          : th('event.acked', { time: p.moment(e.ackedAt) })}
-      </span>
-      <SilenceButton
-        as="page"
-        isOver={!runs || e.rule.deleted}
-        target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
-        {...(maySilence ? {} : { describedBy: 'ack-role' })}
+    <>
+      <Bar
+        label={th('event.actions')}
+        chosen={
+          <nav aria-label={th('event.beside')}>
+            <ChipRow>
+              {typeof list === 'number' && (
+                <Button
+                  variant="ghost"
+                  onPress={() => {
+                    void navigate(-list);
+                  }}
+                >
+                  {th('event.back')}
+                </Button>
+              )}
+              {e.previous !== undefined && (
+                <ButtonLink variant="ghost" replace state={beside} to={pathAt(e.previous.at)}>
+                  {th('event.older')}
+                </ButtonLink>
+              )}
+              {e.next !== undefined && (
+                <ButtonLink variant="ghost" replace state={beside} to={pathAt(e.next.at)}>
+                  {th('event.newer')}
+                </ButtonLink>
+              )}
+            </ChipRow>
+          </nav>
+        }
+        actions={
+          <>
+            <span className={cx(styles['ackText'])} data-acked={acked}>
+              {e.ackedAt === undefined
+                ? th('event.unacked')
+                : th('event.acked', { time: p.moment(e.ackedAt) })}
+            </span>
+            <ShareButton
+              label={th('share.one')}
+              text={th('share.one')}
+              url={() => eventUrl(p.tenant, e)}
+            />
+            <SilenceButton
+              as="page"
+              isOver={!runs || e.rule.deleted}
+              target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
+              {...(maySilence ? {} : { describedBy: 'ack-role' })}
+            />
+            {runs && (e.canAck || !mayAck) && (
+              <Button
+                variant={acked ? 'ghost' : 'primary'}
+                isDisabled={!mayAck}
+                {...(mayAck ? {} : { 'aria-describedby': 'ack-role' })}
+                isPending={ack.isPending}
+                onPress={() => {
+                  ack.mutate({ since: e.start, acked: !acked });
+                }}
+              >
+                {th(acked ? 'event.unack' : 'event.ack')}
+              </Button>
+            )}
+          </>
+        }
       />
-      {runs && (e.canAck || !mayAck) && (
-        <Button
-          variant={acked ? 'ghost' : 'primary'}
-          isDisabled={!mayAck}
-          {...(mayAck ? {} : { 'aria-describedby': 'ack-role' })}
-          isPending={ack.isPending}
-          onPress={() => {
-            ack.mutate({ since: e.start, acked: !acked });
-          }}
-        >
-          {th(acked ? 'event.unack' : 'event.ack')}
-        </Button>
-      )}
       {runs && !(mayAck && maySilence) && (
-        <span id="ack-role" className={cx(styles['ackNote'])}>
+        <p id="ack-role" className={cx(styles['ackNote'])}>
           {th('event.ack.role')}
-        </span>
+        </p>
       )}
-      <span role="status" className={cx(styles['ackNote'])}>
+      <p role="status" className={cx(styles['ackNote'])}>
         {ack.error !== null &&
           th(isApiError(ack.error, 'conflict') ? 'event.ack.moved' : 'event.ack.failed')}
-      </span>
-    </div>
+      </p>
+    </>
   );
+}
+
+/** How far back the list is, and how one goes to another alert of this rule without adding to that. */
+function useBeside(tenant: string, at: AlertEventRef) {
+  const { state } = useLocation() as { state: unknown };
+  const list = (state as { list?: unknown } | null)?.list;
+  return {
+    list,
+    beside: { ...(typeof list === 'number' ? { list } : {}), ...STEP },
+    // The whole page is another alert's after a step: without this the keyboard would start from the top.
+    isStep: (state as { step?: unknown } | null)?.step === true,
+    pathAt: (then: number): string => eventPath(tenant, { ...at, at: then }),
+  };
 }
 
 /** Shows the element while the page's header cuts the title: a phone has no pointer to read the rest by. */
@@ -151,13 +214,8 @@ function Head(p: {
   readonly moment: Moment;
 }): JSX.Element {
   const { e, now, moment } = p;
-  const { state } = useLocation() as { state: unknown };
-  const navigate = useNavigate();
-  const list = (state as { list?: unknown } | null)?.list;
-  const beside = { ...(typeof list === 'number' ? { list } : {}), ...STEP };
+  const { beside, isStep: stepped, pathAt } = useBeside(p.tenant, p.at);
   const head = useRef<HTMLElement>(null);
-  // The whole page is another alert's after a step: without this the keyboard would start from the top.
-  const stepped = (state as { step?: unknown } | null)?.step === true;
   useEffect(() => {
     if (stepped) head.current?.focus({ preventScroll: true });
   }, [stepped]);
@@ -173,13 +231,17 @@ function Head(p: {
   const condition = conditionText(e, plain);
   const runbook = runbookLink(e);
   const value = e.value === undefined ? null : Number(e.value);
-  const pathAt = (at: number): string => eventPath(p.tenant, { ...p.at, at });
   return (
     <section
       ref={head}
       tabIndex={-1}
       aria-label={e.rule.title}
-      className={cx(styles['head'], StateEncoding[recovered(e) ? 'ok' : healthOf(e)].className)}
+      className={cx(
+        panelCard,
+        styles['head'],
+        litRow['litCard'],
+        StateEncoding[recovered(e) ? 'ok' : healthOf(e)].className,
+      )}
       data-running={running ? '' : undefined}
       data-recovered={recovered(e) ? '' : undefined}
       data-cut={!running && !recovered(e) ? '' : undefined}
@@ -217,33 +279,6 @@ function Head(p: {
         <span className={cx(styles['severity'])}>{e.severity}</span>
         {e.rule.deleted && <span className={cx(styles['chip'])}>{th('history.deleted')}</span>}
         {e.silenced && <span className={cx(styles['chip'])}>{th('history.silenced')}</span>}
-        <nav className={cx(styles['beside'])}>
-          {typeof list === 'number' && (
-            <Button
-              variant="ghost"
-              onPress={() => {
-                void navigate(-list);
-              }}
-            >
-              {th('event.back')}
-            </Button>
-          )}
-          {e.previous !== undefined && (
-            <Link replace state={beside} to={pathAt(e.previous.at)} className={cx(styles['step'])}>
-              {th('event.older')}
-            </Link>
-          )}
-          {e.next !== undefined && (
-            <Link replace state={beside} to={pathAt(e.next.at)} className={cx(styles['step'])}>
-              {th('event.newer')}
-            </Link>
-          )}
-          <ShareButton
-            label={th('share.one')}
-            text={th('share.one')}
-            url={() => eventUrl(p.tenant, e)}
-          />
-        </nav>
       </div>
       {running && e.stale && e.lastEvalAt !== undefined && (
         <p className={cx(styles['stale'], StateEncoding.unknown.className)}>
@@ -284,7 +319,6 @@ function Head(p: {
             )
           )}
         </div>
-        <Ack e={e} at={p.at} moment={moment} />
       </div>
       <div className={cx(styles['bottom'])}>
         <ul className={cx(styles['labels'])}>
@@ -327,6 +361,7 @@ function Loaded(p: {
     : search.from === whole.from && search.to === whole.to;
   return (
     <>
+      <Top e={e} at={p.at} tenant={p.tenant} moment={moment} />
       <Head {...p} timeZone={timeZone} moment={moment} />
       <EventChart
         e={e}

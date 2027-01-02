@@ -143,7 +143,7 @@ func TestTokensCommand(t *testing.T) {
 			if with(plain) != 401 {
 				t.Error("enabling brings a token back")
 			}
-			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM audit_events WHERE action LIKE 'token.%' OR action LIKE 'service_account.%'"); n != 10 {
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM audit_events WHERE (action LIKE 'token.%' OR action LIKE 'service_account.%') AND action <> 'token.refused'"); n != 10 {
 				t.Errorf("%d audit events, want 10", n)
 			}
 			if tokenText.MatchString(all.String()) || strings.Contains(s.stderr.String(), token[12:40]) || strings.Contains(s.stderr.String(), plain[12:40]) {
@@ -288,7 +288,7 @@ func TestTokenProgram(t *testing.T) {
 			if len(audits) != 2 {
 				t.Errorf("audit events of %d tokens, want 2", len(audits))
 			}
-			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM audit_events WHERE token_id IS NOT NULL AND request_id IS NULL"); n != 0 {
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM audit_events WHERE token_id IS NOT NULL AND request_id IS NULL AND action <> 'access.refused'"); n != 0 {
 				t.Errorf("%d events without a request", n)
 			}
 			log := s.stderr.String()

@@ -4,15 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BoardSpec } from '../api/types';
-import {
-  clockOptions,
-  isDataPanel,
-  isWidgetPanel,
-  PENDING_WIDGETS,
-  TABLE_WIDGETS,
-  textOptions,
-  WIDGET_KINDS,
-} from './spec';
+import { isDataPanel, isWidgetPanel, WIDGET_KINDS } from './kinds';
+import { clockOptions, PENDING_WIDGETS, TABLE_WIDGETS, textOptions } from './spec';
 
 const FIXTURE = join(process.cwd(), '..', 'api', 'fixtures', 'board-spec', 'v5-widgets.json');
 

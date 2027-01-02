@@ -49,13 +49,24 @@ export const SWAPS: readonly Swap[] = [
   },
 ];
 
+/**
+ * The stub API isn't in the `http` build. Nothing calls it there, and its code goes by itself, but what it imports counted as
+ * imported by the start all the same, and stayed in the initial chunk for the pages that share it: all rules of boards did.
+ */
+const STUB_API = { source: /\/StubApi$/, to: 'src/slim/stubApi.ts' };
+
 export function slimPackages(root: string): Plugin {
+  let isHttp = false;
   return {
     name: 'dash-slim-packages',
     apply: 'build',
     enforce: 'pre',
+    configResolved(config) {
+      isHttp = config.env['VITE_API_MODE'] === 'http';
+    },
     resolveId(source, importer) {
       if (importer === undefined) return null;
+      if (isHttp && STUB_API.source.test(source)) return `${root}${STUB_API.to}`;
       const swap = SWAPS.find((s) => s.source.test(source) && s.importer.test(importer));
       return swap === undefined ? null : `${root}${swap.to}`;
     },

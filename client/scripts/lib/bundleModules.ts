@@ -364,9 +364,25 @@ export function geoInRoute(
  * query editor (`src/editor/` but the language registry and types the route imports, and the
  * languages' scanners, which data code reads too: `src/data/logCount.ts`), the panel and widget
  * editors, and alert editing (the panel's alert window and its dialogs, and the alert pages'
- * modules). None may be in the static closure of `index.html` or the board route.
+ * modules). None may be in the static closure of `index.html` or the board route, and what is
+ * `startOnly` not in that of `index.html`.
  */
-export const ON_DEMAND_MODULES: readonly { readonly area: string; readonly re: RegExp }[] = [
+export const ON_DEMAND_MODULES: readonly {
+  readonly area: string;
+  readonly re: RegExp;
+  /** Kept out of the initial JS alone: a board may import it. */
+  readonly startOnly?: true;
+}[] = [
+  {
+    area: 'the words of the pages (the start has its own, messages.start.ts)',
+    re: /\/src\/i18n\/(?:messages\.en-GB|t)\.ts$/,
+    startOnly: true,
+  },
+  {
+    area: 'the colours of the charts (the start reads styles/measures.ts)',
+    re: /\/src\/(?:styles\/tokens|theme\/stateColours)\.ts$/,
+    startOnly: true,
+  },
   { area: 'log stream', re: /\/src\/logs\/LogStream\.tsx$/ },
   {
     area: 'log page',
@@ -448,7 +464,7 @@ export function onDemandInRoute(
       } else {
         for (const module of ids) {
           const hit = ON_DEMAND_MODULES.find((m) => m.re.test(module));
-          if (hit === undefined) continue;
+          if (hit === undefined || (hit.startOnly && root !== 'index.html')) continue;
           once(`od:${c.file}:${module}`, {
             rule: 'on-demand-in-route',
             file,

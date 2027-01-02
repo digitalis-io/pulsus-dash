@@ -41,9 +41,10 @@ func TestSetRetentionAudited(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(ps) != 2 || ps[0].Domain != core.RetentionAlertHistory || ps[0].Class != 6 || !ps[0].Converging || ps[0].ChangedAt == nil ||
-				ps[1].Domain != core.RetentionEvalHealth || ps[1].Class != 30 || ps[1].Converging || ps[1].ChangedAt != nil {
-				t.Errorf("Get = %+v, want alert_history 6 converging and eval_health 30 by default", ps)
+			if len(ps) != 3 || ps[0].Domain != core.RetentionAlertHistory || ps[0].Class != 6 || !ps[0].Converging || ps[0].ChangedAt == nil ||
+				ps[1].Domain != core.RetentionEvalHealth || ps[1].Class != 30 || ps[1].Converging || ps[1].ChangedAt != nil ||
+				ps[2].Domain != core.RetentionAudit || ps[2].Class != 13 || ps[2].Converging || ps[2].ChangedAt != nil {
+				t.Errorf("Get = %+v, want alert_history 6 converging eval_health 30 and audit 13 by default", ps)
 			}
 			if d := ps[0].Floor.Sub(monthsAgo(6)).Abs(); d > 5*time.Second {
 				t.Errorf("floor %v, want now − 6 months", ps[0].Floor)

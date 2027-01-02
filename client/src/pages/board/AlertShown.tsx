@@ -12,7 +12,7 @@ import { ALERTS_POLL_MS, type AlertShown } from '../../alerts/boardAlerts';
 import { ALERT_KEY, eventPath, PANEL_KEY, readAlertKey, refOf } from '../../alerts/history/address';
 import { ta } from '../../alerts/t';
 import { useApi } from '../../app/providers';
-import { allPanels } from '../../boards/editorState';
+import { allPanels } from '../../boards/allPanels';
 import { marksTime } from '../../engine/canvas2d/layout';
 import { formatMoment } from '../../i18n/format';
 import { cx } from '../../kit/cx';

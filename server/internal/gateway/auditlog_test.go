@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,6 +97,7 @@ func TestAuditQuery(t *testing.T) {
 // auditStub answers every read with err, and an export with pages if there are any.
 type auditStub struct {
 	err   error
+	check func(q core.AuditCheckQuery) (core.AuditCheck, error)
 	pages func(f core.AuditFilter, format string) core.AuditPages
 }
 
@@ -118,6 +121,76 @@ func TestAuditUnavailable(t *testing.T) {
 			}
 		}
 	}
+}
+
+func (s auditStub) AuditCheck(_ context.Context, _ *core.RequestCtx, q core.AuditCheckQuery) (core.AuditCheck, error) {
+	if s.check != nil {
+		return s.check(q)
+	}
+	return core.AuditCheck{}, s.err
+}
+
+// The answer of a check has what there is, a fault is in the server's log too, a second check has to wait, and what isn't an id is told.
+func TestAuditCheckRoute(t *testing.T) {
+	var out bytes.Buffer
+	var c core.AuditCheck
+	var asked core.AuditCheckQuery
+	var wait, begun chan struct{}
+	var fails error
+	h := New(Deps{Org: core.OrgID(uuid.New()), Logger: slog.New(slog.NewJSONHandler(&out, nil)), AuditLog: auditStub{check: func(q core.AuditCheckQuery) (core.AuditCheck, error) {
+		if wait != nil {
+			begun <- struct{}{}
+			<-wait
+		}
+		asked = q
+		return c, fails
+	}}})
+	ask := func(body string, status int, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", auditRoute+"/check", strings.NewReader(body)))
+		if w.Code != status || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%q: %d %s, want %d %s", body, w.Code, w.Body, status, want)
+		}
+	}
+	ask("", 200, `{"checked":0}`)
+	at := time.UnixMicro(1767225600123456).UTC()
+	c = core.AuditCheck{From: at, To: at, Next: at, Checked: 1, Start: core.AuditFirst, Hash: []byte{1, 0xab}}
+	ask("{}", 200, `{"checked":1,"from":"2026-01-01T00:00:00.123456Z","hash":"01ab","next":"1767225600123456","start":"first","to":"2026-01-01T00:00:00.123456Z"}`)
+	c = core.AuditCheck{Broken: &core.AuditBreak{Why: core.AuditGap, At: at.Add(time.Microsecond), After: at}}
+	ask(`{"after":"1767225600123456"}`, 200, `"broken":{"after":"1767225600123456","at":"2026-01-01T00:00:00.123457Z","id":"1767225600123457","why":"gap"}`)
+	if !strings.Contains(out.String(), `"msg":"audit_chain_broken","why":"gap","entry":"1767225600123457"`) {
+		t.Errorf("the log: %s", out.String())
+	}
+	c = core.AuditCheck{From: at, To: at, Checked: 1, Expected: at, Unclear: core.AuditSome{Count: 21, At: []time.Time{at}}, Late: core.AuditSome{Count: 1, At: []time.Time{at.Add(time.Microsecond)}}}
+	hash := strings.Repeat("0a", 32)
+	ask(`{"expect":"`+hash+`"}`, 200, `{"checked":1,"expected":"1767225600123456","from":"2026-01-01T00:00:00.123456Z","late":{"count":1,"ids":["1767225600123457"]},"to":"2026-01-01T00:00:00.123456Z","unclear":{"count":21,"ids":["1767225600123456"]}}`)
+	if hex.EncodeToString(asked.Expect) != hash {
+		t.Errorf("asked for %x", asked.Expect)
+	}
+	for _, bad := range []string{"", "0a", hash + "0a", strings.Repeat("0g", 32)} {
+		ask(`{"expect":"`+bad+`"}`, 400, `"message_key":"audit.expect.invalid","pointer":"/expect"`)
+	}
+	c = core.AuditCheck{Broken: &core.AuditBreak{Why: core.AuditGap, At: at}}
+	for _, body := range []string{`{"after":1}`, `{"from":"1"}`, `[]`, `{} {}`} {
+		ask(body, 400, "audit.check.invalid")
+	}
+	ask(`{"after":"x"}`, 400, `"message_key":"audit.after.invalid","pointer":"/after"`)
+	fails = core.ErrAuditAfter
+	ask(`{"after":"1"}`, 400, "audit.after.invalid")
+	fails = fmt.Errorf("x: %w", core.ErrAuditSlow)
+	ask("", 503, "audit.slow")
+	fails, wait, begun = nil, make(chan struct{}), make(chan struct{})
+	done := make(chan struct{})
+	go func() { ask("", 200, "gap"); close(done) }()
+	select {
+	case <-begun:
+	case <-done:
+		t.Fatal("the check wasn't asked")
+	}
+	ask("", 429, "audit.check.busy")
+	close(wait)
+	<-done
 }
 
 func (s auditStub) AuditExport(_ context.Context, _ *core.RequestCtx, f core.AuditFilter, format string) (core.AuditPages, error) {

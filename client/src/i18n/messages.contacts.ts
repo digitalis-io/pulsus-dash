@@ -13,8 +13,10 @@ export const contactsMessages = {
   'contacts.list.usedBy': 'Used by',
   'contacts.list.health': 'Health',
   'contacts.list.updated': 'Updated',
+  'contacts.editor.updated': 'Updated {time}',
   'contacts.list.failed': 'The contact points could not be loaded.',
   'contacts.list.retry': 'Retry',
+  'contacts.list.actions': 'Actions for contact points',
   'contacts.list.empty': 'Alerts have nowhere to go yet',
   'contacts.list.emptyBody':
     'A contact point is where alerts are sent: a Slack channel, an email address, a webhook. Add the first one and alerts reach you as soon as it is saved.',
@@ -52,6 +54,7 @@ export const contactsMessages = {
   'contacts.editor.notFoundBody': 'It may have been deleted.',
   'contacts.editor.loadFailed': 'The contact point could not be loaded',
   'contacts.editor.back': 'All contact points',
+  'contacts.editor.bar': 'Actions for the contact point',
   'contacts.editor.name': 'Name',
   'contacts.editor.namePlaceholder': 'payments-oncall',
   'contacts.editor.version': 'v{n}',
@@ -404,7 +407,8 @@ export const contactsMessages = {
   'contacts.week.disabled': 'Nothing was sent: the integration was disabled.',
   // Taking a role from the one that has it (#764).
   'contacts.move': 'Move here',
-  'contacts.move.label': 'Move {role} here',
+  'contacts.move.label': 'Move here: {role}',
+  'contacts.move.title': 'Move {role} here?',
   'contacts.move.unknown': 'Could not check what this changes.',
   'contacts.move.isDefault':
     'Alerts that match no route go to the default contact point: {name} instead of {from} from now on.',

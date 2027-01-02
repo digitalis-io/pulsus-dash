@@ -251,7 +251,8 @@ func TestAlertingWithoutSession(t *testing.T) {
 					}
 				}
 			}
-			if s := storetest.QueryString(t, db.SuperURL, "SELECT count(*)::text FROM audit_events WHERE actor_kind = 'user' AND at > $1", since); s != "0" {
+			// What Edie was refused above is written within a minute, so maybe after she is gone.
+			if s := storetest.QueryString(t, db.SuperURL, "SELECT count(*)::text FROM audit_events WHERE actor_kind = 'user' AND at > $1 AND NOT (action = 'access.refused' AND (diff->>'from')::bigint < $2)", since, since.UnixMilli()); s != "0" {
 				t.Errorf("%s events by users who are gone", s)
 			}
 			t.Log(strconv.Itoa(len(asked)) + " requests to PulsusDB")

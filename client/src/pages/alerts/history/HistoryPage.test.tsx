@@ -410,7 +410,7 @@ describe('filters', () => {
     await waitFor(() => {
       expect(locationOf(s.router)).toContain('rule=checkout-p99');
     });
-    expect(await screen.findByText('Rule: Checkout p99 latency')).toBeTruthy();
+    expect(await screen.findByTitle('Rule: Checkout p99 latency')).toBeTruthy();
     expect(s.stub.asked.at(-1)).toMatchObject({ rule: ['checkout-p99'] });
   });
 
@@ -769,4 +769,38 @@ describe('the keyboard', () => {
       expect(s.stub.asked.length).toBeGreaterThan(n);
     });
   });
+});
+
+it('a filter says its name apart from its value, and all of itself on pointing (look B, finding 1)', async () => {
+  const value = 'payments-checkout-gateway-eu-west-1-production';
+  const at = (q: string) => `${RANGE}&${new URLSearchParams(q).toString()}`;
+  await open([ev(1, 5)], {}, at(`label=service=${value}`) + `&label=region!%3Deu`);
+  const chipOf = (remove: string): HTMLElement =>
+    screen.getByRole('button', { name: remove }).parentElement as HTMLElement;
+  await screen.findByRole('button', { name: `Remove filter service=${value}` });
+  const long = chipOf(`Remove filter service=${value}`);
+  expect(long.title).toBe(`service=${value}`);
+  expect(within(long).getByText('service')).toBeTruthy();
+  expect(within(long).getByText(`= ${value}`)).toBeTruthy();
+  expect(within(chipOf('Remove filter region!=eu')).getByText('!= eu')).toBeTruthy();
+});
+
+it('new alerts are said where nothing was, by one lasting status (look B, finding 3)', async () => {
+  const s = await open([ev(1, 5), ev(2, 6)]);
+  (await row(2)).focus();
+  const region = screen.getByRole('region', { name: 'History' });
+  const before = within(region.firstElementChild as HTMLElement).getByRole('status');
+  expect(before.textContent).toBe('');
+  s.stub.events = [ev(3, 1), ...s.stub.events];
+  comeBack();
+  await waitFor(() => {
+    expect(before.textContent).toContain('1 new alert');
+  });
+  expect(before.isConnected).toBe(true);
+});
+
+it('without a row it still says when that was so (look B, finding 6)', async () => {
+  await open([], { noRules: true });
+  await screen.findByText('No alerts found, but not everything is known');
+  expect(within(main()).getByText('As of 13:03')).toBeTruthy();
 });

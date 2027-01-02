@@ -76,6 +76,14 @@ export const promqlTheme = EditorView.theme({
     border: 'var(--border-hairline) solid var(--hairline)',
     borderRadius: 'var(--radius)',
   },
+  // In the top layer (`topLayer.ts`): without the box that a browser gives a popover.
+  '.cm-tooltip[popover]': {
+    right: 'auto',
+    bottom: 'auto',
+    margin: '0',
+    padding: '0',
+    overflow: 'visible',
+  },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
     background: 'var(--surface-hover)',
     color: 'var(--text)',

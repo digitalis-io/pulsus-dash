@@ -230,7 +230,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
-	// What is refused is counted, and summed up in the audit log every 5 minutes and when the server stops (#992).
+	// What is refused is counted, and summed up in the audit log every minute and when the server stops (#992).
 	refusals := newRefusals(ctx, db, install.BootstrapOrg, logger)
 	defer refusals.stop(context.WithoutCancel(ctx))
 	// Sign-in (#60): whether it is required is read from the database, now and then every second. Every

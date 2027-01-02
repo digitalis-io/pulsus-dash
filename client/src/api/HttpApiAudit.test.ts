@@ -110,4 +110,56 @@ describe('unit:audit-api', () => {
       name: 'AbortError',
     });
   });
+
+  it('reads and changes how long the log is kept, with the confirmation as it came', async () => {
+    const own = { domain: 'audit', class: 13 };
+    const sent: unknown[] = [];
+    let answer = json({ domains: [{ domain: 'eval_health', class: 30 }, own] });
+    const client = createClient<paths>({
+      baseUrl: 'http://localhost',
+      fetch: async (r: Request) => {
+        sent.push([r.method, new URL(r.url).pathname, await r.text()]);
+        return answer;
+      },
+    });
+    const api = new HttpAudit(client);
+    expect(await api.kept()).toEqual(own);
+    answer = json({ policy: own, changed: true });
+    expect(await api.keep(13, '37@1729342980000')).toEqual(own);
+    const hint = { reason: 'retention.audit.confirm', confirm: '37@1', entries: 3 };
+    answer = json({ error: { code: 'conflict', message: 'm', hint } }, 409);
+    await expect(api.keep(13)).rejects.toMatchObject({ kind: 'conflict', detail: { hint } });
+    const reason = 'token.not_allowed';
+    answer = json({ error: { code: 'forbidden', message: 'm', hint: { reason } } }, 403);
+    await expect(api.keep(37)).rejects.toMatchObject({ kind: 'forbidden' });
+    answer = json({ domains: [] });
+    await expect(api.kept()).rejects.toMatchObject({ kind: 'badResponse' });
+    const KEPT = '/api/dash/v1/retention';
+    expect(sent).toEqual([
+      ['GET', KEPT, ''],
+      ['PUT', `${KEPT}/audit`, '{"class":13,"confirm":"37@1729342980000"}'],
+      ['PUT', `${KEPT}/audit`, '{"class":13}'],
+      ['PUT', `${KEPT}/audit`, '{"class":37}'],
+      ['GET', KEPT, ''],
+    ]);
+  });
+
+  it('checks a part, after the one before and with a noted hash', async () => {
+    const sent: unknown[] = [];
+    const client = createClient<paths>({
+      baseUrl: 'http://localhost',
+      fetch: async (r: Request) => {
+        sent.push([r.method, new URL(r.url).pathname, await r.text()]);
+        return json({ checked: 0 });
+      },
+    });
+    const api = new HttpAudit(client);
+    expect(await api.check({})).toEqual({ checked: 0 });
+    await api.check({ after: '7', expect: 'ab' });
+    const CHECK = '/api/dash/v1/audit/check';
+    expect(sent).toEqual([
+      ['POST', CHECK, '{}'],
+      ['POST', CHECK, '{"after":"7","expect":"ab"}'],
+    ]);
+  });
 });

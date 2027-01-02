@@ -33,6 +33,7 @@ import {
 } from '@codemirror/state';
 import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from '@codemirror/view';
 import { completionGuard } from './completionGuard';
+import { inTopLayer } from './topLayer';
 import { probedDispatch } from './probe';
 import { PROMQL_COMPLETION } from './lang/promql/complete';
 import { promqlExtensions } from './lang/promql/extensions';
@@ -255,6 +256,7 @@ export function createQueryView(o: QueryViewOptions): EditorView {
         ]),
       ),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap]),
+      inTopLayer,
       closeBrackets(),
       bracketMatching(),
       o.language,

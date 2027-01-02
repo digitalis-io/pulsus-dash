@@ -113,7 +113,7 @@ describe('a rule without data at present (T16-003)', () => {
     await open(api, 'up');
     await screen.findByRole('button', { name: /Save rule/ });
     expect(document.querySelector('[data-data-stopped]')?.textContent).toMatch(
-      /^● Firing, data stopped since \d\d:\d\d/,
+      /^● Firing, data stopped since (\d+ \w{3} )?\d\d:\d\d/,
     );
     expect(document.querySelector('[data-no-data-chip]')).toBeNull();
   });

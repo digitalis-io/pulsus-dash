@@ -134,6 +134,7 @@ this release.
 pulsus-dash users add --config pulsus.yaml --email ada@example.org --name "Ada Okafor" --role admin
 pulsus-dash users set-password --config pulsus.yaml --email ada@example.org
 pulsus-dash users set-role --config pulsus.yaml --email ada@example.org --role editor
+pulsus-dash users unlock --config pulsus.yaml --email ada@example.org
 pulsus-dash users list --config pulsus.yaml
 pulsus-dash sign-in status --config pulsus.yaml
 pulsus-dash sign-in on --config pulsus.yaml
@@ -145,6 +146,7 @@ pulsus-dash sign-in off --config pulsus.yaml
 | `users add` | Adds an active user with a password of their own. The roles are `viewer`, `responder`, `editor` and `admin` |
 | `users set-password` | Sets a new password, ends the user's sessions and access tokens, forgets every failed attempt on the account, and lists the live tokens that they made for service accounts: [those go on](access-tokens.md#when-one-leaks). **It is the way back in** when nobody can sign in |
 | `users set-role` | Gives another role. It holds on every node within 2 seconds |
+| `users unlock` | Forgets the wrong passwords for the account, so that somebody who is [held back](#limits) needn't wait. Password, sessions and tokens stay. It doesn't free an address that is held back itself |
 | `users list` | E-mail, name, role, state, whether the password is the user's own, and the last sign-in |
 | `sign-in status` | Whether sign-in is on, how many administrators could sign in, what keeps it from being turned on, or, once it is on, what may keep people out, and the warnings about proxies. It changes nothing |
 | `sign-in on`, `sign-in off` | [Turn the switch](#turning-it-on). They say what will happen and ask first |
@@ -240,13 +242,24 @@ node, in the file or as `PULSUS_DASH_SERVER_TRUSTED_PROXIES`:
 
 | What | Failures without a wait | Then |
 |---|---|---|
-| One account from one address | 5 | 1 s, doubling up to 5 min; forgotten 15 min after the last failure |
+| One account from one address (IPv6: its /64) | 2; forgotten 15 min after the last one | from the third on nothing for 15 min, then there are three again |
 | One address (IPv6: its /64) | 30 in 15 min | nothing more until the 15 min are over |
 | One account from browsers it isn't known on | 100 in an hour | nothing more until the hour is over |
 | A browser the user has signed in on in the last 180 days | 10 | 1 s, doubling up to 5 min; the three others don't apply |
 
-They hold for all nodes together. A user who is kept out can use a browser they have signed in on before, or you run
-`users set-password`.
+They hold for all nodes together, and count sign-ins, password changes and [passwords asked for beside a change](../user/users.md#when-it-asks-for-your-password) alike.
+The page says how long to wait: "Too many wrong passwords. Try again in 14 minutes."
+
+- **While somebody has to wait, the right password is refused too**, with the same answer: it isn't even looked at, so nobody learns that it was right. An e-mail that nobody has is held back just the same.
+- **Trying meanwhile doesn't make it longer.** Otherwise anybody at the same address could keep a colleague out for ever without a pause, and a
+  program with an old password would never get out.
+- A success clears the count of its account and address, or of its browser.
+- **Several attempts at the same moment:** while three are still being looked at, one more is told to wait for a second. The 15 minutes are said only once three have failed.
+- The button to sign in is off for 5 seconds, or until the password is changed. Then the page asks the server again, so somebody who was let in early needn't reload.
+
+**To let somebody in early** run `users unlock`, or `users set-password` if they have forgotten it; a new temporary password
+[on the Users page](../user/users.md) does it too. They can also use a browser they have signed in on before. If the address itself is held back, for
+30 wrong passwords of any accounts, only waiting or another address helps.
 
 A node checks at most two passwords at once, with 32 MiB each, one of the places being for known browsers. When too many
 wait, the answer is 503 with `Retry-After`. The same answer comes when too many sign-ins wait for the database: they, and the
@@ -254,7 +267,7 @@ look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and nev
 and alert rules keep theirs. With `pool_max` below 4 that can't be kept. Of the sign-ins' share one address gets half at
 most, and what a limit above refuses is refused from memory for up to 5 seconds, so that a client that tries again and again
 doesn't keep others from signing in. For the same reason a limit that you clear with
-`users set-password` can hold for 5 seconds more.
+`users unlock` or `users set-password` can hold for 5 seconds more.
 
 **What this promises.** Somebody who has signed in on a browser in the last 180 days gets in there with the right password, even
 while others try that account from many addresses. The browser's cookie has a tag that only your servers can make, so these
@@ -265,7 +278,8 @@ sign-ins have connections of their own, up to 2 more on a node.
   on logs the error `sign_in_without_kek`, and `sign-in status` names it. [Rotating the KEK](secrets-kek.md#rotating-the-kek) keeps the tags
   as long as the old one is in `kek.extra_key_refs`; after that a browser gets a new tag at its next sign-in.
 - It holds for the last four people who signed in on a browser.
-- **It doesn't cover new browsers.** While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
+- **It doesn't cover new browsers.** Who shares an address with somebody, in an office for example, and knows their e-mail can keep them out on new browsers there with three
+  wrong passwords every 15 minutes. `sign_in_refused` has the address, and the audit log for whom it was. While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
   known, or be told that too many people are signing in.
 - Whoever copies a browser's cookies can make a person wait there, with ten wrong passwords for their e-mail. Clearing the site's
   data ends it.

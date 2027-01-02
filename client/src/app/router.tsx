@@ -17,7 +17,7 @@ import {
 import { alertRuleQuery } from '../alerts/ruleQuery';
 import type { Api } from '../api/Api';
 import { isApiError } from '../api/types';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { cx } from '../kit/cx';
 import { needs } from '../pages/Needs';
 import { NotFoundPage, ShellNotFoundPage } from '../pages/NotFoundPage';

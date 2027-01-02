@@ -4,7 +4,7 @@
  */
 import type { ContextSearch, RefreshInterval } from '../state/contextSearch';
 import { isAbsolute, resolveTimeString } from '../state/timeExpr';
-import { t, type MessageId } from './t';
+import { t, type MessageId } from './start';
 
 const LOCALE = 'en-GB';
 

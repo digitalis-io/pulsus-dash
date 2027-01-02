@@ -32,7 +32,7 @@ import {
   quickRangeLabel,
   quickRangeOf,
 } from '../i18n/format';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { Select } from '../kit/Select';
 import { TextField } from '../kit/TextField';

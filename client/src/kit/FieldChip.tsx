@@ -75,6 +75,8 @@ export function SetChip(p: {
   readonly name?: ReactNode;
   readonly value: ReactNode;
   readonly isMuted?: boolean;
+  /** Its words wrap where they have no room, and none is cut. */
+  readonly isWhole?: boolean;
   /** A muted word after the value. */
   readonly note?: ReactNode;
   /** What a press on the words does, as a name for it; null: nothing. */
@@ -96,7 +98,10 @@ export function SetChip(p: {
   );
   const { press, remove } = p;
   return (
-    <span className={cx(styles['chip'], styles['set'])} title={p.hint}>
+    <span
+      className={cx(styles['chip'], styles['set'], p.isWhole === true && styles['whole'])}
+      title={p.hint}
+    >
       {press === null ? (
         <span className={cx(styles['part'])}>{words}</span>
       ) : (

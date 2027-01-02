@@ -14,7 +14,7 @@ import { ModalDialog } from '../kit/Dialog';
 import { TextField } from '../kit/TextField';
 import { t } from '../i18n/t';
 import { changePassword, type Answer } from '../signin/answers';
-import { say, text, weak } from '../signin/text';
+import { say, text, waitTime, weak } from '../signin/text';
 import { StateEncoding } from '../theme/stateEncoding';
 import styles from './ChangePasswordDialog.module.css';
 
@@ -37,11 +37,8 @@ function refusal(a: Answer): { readonly at: At; readonly text: string } {
       return { at: 'current', text: text.currentWrong };
     case 'weak':
       return { at: 'own', text: weak[a.rule] ?? text.rules };
-    case 'wait': {
-      const [n, unit] =
-        a.seconds > 90 ? [Math.ceil(a.seconds / 60), text.minutes] : [a.seconds, text.seconds];
-      return { at: 'form', text: say(text[a.why], { time: say(unit, { n: String(n) }) }) };
-    }
+    case 'wait':
+      return { at: 'form', text: say(text[a.why], { time: waitTime(a.seconds) }) };
     case 'proxies':
     case 'origin':
       return { at: 'form', text: text[a.kind] };

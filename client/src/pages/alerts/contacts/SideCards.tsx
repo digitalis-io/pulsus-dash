@@ -1,7 +1,8 @@
 /** The editor's right column (#763 §4.2): delivery settings, roles, health and what uses it. */
-import { useId, type JSX, type ReactNode } from 'react';
+import type { JSX } from 'react';
 import { Link, type To } from 'react-router';
 import type { ContactPoint, ContactPointSummary, ContactPointUsedBy } from '../../../api/types';
+import { HUES } from '../../../alerts/hues';
 import {
   ROLES,
   type ContactDraft,
@@ -23,22 +24,11 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { TextField } from '../../../kit/TextField';
 import { useTimeContext } from '../../../state/useTimeContext';
+import { FormSection } from '../shared/FormSection';
 import { HealthTag } from '../shared/HealthTag';
 import { UsedByList } from '../shared/UsedByList';
 import { CheckField } from './CheckField';
 import styles from './Contacts.module.css';
-
-function SideCard(p: { readonly title: string; readonly children: ReactNode }): JSX.Element {
-  const id = useId();
-  return (
-    <section className={cx(styles['card'])} aria-labelledby={id}>
-      <h2 id={id} className={cx(styles['sideTitle'])}>
-        {p.title}
-      </h2>
-      {p.children}
-    </section>
-  );
-}
 
 /** Managed by the deployment: this app does not edit it. */
 export const PROVISIONED = 'provisioning:';
@@ -96,7 +86,7 @@ export function DeliveryCard(p: {
     );
   };
   return (
-    <SideCard title={tc('contacts.delivery.title')}>
+    <FormSection hue={HUES.points} title={tc('contacts.delivery.title')}>
       <div className={cx(styles['pair'])}>
         {number('retries', '/delivery/retries', tc('contacts.delivery.retries'))}
         {number('timeoutSeconds', '/delivery/timeoutSeconds', tc('contacts.delivery.timeout'))}
@@ -123,7 +113,7 @@ export function DeliveryCard(p: {
           )}
         </>
       )}
-    </SideCard>
+    </FormSection>
   );
 }
 
@@ -139,7 +129,7 @@ export function RolesCard(p: {
 }): JSX.Element {
   const incidents = incidentNames(p.draft.integrations);
   return (
-    <SideCard title={tc('contacts.roles.title')}>
+    <FormSection hue={HUES.routes} title={tc('contacts.roles.title')}>
       {ROLES.map((r) => {
         const holder = p.holders[r];
         const on = p.draft.roles[r];
@@ -194,7 +184,7 @@ export function RolesCard(p: {
           </div>
         );
       })}
-    </SideCard>
+    </FormSection>
   );
 }
 
@@ -219,7 +209,7 @@ export function HealthCard({
   const last = week?.lastFailure;
   const failing = integrations.find((i) => i.uid === last?.integration && i.kind === last.kind);
   return (
-    <SideCard title={tc('contacts.health.title')}>
+    <FormSection hue={HUES.result} title={tc('contacts.health.title')}>
       <p className={cx(styles['line'])} data-line="">
         <HealthTag mark={mark} kinds={marked?.length ? [marked.join(', ')] : []} />
       </p>
@@ -241,7 +231,7 @@ export function HealthCard({
           )}
         </p>
       )}
-    </SideCard>
+    </FormSection>
   );
 }
 
@@ -253,7 +243,7 @@ export function UsedByCard(p: {
   readonly onRetry: () => void;
 }): JSX.Element {
   return (
-    <SideCard title={tc('contacts.usedBy.title')}>
+    <FormSection hue={HUES.routes} title={tc('contacts.usedBy.title')}>
       {p.failed && (
         <div className={cx(styles['line'])}>
           <span className={cx(styles['hint'])}>{tc('contacts.usedBy.failed')}</span>
@@ -269,6 +259,6 @@ export function UsedByCard(p: {
       ) : (
         <UsedByList usedBy={p.usedBy} limit={5} tenant={p.tenant} search={p.search} />
       )}
-    </SideCard>
+    </FormSection>
   );
 }

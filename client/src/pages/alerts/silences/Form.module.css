@@ -596,7 +596,7 @@ p.line,
 
   .columns {
     grid-template:
-      'what when' minmax(calc(var(--space-16) * 10), auto)
+      'what when' minmax(calc(var(--space-16) * 10 - var(--space-5)), auto)
       'mutes why' auto / calc(var(--space-16) * 4.4) minmax(0, 1fr);
   }
 

@@ -271,7 +271,10 @@ func (t *OrgTx) LockFailures(ctx context.Context, cs []FailureCounter) error {
 		keys, accounts = append(keys, c.Key[:]), append(accounts, c.Account)
 		at[c.Key] = i
 	}
-	// A counter can be deleted between the two statements (a success, a new password): it is made again.
+	if err := t.q.LockSignInKeys(ctx, dbgen.LockSignInKeysParams{OrgID: pgUUID(t.org), Keys: keys}); err != nil {
+		return authErr("lock counters", err)
+	}
+	// A counter can be deleted between the two statements (a new password, an unlock): it is made again.
 	for range 5 {
 		if err := t.q.InsertSignInFailures(ctx, dbgen.InsertSignInFailuresParams{OrgID: pgUUID(t.org), Keys: keys, Accounts: accounts}); err != nil {
 			return authErr("make counters", err)

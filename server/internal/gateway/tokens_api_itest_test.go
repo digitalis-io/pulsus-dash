@@ -684,7 +684,7 @@ func TestStolenSessionGuesses(t *testing.T) {
 			}
 			tries++
 		}
-		if tries != 5 || last.reason() != "sign_in.throttled" || last.header.Get("Retry-After") == "" {
+		if tries != 3 || last.reason() != "sign_in.throttled" || last.header.Get("Retry-After") != "900" {
 			t.Errorf("%d guesses, then %d %s", tries, last.status, last.raw)
 		}
 		e.want("the right one now, from there", ask(stolen, myTokens, adaPass, from...), 429, "sign_in.throttled")

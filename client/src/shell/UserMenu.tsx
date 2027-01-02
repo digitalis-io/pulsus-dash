@@ -10,7 +10,7 @@ import { useApi, useSession } from '../app/providers';
 import { leaveSignedOut } from '../app/sessionEnd';
 import { useChunk } from '../app/useChunk';
 import type { Role } from '../api/types';
-import { t, type MessageId } from '../i18n/t';
+import { t, type MessageId } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { ModalDialog } from '../kit/Dialog';
 import { Icon, type IconName } from '../kit/Icon';
