@@ -178,6 +178,9 @@ export function hoverAt(
   const lane = m.pick.kind === 'line' ? nearestLine(m.pick, plot, v, p) : null;
   // T27-016 (#583): the row nearest the pointer's y, the tooltip's single row without a lane.
   const nearest = nearestOf(m.pick, rows, i, p.y);
+  const inHand = rows.find((r) => r.key === (lane ?? nearest?.key));
+  const pointY =
+    m.pick.kind === 'line' && inHand !== undefined ? m.pick.y(inHand.drawn ?? inHand.value) : NaN;
   return {
     source: 'pointer',
     tMs,
@@ -187,6 +190,7 @@ export function hoverAt(
     ...span(i),
     ...(lane === null ? {} : { lane }),
     ...(nearest === null ? {} : { nearest: nearest.key }),
+    ...(Number.isFinite(pointY) ? { pointY } : {}),
   };
 }
 

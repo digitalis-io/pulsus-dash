@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HoverRow } from '../engine/api';
 import { NEAR_LANES, nearestLanes } from './chartText';
-import { NEAR_OFFSET, placeBeside, placeNear } from './readout';
+import { NEAR_OFFSET, placeBeside, placeNear, roomFor, type BesideInput } from './readout';
 
 const BOUNDS = { x: 100, y: 50, width: 1000, height: 600 };
 const CARD = { width: 200, height: 120 };
@@ -16,29 +16,42 @@ const covers = (p: { x: number; y: number }, x: number, y: number): boolean =>
   x >= p.x && x <= p.x + CARD.width && y >= p.y && y <= p.y + CARD.height;
 
 describe('unit:tooltip-single the place', () => {
-  const at = (cursorX: number, cursorY: number, pointX = cursorX, width = 1200) =>
-    placeBeside({
-      card: CARD,
-      cursorX,
-      cursorY,
-      pointX,
-      viewport: { width, height: 700 },
-      gap: 8,
-    });
+  const at = (cursorX: number, cursorY: number, o: Partial<BesideInput> = {}): BesideInput => ({
+    cursorX,
+    cursorY,
+    pointX: cursorX,
+    pointY: null,
+    viewport: { width: 1200, height: 700 },
+    gap: 8,
+    ...o,
+  });
+  const put = (p: BesideInput) => placeBeside({ ...p, card: CARD });
 
   it('right of the pointer and of the crosshair, left of both near the edge', () => {
-    expect(at(400, 300)).toEqual({ x: 414, y: 314, side: 'right' });
-    expect(at(400, 300, 420).x).toBe(434);
-    expect(at(1100, 300, 1090)).toEqual({ x: 1090 - 14 - 200, y: 314, side: 'left' });
+    expect(put(at(400, 300))).toEqual({ x: 414, y: 314, side: 'right' });
+    expect(put(at(400, 300, { pointX: 420 })).x).toBe(434);
+    expect(put(at(1100, 300, { pointX: 1090 }))).toEqual({ x: 876, y: 314, side: 'left' });
   });
 
   it('inside the window at its foot, beside the pointer', () => {
-    expect(at(400, 690)).toEqual({ x: 414, y: 700 - 8 - 120, side: 'right' });
+    expect(put(at(400, 690))).toEqual({ x: 414, y: 572, side: 'right' });
   });
 
-  it('with no room on either side, over the pointer, else under it', () => {
-    expect(at(150, 300, 150, 320)).toMatchObject({ y: 300 - 32 - 120, side: 'above' });
-    expect(at(150, 60, 150, 320)).toMatchObject({ y: 92, side: 'below' });
+  it('with no room on either side, over the pointer and the point in hand, else under both', () => {
+    const narrow = { viewport: { width: 320, height: 700 } };
+    expect(put(at(150, 300, narrow))).toMatchObject({ y: 300 - 32 - 120, side: 'above' });
+    expect(put(at(150, 300, { ...narrow, pointY: 260 }))).toMatchObject({ y: 248 - 120 });
+    expect(put(at(150, 60, narrow))).toMatchObject({ y: 92, side: 'below' });
+    expect(put(at(150, 60, { ...narrow, pointY: 99 }))).toMatchObject({ y: 111, side: 'below' });
+  });
+
+  it('a card has the height of the window beside the pointer, else that over or under it', () => {
+    expect(roomFor(at(600, 300), 370)).toEqual({ width: 578, height: 684, beside: true });
+    // Narrower than it would be, but still beside.
+    const small = { viewport: { width: 640, height: 360 } };
+    expect(roomFor(at(320, 180, small), 370)).toEqual({ width: 298, height: 344, beside: true });
+    const phone = { viewport: { width: 360, height: 640 } };
+    expect(roomFor(at(180, 300, phone), 370)).toEqual({ width: 344, height: 300, beside: false });
   });
 });
 

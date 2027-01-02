@@ -17,14 +17,13 @@ const data = {
 const hover = (key: string, name: string): HoverRow => ({ key, name, colourIndex: 0, value: 0.5 });
 
 describe('unit:grab-row', () => {
-  it('the metric, then the labels as the tooltip orders them, with their whole values', () => {
+  it('the labels as the tooltip orders them, with their whole values', () => {
     const row = hover('b', seriesName(B));
     const got = grabRow(data, row, '50 %', { kind: 'percentunit' });
     expect(got).toMatchObject({ value: 0.5, shown: '50 %', unit: 'ratio', own: '' });
     const names = got.labels?.map(([n]) => n);
-    expect(names).toEqual(['__name__', 'cpu', 'pod', 'job', 'id']);
-    const shown = seriesDetail(data, row).labels.map((l) => l.name);
-    expect(shown.filter((n) => n in B)).toEqual(names?.slice(1));
+    expect(names).toEqual(['cpu', '__name__', 'pod', 'job', 'id']);
+    expect(seriesDetail(data, row).labels.map((l) => l.key)).toEqual(names);
     expect(got.labels?.at(-1)).toEqual(['id', id]);
   });
 

@@ -146,6 +146,11 @@ fn check_hover(got: Option<&HoverOut>, want: &Value, what: &str) {
         want["nearest"].as_str(),
         "{what}: nearest"
     );
+    // T27-016: where the dot of the one in hand is.
+    match (got.point_y, want["pointY"].as_f64()) {
+        (Some(a), Some(b)) => assert_eq!(a.to_bits(), b.to_bits(), "{what}: point y"),
+        (a, b) => assert_eq!(a, b, "{what}: point y"),
+    }
     let rows = want["rows"].as_array().cloned().unwrap_or_default();
     assert_eq!(got.rows.len(), rows.len(), "{what}: rows");
     for (g, w) in got.rows.iter().zip(&rows) {

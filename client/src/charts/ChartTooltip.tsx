@@ -48,7 +48,7 @@ import { hasOwnStyles, styleFor, type SwatchShape } from '../vis/style';
 import { swatchPaint, type ColourScale } from './colourScale';
 import { CopyHint } from './CopyHint';
 import { grabRow, storedUnit } from './grabRow';
-import { labelsThatFit, otherTime, seriesDetail } from './seriesDetail';
+import { otherTime, seriesDetail } from './seriesDetail';
 import { SeriesDetailCard } from './SeriesDetailCard';
 import { useValueGrab } from './valueGrab';
 
@@ -449,11 +449,6 @@ export function ChartTooltip({
               : { swatch: swatch(pair), value: text(pair), when: otherTime(data, pair) }
           }
           same={same}
-          most={labelsThatFit(
-            globalThis.innerHeight,
-            [pair !== undefined, detail.head !== '', same > 0, steps !== undefined].filter(Boolean)
-              .length,
-          )}
         />
       )}
       {shown !== null && one === null && nearby !== null && (

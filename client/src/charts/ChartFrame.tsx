@@ -1019,7 +1019,10 @@ function ChartFrameBody({
   // #535: the series this line chart's own hover emphasises (the line under the pointer, or the
   // keyboard crosshair's row), and the one the frame is asked to draw so besides its own pointer's
   // (the keyboard's row, else the legend's).
-  const ownEmphasis = spec.kind === 'line' ? emphasisKey(hover, selected, tip.sort) : null;
+  const ownEmphasis =
+    spec.kind === 'line' || (spec.kind === 'bars' && tip.mode === 'single')
+      ? emphasisKey(hover, selected, tip.sort, tip.mode)
+      : null;
   const askedEmphasis =
     spec.kind !== 'line' ? null : hover?.source === 'keyboard' ? ownEmphasis : emphasis;
   const emphasisRef = useRef(askedEmphasis);

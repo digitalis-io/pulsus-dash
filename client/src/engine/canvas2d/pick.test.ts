@@ -77,6 +77,8 @@ describe('unit:tooltip-single the one in hand', () => {
     const m = model([flat('a', 11, 60_000, 10)], 0, 40);
     const at = yOn(0, 40)(10);
     expect(pointer(m, 300, at - NEAREST_PX).nearest).toBe('a');
+    expect(pointer(m, 300, at - NEAREST_PX).pointY).toBe(at);
+    expect(pointer(m, 300, at - NEAREST_PX - 1)).not.toHaveProperty('pointY');
     expect(pointer(m, 300, at - NEAREST_PX - 1)).not.toHaveProperty('nearest');
     expect(clicked(m, 300, at - NEAREST_PX - 1)).toBe('a');
   });

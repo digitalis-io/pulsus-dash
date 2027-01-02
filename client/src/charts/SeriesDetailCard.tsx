@@ -1,10 +1,11 @@
 /** The tooltip's Single mode (T27-016): the time, the one series' value, and its labels in two columns. */
-import type { JSX, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
 import { CopyHint } from './CopyHint';
-import type { SeriesDetail } from './seriesDetail';
+import { fitLabels } from './fitLabels';
+import { MOST_LABELS, type SeriesDetail } from './seriesDetail';
 
 interface SeriesDetailCardProps {
   readonly time: string;
@@ -26,24 +27,20 @@ interface SeriesDetailCardProps {
   } | null;
   /** How many lines lie on this one here. */
   readonly same: number;
-  /** The most labels listed. */
-  readonly most: number;
 }
-
-/** The card is no wider than its chart; said before it is placed. */
-const fitToChart = (el: HTMLElement | null): void => {
-  if (el === null) return;
-  const host = el.closest('[data-chart-tooltip]')?.parentElement;
-  if (host) el.style.setProperty('--chart-width', `${String(host.clientWidth)}px`);
-};
 
 export function SeriesDetailCard(p: SeriesDetailCardProps): JSX.Element {
   const { head, labels } = p.detail;
   // One more has the room of the line that would count it.
-  const listed = labels.length <= p.most + 1 ? labels : labels.slice(0, p.most);
+  const listed = labels.length === MOST_LABELS + 1 ? labels : labels.slice(0, MOST_LABELS);
+  const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const tip = card.current?.closest<HTMLElement>('[data-chart-tooltip]');
+    if (tip) fitLabels(tip);
+  });
   const row = p.isLane ? { 'data-lane-row': '' } : { 'data-row': '' };
   return (
-    <div className={cx(styles['detail'])} data-detail="" ref={fitToChart}>
+    <div className={cx(styles['detail'])} data-detail="" ref={card}>
       <div
         className={cx(styles['detailHead'])}
         {...row}
@@ -77,7 +74,7 @@ export function SeriesDetailCard(p: SeriesDetailCardProps): JSX.Element {
         </div>
       )}
       {labels.length > 0 && (
-        <div className={cx(styles['labels'])} data-labels="">
+        <div className={cx(styles['labels'])} data-labels={labels.length}>
           {listed.map((l) => (
             <div key={l.name} data-label-row={l.isOwn ? 'own' : 'shared'}>
               <span>{l.name}</span>
@@ -92,11 +89,8 @@ export function SeriesDetailCard(p: SeriesDetailCardProps): JSX.Element {
         </div>
       )}
       <div className={cx(styles['detailFoot'])}>
-        {listed.length < labels.length && (
-          <span data-labels-more="">
-            {t('chart.tooltip.labelsMore', { count: labels.length - listed.length })}
-          </span>
-        )}
+        {/* `fitLabels` writes it. */}
+        <span data-labels-more="" />
         <CopyHint />
       </div>
     </div>

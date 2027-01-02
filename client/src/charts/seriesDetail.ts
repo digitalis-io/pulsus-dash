@@ -7,6 +7,8 @@ import type { FrameData, HoverRow } from '../engine/api';
 import { t } from '../i18n/t';
 
 export interface DetailLabel {
+  /** The label's own name, which `name` is but for the metric. */
+  readonly key: string;
   readonly name: string;
   readonly value: string;
   /** It tells the series from the others, or there is nothing that does. */
@@ -95,13 +97,13 @@ export function seriesDetail(data: FrameData | null, row: HoverRow): SeriesDetai
   const listed = names
     .filter((n) => n !== METRIC)
     .sort(byName)
-    .map((n) => ({ name: n, value: labels[n] ?? '', isOwn: isOwn(n) }));
+    .map((n) => ({ key: n, name: n, value: labels[n] ?? '', isOwn: isOwn(n) }));
   const long = listed.filter((l) => isLong(l.name, l.value));
   const short = listed.filter((l) => !isLong(l.name, l.value));
   const named =
     metric === '' || isMetricHead
       ? []
-      : [{ name: t('chart.tooltip.metric'), value: metric, isOwn: isOwn(METRIC) }];
+      : [{ key: METRIC, name: t('chart.tooltip.metric'), value: metric, isOwn: isOwn(METRIC) }];
   const every = [...named, ...short];
   const cutShort = (l: DetailLabel): DetailLabel => ({ ...l, value: cutMiddle(l.value, LONG_MAX) });
   return {
@@ -122,15 +124,8 @@ export function otherTime(data: FrameData | null, row: HoverRow): string {
   return after === '' ? t('chart.tooltip.now') : after;
 }
 
-/** The most and the fewest labels listed; a line, and the card without labels, CSS px. */
-const MOST = 14;
-const FEWEST = 3;
-const LINE = 17;
-const REST = 90;
-
-/** How many labels a card has room for in a window `height` px high, with `more` lines beside them. */
-export const labelsThatFit = (height: number, more: number): number =>
-  Math.max(FEWEST, Math.min(MOST, Math.floor((height - REST) / LINE) - more));
+/** The most labels listed. */
+export const MOST_LABELS = 14;
 
 const VALUE_MAX = 72;
 const LONG_MAX = 40;

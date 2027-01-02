@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use common::*;
 use dash_gpu::{GpuContext, HeadlessTarget, Tier};
-use dash_marks::line::{PassKind, Renderer, RendererOptions};
+use dash_marks::line::{Parts, PassKind, Renderer, RendererOptions};
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::{
     Band, Built, Camera, PlotCamera, Range64, SelectionIn, Size64, Theme, Viewport, VisSpec,
@@ -741,7 +741,8 @@ fn hover_passes() {
 
 /// A pointer's frames from a kept picture (`Renderer::render_kept`, T27-016): (a) without a hovered
 /// line the frame is the one drawn whole; (b) with one, but for the edge of that line; (c) going from
-/// line to line draws every line once, and no more; (d) a new layer build and a whole render start anew.
+/// line to line draws every line once, and no more; (d) a new layer build and a whole render start anew;
+/// (e) three are held; (f) without a texture the frame is drawn whole.
 #[test]
 fn kept_pictures() {
     let ctx = ctx(Tier::T2);
@@ -757,7 +758,16 @@ fn kept_pictures() {
             panic!("a plain list is parted")
         };
         let mut t = HeadlessTarget::new(&ctx, 800, 240);
-        let drawn = r.render_kept(&ctx, (build, k.variant), &k.under, &k.over, &mut t);
+        let mut whole = b.list.clone();
+        if let Some(key) = key {
+            dash_scene::emphasise_2d(&mut whole, key, Theme::Dark);
+        }
+        let parts = Parts {
+            under: &k.under,
+            over: &k.over,
+            whole: &whole,
+        };
+        let drawn = r.render_kept(&ctx, (build, k.variant), &parts, &mut t);
         assert!(drawn.is_some(), "drawn whole");
         Image {
             w: 800,
@@ -786,4 +796,25 @@ fn kept_pictures() {
     render(&ctx, &mut r, &b.list);
     kept(&mut r, 2, Some(0xa1));
     assert_eq!(r.still_draws(), 4, "(d)");
+    // (e) Three pictures have room (a plain one, each axis dimmed); the one unused for longest goes.
+    let other = |r: &mut Renderer, variant: u32| {
+        let mut t = HeadlessTarget::new(&ctx, 800, 240);
+        let parts = Parts {
+            under: &b.list,
+            over: &b.list,
+            whole: &b.list,
+        };
+        assert!(r.render_kept(&ctx, (3, variant), &parts, &mut t).is_some());
+        r.still_draws()
+    };
+    let drawn = [0, 1, 2, 0, 1, 2, 3, 1, 0].map(|v| other(&mut r, v) - 4);
+    assert_eq!(drawn, [1, 2, 3, 3, 3, 3, 4, 4, 5], "(e)");
+    // (f) A texture the device refuses: the frame is drawn whole, and no more are asked for that layer.
+    r.fail_next_still();
+    let got = kept(&mut r, 9, Some(0xa2));
+    assert!(got.px == of(0xa2).px, "(f)");
+    kept(&mut r, 9, Some(0xa2));
+    assert_eq!(r.still_draws(), 9, "(f)");
+    kept(&mut r, 10, Some(0xa2));
+    assert_eq!(r.still_draws(), 10, "(f)");
 }

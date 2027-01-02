@@ -17,7 +17,9 @@ export function grabRow(data: FrameData | null, row: HoverRow, shown: string, un
   const all = data?.kind === 'series' ? data.series.find((s) => s.key === row.key)?.labels : null;
   if (!all) return base;
   // The tooltip cuts long values; here they are whole.
-  const order = new Set([METRIC, ...seriesDetail(data, row).labels.map((l) => l.name)]);
+  const listed = seriesDetail(data, row).labels.map((l) => l.key);
+  // In the card's head it stands over the labels.
+  const order = new Set(listed.includes(METRIC) ? listed : [METRIC, ...listed]);
   for (const n of Object.keys(all)) order.add(n);
   const labels = [...order].flatMap((n) => (all[n] ? [[n, all[n]] as const] : []));
   if (labels.length === 0) return base;

@@ -578,6 +578,9 @@ pub struct Renderer {
     /// The pictures kept under a moving pointer (`still.rs`).
     pub(super) stills: Vec<super::still::Still>,
     pub(super) still_draws: u64,
+    /// The layer build whose pictures the device refused.
+    pub(super) no_stills: Option<u64>,
+    pub(super) fail_still: bool,
 }
 
 /// The fields of a `MarkItem::Line`.
@@ -816,6 +819,8 @@ impl Renderer {
             guide_cache: None,
             stills: Vec::new(),
             still_draws: 0,
+            no_stills: None,
+            fail_still: false,
             view_buf,
             compute,
             instances,

@@ -880,6 +880,9 @@ pub struct HoverOut {
     /// [`NEAREST_PX`]; 2D line pointer hovers only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nearest: Option<String>,
+    /// The y of the `lane`'s row, else the `nearest`'s, CSS px: where its dot is (T27-016). 2D only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub point_y: Option<f64>,
     /// In 3D the lane the pointer is on (#410 part 2: a comparison layer's is not its series'):
     /// the emphasis and the crosshair stand there. Not serialised.
     #[serde(skip)]
@@ -1168,6 +1171,7 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
                 rows,
                 lane: None,
                 nearest: None,
+                point_y: None,
                 hit_lane: None,
             })
         }
@@ -1178,14 +1182,21 @@ pub fn hover_at(s: &PickSnap, at: HoverAt) -> Option<HoverOut> {
             let nearest = nearest_row(&rows, |r| s.row_y(r), y)
                 .filter(|r| (s.row_y(r) - y).abs() <= NEAREST_PX)
                 .map(|r| r.key.clone());
+            let lane = nearest_line(s, x, y);
+            let point = lane.as_ref().or(nearest.as_ref());
+            let point_y = point
+                .and_then(|k| rows.iter().find(|r| r.key == *k))
+                .map(|r| s.row_y(r))
+                .filter(|y| y.is_finite());
             Some(HoverOut {
                 source: Source::Pointer,
                 t_ms,
                 x_css: s.x_of(t_ms),
                 y_css: y,
                 rows,
-                lane: nearest_line(s, x, y),
+                lane,
                 nearest,
+                point_y,
                 hit_lane: None,
             })
         }
@@ -1450,6 +1461,7 @@ pub fn hover_at_3d(
                 rows,
                 lane: None,
                 nearest: None,
+                point_y: None,
                 hit_lane: None,
             })
         }
@@ -1473,6 +1485,7 @@ pub fn hover_at_3d(
                 rows,
                 lane: Some(format!("{:016x}", hit.key)),
                 nearest: None,
+                point_y: None,
                 hit_lane: Some(hit.lane),
             })
         }
