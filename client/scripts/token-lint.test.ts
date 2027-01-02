@@ -180,7 +180,7 @@ describe('unit:kit-surface (T08 §4.7)', () => {
   });
 
   it('none is added to the lists: the numbers go down', () => {
-    expect(DRAW_THEIR_OWN.boxes.length).toBe(16);
+    expect(DRAW_THEIR_OWN.boxes.length).toBe(9);
     expect(DRAW_THEIR_OWN.hues.length).toBe(7);
   });
 });

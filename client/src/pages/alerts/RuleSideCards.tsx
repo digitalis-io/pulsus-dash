@@ -6,6 +6,8 @@
  */
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { HUES } from '../../alerts/hues';
 import { queryHash } from '../../alerts/links/hash';
 import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { linkStateTexts } from '../../alerts/links/text';
@@ -34,32 +36,27 @@ import { StateEncoding } from '../../theme/stateEncoding';
 import { isDataPanel } from '../../widgets/kinds';
 import styles from './Alerts.module.css';
 import type { NotificationPreviewDrawerProps } from './NotificationPreviewDrawer';
+import { FormSection } from './shared/FormSection';
 import { RuleDestination } from './RuleDestination';
 
-/** A titled card of the editor. */
+/** A section of the editor. */
 export function RuleCard(p: {
   readonly title: string;
+  readonly hue: number;
   readonly target?: string;
-  readonly className?: string;
   readonly aside?: ReactNode;
   readonly children: ReactNode;
 }): JSX.Element {
-  const id = useId();
   return (
-    <section
-      className={cx(styles['card'], p.className)}
-      aria-labelledby={id}
+    <FormSection
+      hue={p.hue}
+      title={p.title}
+      actions={p.aside}
       data-rule-card=""
       {...(p.target === undefined ? {} : { 'data-target': p.target })}
     >
-      <div className={cx(styles['cardHeader'])}>
-        <h2 id={id} className={cx(styles['cardTitle'])}>
-          {p.title}
-        </h2>
-        {p.aside}
-      </div>
       {p.children}
-    </section>
+    </FormSection>
   );
 }
 
@@ -78,7 +75,7 @@ export function DetailsCard(p: {
   const { draft, onChange } = p;
   const lockedNote = useId();
   return (
-    <RuleCard title={ta('alerts.details.title')}>
+    <RuleCard hue={HUES.rules} title={ta('alerts.details.title')}>
       <div data-target="field:title" className={cx(styles['formRow'])}>
         <TextField
           label={ta('alerts.details.name')}
@@ -232,7 +229,7 @@ export function RowsCard(p: {
 }): JSX.Element {
   const { draft, onChange } = p;
   return (
-    <RuleCard title={ta('alerts.rows.title')}>
+    <RuleCard hue={HUES.labels} title={ta('alerts.rows.title')}>
       <h3 className={cx(styles['subTitle'])}>{ta('alerts.rows.labels')}</h3>
       {draft.labels.length === 0 && (
         <p className={cx(styles['hint'])}>{ta('alerts.rows.noLabels')}</p>
@@ -288,7 +285,10 @@ export const previewDrawerLoader = chunkLoader(
 );
 
 /** The drawer; if it fails to load, a notice under its button, and the draft stays (#769). */
-function LazyPreviewDrawer(p: NotificationPreviewDrawerProps): JSX.Element | null {
+function LazyPreviewDrawer({
+  at,
+  ...p
+}: NotificationPreviewDrawerProps & { readonly at: Element }): JSX.Element | null {
   const chunk = useChunk(previewDrawerLoader);
   if (chunk.kind === 'loading') return null;
   if (chunk.kind === 'failed') {
@@ -299,7 +299,8 @@ function LazyPreviewDrawer(p: NotificationPreviewDrawerProps): JSX.Element | nul
     );
   }
   const Drawer = chunk.value;
-  return <Drawer {...p} />;
+  // Over the whole page: in its section the sections after it would lie over it.
+  return createPortal(<Drawer {...p} />, at);
 }
 
 /** What the notification preview reads of the editor (#709 §4.3). */
@@ -314,28 +315,30 @@ export interface NotificationPreviewInput {
 
 /** The Preview notification button and its drawer. */
 function PreviewButton({ input }: { readonly input: NotificationPreviewInput }): JSX.Element {
-  const [open, setOpen] = useState(false);
+  /** Where the drawer stands while it is open. */
+  const [at, setAt] = useState<Element | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const firings = useBacktestFirings(input.live, input.data);
   return (
     <>
       <Button
         ref={opener}
-        onPress={() => {
-          setOpen(true);
+        onPress={(e) => {
+          setAt(e.target.closest('[data-rule-editor]') ?? document.body);
         }}
       >
         {ta('alerts.notify.preview')}
       </Button>
-      {open && (
+      {at !== null && (
         <LazyPreviewDrawer
+          at={at}
           head={input.head}
           dirty={input.dirty}
           draft={input.draft}
           meta={input.meta}
           backtest={firings}
           onClose={() => {
-            setOpen(false);
+            setAt(null);
             opener.current?.focus();
           }}
         />
@@ -359,7 +362,7 @@ export function NotificationsCard(p: {
 }): JSX.Element {
   const { title, severity, labels, notify } = ruleMeta(p.draft);
   return (
-    <RuleCard title={ta('alerts.notify.title')}>
+    <RuleCard hue={HUES.routes} title={ta('alerts.notify.title')}>
       <Checkbox isSelected={notify} onChange={p.onNotify}>
         {ta('alerts.notify.on')}
       </Checkbox>
@@ -469,7 +472,7 @@ export function BoardsCard(p: {
   const disabled = p.blocked !== null || p.busy;
   const described = p.blocked === null ? {} : { 'aria-describedby': blockedId };
   return (
-    <RuleCard title={ta('alerts.boards.title')} target="links">
+    <RuleCard hue={HUES.rules} title={ta('alerts.boards.title')} target="links">
       {views.length === 0 ? (
         <p className={cx(styles['hint'])}>
           <span className={cx(styles['noneWord'])}>{ta('alerts.boards.none')}</span>{' '}
@@ -600,6 +603,7 @@ export function RuleYamlCard({ head }: { readonly head: AlertRule | null }): JSX
   const text = head === null ? null : ruleYamlDocument(head.uid, head.folder ?? 'root', head.spec);
   return (
     <RuleCard
+      hue={HUES.rules}
       title={ta('alerts.yaml.title')}
       aside={
         text === null ? undefined : (
@@ -628,7 +632,8 @@ export function RuleYamlCard({ head }: { readonly head: AlertRule | null }): JSX
       {text === null ? (
         <p className={cx(styles['hint'])}>{ta('alerts.yaml.unsaved')}</p>
       ) : (
-        <pre className={cx(styles['yamlBlock'])} data-rule-yaml="">
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls
+        <pre className={cx(styles['yamlBlock'])} tabIndex={0} data-rule-yaml="">
           {text}
         </pre>
       )}

@@ -41,6 +41,7 @@ A section with a list, and one with a chart:
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
 | `over` | A field over the title, as the search |
+| `always`, `isQuiet` | Below the strip, also while it is folded. With `isQuiet` it has nothing to say: it takes no room, but a status in it is there before its words come |
 | `news` | What is new since, as a status at the right of the strip; `false` while there is none. Under 560 px it takes the place of the title, so that the strip stays one line. With it the strip stays in sight in every browser, also in those without scroll-state queries |
 
 **Layers.** The body of a section is below its strip, whatever `z-index` is in it. What has to come over the strip or out of the section goes to the browser's top layer: a popover of the kit, a chart's readout, or the suggestions of a query, which `editor/topLayer.ts` puts there.
@@ -49,7 +50,7 @@ A section with a list, and one with a chart:
 
 ## Other pages of these parts
 
-*History*, *Rules*, *Silences*, *Routing* and *Contact points* under Alerts are built of them too, and the other alert pages follow.
+All pages under Alerts are built of them too: the lists, the forms, and the pages of one rule, one contact point and one alert.
 
 | Part | There |
 |---|---|
@@ -59,7 +60,7 @@ A section with a list, and one with a chart:
 | `Section` | Every box. The hues are in `alerts/hues.ts`, one for each kind of thing; what is over has none (`hue="none"`), as amber is for what ends soon. With `isWrapped` the actions go under the title on a narrow page |
 | `table.ts` (`listTable`) | A list in a table, in a `Section` with `isPadded`. The Boards page has the same table (`composes`) as a card of its own |
 | `row.module.css` (`lit`, `litCard`) | What fires, waits or has no data. In a table it goes on the first cell, as a row can't have it; `litCard` goes with a `panelCard` |
-| `panelCard` | A silence that holds now, a route |
+| `panelCard` | A silence that holds now, a route, the head of one alert |
 | `EmptyState` | Nothing there yet, or nothing found: under the row, in place of all sections |
 
 ## The skeleton, in `client/src/pages/explore/browse/`

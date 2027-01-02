@@ -3,9 +3,10 @@
  * plans it, with this alert alone on it: its line, its time in the lane and behind the series, its own
  * series set off, and on the time axis when people were told and when somebody acknowledged it.
  */
-import { useId, useMemo, useRef, type JSX } from 'react';
+import { useMemo, useRef, type JSX } from 'react';
 import { useNavigate } from 'react-router';
 import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
+import { HUES } from '../../../alerts/hues';
 import { ruleOf } from '../../../alerts/history/address';
 import { overlayOf } from '../../../alerts/history/eventText';
 import { idOf, type Message, type Messages } from '../../../alerts/history/eventMessages';
@@ -25,6 +26,7 @@ import { LINEAR } from '../../../vis/axes';
 import { distinctPlan } from '../../../vis/distinctColours';
 import { panelUnits } from '../../../vis/units';
 import { AlertLayer, useUnitFormat } from '../../board/AlertLayer';
+import { FormSection } from '../shared/FormSection';
 import { PanelNotices } from '../../board/PanelNotices';
 import styles from './Event.module.css';
 
@@ -79,7 +81,6 @@ export function EventChart(p: {
   readonly onWhole: (() => void) | null;
 }): JSX.Element {
   const { e, messages } = p;
-  const id = useId();
   // Its button stands beside the title: over the plot it would lie on the marks' labels.
   const [view3d, slot] = useView3dSlot();
   const plot = useRef<HTMLDivElement>(null);
@@ -166,10 +167,11 @@ export function EventChart(p: {
     status = <p>{th('event.chart.none')}</p>;
   }
   return (
-    <section className={cx(styles['card'], styles['chart'])} aria-labelledby={id}>
-      <div className={cx(styles['cardHead'])}>
-        <h2 id={id}>{th('event.chart')}</h2>
-        <span className={cx(styles['actions'])}>
+    <FormSection
+      hue={HUES.result}
+      title={th('event.chart')}
+      actions={
+        <>
           {status === null && error !== null && (
             <span role="status" className={cx(styles['quiet'])}>
               {th('event.chart.old')}{' '}
@@ -192,8 +194,9 @@ export function EventChart(p: {
             aria-label={t('panel.view3d', { title: e.rule.title })}
             origin={() => plot.current}
           />
-        </span>
-      </div>
+        </>
+      }
+    >
       <div ref={plot} className={cx(styles['plot'])} aria-busy={fetching}>
         {status !== null ? (
           <div role="status" className={cx(styles['plotSays'])}>
@@ -214,6 +217,6 @@ export function EventChart(p: {
           <p className={cx(styles['plotSays'])}>{th('event.chart.loading')}</p>
         )}
       </div>
-    </section>
+    </FormSection>
   );
 }

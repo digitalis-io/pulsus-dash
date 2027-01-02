@@ -71,23 +71,12 @@ import { ImportDialog } from './ImportDialog';
 import { useWidth } from './shared/useWidth';
 import { relativeTime } from './shared/relativeTime';
 import { ManagedBadge } from './ManagedBadge';
+import { SeverityTag } from './shared/SeverityTag';
 import { SilenceButton, SilenceDialog } from './silences/SilenceButton';
 
 const NOTHING = (): void => undefined;
 
 type LinkFacet = 'all' | (typeof RULE_LINKS)[number];
-
-/** A severity as a glyph and its text in the severity's state (never colour alone). */
-export function SeverityTag({ severity }: { readonly severity: string }): JSX.Element {
-  const sev = (['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const).find((x) => x === severity);
-  const e = StateEncoding[sev === undefined ? 'unknown' : severityState(sev)];
-  return (
-    <span className={cx(styles['sevTag'], e.className)} data-severity={severity}>
-      <span aria-hidden="true">{e.glyph}</span>
-      {severity}
-    </span>
-  );
-}
 
 /** Standalone or Linked, as text on a tinted chip. */
 export function LinkChip({ count }: { readonly count: number }): JSX.Element {

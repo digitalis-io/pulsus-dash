@@ -1,7 +1,8 @@
 /** Under an alert's chart (#792 §4.2): what happened, whom it was told to, and the charts and the rule. */
-import { useId, type JSX, type ReactNode } from 'react';
+import type { JSX } from 'react';
 import { Link } from 'react-router';
 import type { AlertEventDetail } from '../../../api/types';
+import { HUES } from '../../../alerts/hues';
 import { boardAt, eventPath, eventWindow, refOf, ruleOf } from '../../../alerts/history/address';
 import { healthOf, logText, outcomeOf, TOLD_LATE_MS } from '../../../alerts/history/eventText';
 import { idOf } from '../../../alerts/history/eventMessages';
@@ -13,21 +14,10 @@ import { cx } from '../../../kit/cx';
 import { contextSearchString } from '../../../state/contextSearch';
 import { StateEncoding, type State } from '../../../theme/stateEncoding';
 import pages from '../../pages.module.css';
+import { FormSection } from '../shared/FormSection';
 import { KindIcon } from '../shared/KindIcon';
 import styles from './Event.module.css';
 import { STEP, type Moment } from './EventPage';
-
-function Card(p: { readonly title: string; readonly children: ReactNode }): JSX.Element {
-  const id = useId();
-  return (
-    <section className={cx(styles['card'])} aria-labelledby={id}>
-      <div className={cx(styles['cardHead'])}>
-        <h2 id={id}>{p.title}</h2>
-      </div>
-      {p.children}
-    </section>
-  );
-}
 
 interface LogRow {
   readonly at: number;
@@ -62,7 +52,7 @@ export function EventLog(p: {
   const { e, timeZone } = p;
   const rows = rowsOf(e);
   return (
-    <Card title={th('event.log')}>
+    <FormSection hue={HUES.time} title={th('event.log')}>
       <ol className={cx(styles['log'])}>
         {rows.map((r, i) => {
           const day = formatDate(r.at, timeZone);
@@ -89,7 +79,7 @@ export function EventLog(p: {
         })}
       </ol>
       {e.logTruncated && <p className={cx(styles['quiet'])}>{th('event.log.cut')}</p>}
-    </Card>
+    </FormSection>
   );
 }
 
@@ -115,7 +105,7 @@ export function EventMessages(p: {
   const { data } = read;
   if (data === null) {
     return (
-      <Card title={th('event.messages')}>
+      <FormSection hue={HUES.points} title={th('event.messages')}>
         {read.error === null ? (
           <p className={cx(styles['quiet'])} aria-busy="true">
             {th('event.messages.loading')}
@@ -126,13 +116,13 @@ export function EventMessages(p: {
             <Button onPress={read.retry}>{th('history.retry')}</Button>
           </div>
         )}
-      </Card>
+      </FormSection>
     );
   }
   const told = data.toldBefore;
   const nobody = data.items.length > 0 ? null : none({ e, now: data.at, told: told !== undefined });
   return (
-    <Card title={th('event.messages')}>
+    <FormSection hue={HUES.points} title={th('event.messages')}>
       {read.error !== null && <p className={cx(styles['quiet'])}>{th('event.messages.failed')}</p>}
       {told !== undefined && (
         <p className={cx(styles['told'])}>
@@ -202,7 +192,7 @@ export function EventMessages(p: {
           <p role="status">{read.olderFailed && th('event.messages.older.failed')}</p>
         </div>
       )}
-    </Card>
+    </FormSection>
   );
 }
 
@@ -219,7 +209,7 @@ export function EventLinks(p: {
       ? th('event.rule', { v: e.ruleVersion })
       : th('event.rule.now', { v: e.ruleVersion, now: e.headVersion });
   return (
-    <Card title={th('event.links')}>
+    <FormSection hue={HUES.rules} title={th('event.links')}>
       <ul className={cx(styles['links'])}>
         {e.panels.map(({ board, panel }) => (
           <li key={`${board.uid} ${panel.id}`}>
@@ -244,6 +234,6 @@ export function EventLinks(p: {
       </ul>
       {e.panels.length === 0 && <p className={cx(styles['quiet'])}>{th('event.noPanels')}</p>}
       {rule === null && <p className={cx(styles['quiet'])}>{th('event.rule.deleted')}</p>}
-    </Card>
+    </FormSection>
   );
 }

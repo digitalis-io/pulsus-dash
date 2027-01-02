@@ -120,6 +120,8 @@ export const historyMessages = {
   'history.failed.tooLong': 'This range is too long: at most 400 days.',
   // The page of one alert.
   'event.title': 'Alert',
+  'event.actions': 'Actions for the alert',
+  'event.beside': 'Other alerts of this rule',
   'event.back': 'Back to the list',
   'event.older': 'Older',
   'event.newer': 'Newer',

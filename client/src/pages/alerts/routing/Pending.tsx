@@ -30,6 +30,7 @@ import { useAnswer } from '../../../alerts/routing/useAnswer';
 import { useApi } from '../../../app/providers';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { panelCard } from '../../../kit/panelCard';
 import base from '../contacts/Contacts.module.css';
 import { FormErrorSummary } from '../shared/FormErrorSummary';
 import { Impact } from './Impact';
@@ -157,7 +158,7 @@ export function Pending(p: {
             ? tr('root')
             : tr('route', { n: numberOf(at), what: routeText(nodeAt(tree, at)) })
       }
-      className={cx(styles['pending'])}
+      className={cx(panelCard, styles['pending'])}
       data-panel={c.kind}
       onBlur={(e) => {
         const at = e.target.closest<HTMLElement>('[data-field]')?.dataset['field'];
@@ -243,7 +244,7 @@ export function Pending(p: {
         <p className={cx(base['message'])} role="status">
           {message}
         </p>
-        <Button isDisabled={saving === 'sent'} onPress={p.onCancel}>
+        <Button variant="ghost" isDisabled={saving === 'sent'} onPress={p.onCancel}>
           {tr('cancel')}
         </Button>
         <Button

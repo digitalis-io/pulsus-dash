@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2027-01-01 |
+| **Version** | 1.31-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -699,7 +699,7 @@ design/tokens.toml ──► client/scripts/gen-tokens.ts ──┬──► tok
   `html[data-platform="apple"]` and `font.family.ui-apple` ([ADR-0035](../adr/0035-platform-ui-face.md));
   canvas text stays Inter and JetBrains Mono everywhere (VL-011).
 - **Boxes and heads are the kit's.** A section, a panel, a card, the row of chips and actions and the field of a query are parts of `client/src/kit`, used by boards and by every page alike. `elevation.card`, `material.card` and the
-  numbered section hues stand in no other style sheet: `ci:token-lint` (`kit-surface`) has a list of those that drew their own before, to which none is added, and fails for one that has no need of it any more. The lists under Alerts are built the same way: one row with the filters as chips and the actions, sections, and one empty state.
+  numbered section hues stand in no other style sheet: `ci:token-lint` (`kit-surface`) has a list of those that drew their own before, to which none is added, and fails for one that has no need of it any more. The pages under Alerts are built the same way: one row with the filters as chips, or what the page is about, and the actions; sections; and one empty state.
 - **The layers of a section:** its body is a stacking context below its strip, so nothing in it covers the strip while that stays in sight, whatever `z-index` it has. What has to come over the strip or out of the section is in the browser's top layer: popovers, a chart's readout, the suggestions of a query editor.
 - **Icons in forced colours** keep the colour of the text beside them, as the system sets it: the picture is the ground of a mask, which forced colours would take away.
 - **Themes:** `dark` (default, M-UI1), `light` (M-UI5, its own token values, never an inversion) and
@@ -1020,3 +1020,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.28-rc | 2027-01-01 | §4.7: boxes and heads of sections are drawn in the kit alone (`kit-surface`) |
 | 1.29-rc | 2027-01-01 | §4.7: the lists under Alerts are built of the kit's parts |
 | 1.30-rc | 2027-01-01 | §4.7: the layers of a section; what comes out of one is in the top layer. Icons in forced colours |
+| 1.31-rc | 2027-01-01 | §4.7: all pages under Alerts are built of the kit's parts |

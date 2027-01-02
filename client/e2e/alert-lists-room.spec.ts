@@ -1,12 +1,12 @@
 /**
  * `e2e:alert-lists-room` (T08 §4.7): the five lists under Alerts, and a new silence, at every width and with the menu open and
  * folded. Nothing is wider than the page, and no text in a table is cut, but for one that says all of itself on hover; on a wide
- * page none is. What belongs to a row, but lies outside of it, is there at every width: its dialog and its hints. A new silence
+ * page none is. So are the pages of one rule, one contact point and one alert, and the forms. What belongs to a row, but lies outside of it, is there at every width: its dialog and its hints. A new silence
  * has the page's own room around it. Stub.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { contactSeeds, seedContacts } from './contactSeeds.ts';
-import { open } from './helpers.ts';
+import { animationsDone, open } from './helpers.ts';
 import { ruleSeeds, seedRules } from './ruleSeeds.ts';
 import { seedSilences } from './silenceSeeds.ts';
 
@@ -162,6 +162,204 @@ test.describe('e2e:alert-lists-room', () => {
       expect(over).toEqual([]);
     });
   }
+
+  /** The pages of one thing, and the forms: how each is reached. */
+  const ONE: Readonly<Record<string, (page: Page) => Promise<void>>> = {
+    'a rule': async (page) => {
+      await open(page, '/t/demo/alerts/rules');
+      await page.locator('[data-rule-row] a').first().click();
+      await expect(page.locator('[data-rule-times]')).toBeVisible();
+    },
+    'a new rule': async (page) => {
+      await open(page, '/t/demo/alerts/rules/new');
+      await expect(page.locator('[data-rule-footer]')).toBeVisible();
+    },
+    'a contact point': async (page) => {
+      await open(page, '/t/demo/alerts/contact-points/payments');
+      await expect(page.locator('[data-integration]')).toHaveCount(2);
+      for (const more of await page.locator('[data-integration] h3 button').all()) {
+        await more.click();
+      }
+      await expect(page.getByRole('button', { name: /^Replace/ })).toHaveCount(1);
+    },
+    'a new contact point': async (page) => {
+      await open(page, '/t/demo/alerts/contact-points/new');
+      await expect(page.getByRole('textbox', { name: 'Name' })).toBeVisible();
+    },
+    'an alert': async (page) => {
+      await open(page, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
+      await page.locator('[data-event] a').nth(1).click();
+      await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
+    },
+    'a route': async (page) => {
+      await open(page, '/t/demo/alerts/routing');
+      await page.getByRole('button', { name: /^Route 2:/ }).click();
+      await expect(page.locator('[data-panel]')).toBeVisible();
+    },
+  };
+  for (const [name, go] of Object.entries(ONE)) {
+    test(`${name} at every width`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await seedRules(page);
+      await seedContacts(page);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        await go(page);
+        expect(await outOfPage(page), `${String(width)} px`).toEqual([]);
+        if (width < 480) continue;
+        const fold = page.getByRole('button', { name: /^(Collapse|Expand) sidebar$/ });
+        await fold.click();
+        await page.waitForTimeout(300);
+        expect(await outOfPage(page), `${String(width)} px, menu folded`).toEqual([]);
+        await fold.click();
+      }
+    });
+  }
+
+  test('the preview of a notification lies over the whole page', async ({ page }) => {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await ONE['a new rule']?.(page);
+      await page.getByRole('button', { name: 'Preview notification' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Notification preview' });
+      await expect(drawer).toBeVisible();
+      const covered = await drawer.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const at = [0.05, 0.3, 0.6, 0.95];
+        return at
+          .flatMap((x) => at.map((y) => [r.left + r.width * x, r.top + r.height * y] as const))
+          .filter(([x, y]) => !e.contains(document.elementFromPoint(x, y)));
+      });
+      expect(covered, `${String(width)} px`).toEqual([]);
+    }
+  });
+
+  test('a saved secret keeps Replace in its box', async ({ page }) => {
+    await seedContacts(page);
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      await ONE['a contact point']?.(page);
+      const out = await page.getByRole('button', { name: /^Replace/ }).evaluateAll(
+        (all) =>
+          all.filter((b) => {
+            const box = b.parentElement?.getBoundingClientRect();
+            return b.getBoundingClientRect().right > (box?.right ?? 0) + 0.5;
+          }).length,
+      );
+      expect(out, `${String(width)} px`).toBe(0);
+    }
+  });
+
+  test('the heads of a contact point stop below its row, on however many lines it is', async ({
+    page,
+  }) => {
+    await seedContacts(page);
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 500 });
+      await ONE['a contact point']?.(page);
+      const first = page.locator('[data-integration]').first();
+      await first.evaluate((e) => {
+        window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 60);
+      });
+      await page.waitForTimeout(200);
+      const [bar, head] = await page.evaluate(() => {
+        const row = document.querySelector('[data-contact-editor] [data-bar-actions]');
+        const title = document.querySelector('[data-integration] h3');
+        return [
+          row?.parentElement?.parentElement?.getBoundingClientRect().bottom ?? 0,
+          title?.getBoundingClientRect().top ?? 0,
+        ];
+      });
+      expect(head, `${String(width)} px`).toBeGreaterThanOrEqual(bar - 1);
+      expect(head - bar, `${String(width)} px`).toBeLessThan(16);
+    }
+  });
+
+  test('a long address of an integration ends in the strip, and is said on pointing', async ({
+    page,
+  }) => {
+    const to = `${'on-call-of-payments-and-checkout-'.repeat(2)}@example.com`;
+    await seedContacts(page, {
+      ...contactSeeds[0],
+      uid: 'long',
+      name: 'Long',
+      integrations: [{ uid: 'email-0', kind: 'email', disabled: false, settings: { to: [to] } }],
+    });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, '/t/demo/alerts/contact-points/long');
+      await expect(page.locator('[data-integration]').getByTitle(to).first()).toBeVisible();
+      expect(await outOfPage(page), `${String(width)} px`).toEqual([]);
+    }
+  });
+
+  test('what is beside the routes stays in sight while they scroll', async ({ page }) => {
+    await seedContacts(page);
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await open(page, '/t/demo/alerts/routing');
+    await expect(page.locator('[data-route]')).toHaveCount(5);
+    const below = (name: string): Promise<number> =>
+      page
+        .getByRole('region', { name, exact: true })
+        .locator('> div')
+        .first()
+        .evaluate((h) => {
+          const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+          return Math.round(h.getBoundingClientRect().top - bar);
+        });
+    await page.evaluate(() => {
+      window.scrollTo(0, 260);
+    });
+    await page.waitForTimeout(200);
+    for (const top of [await below('Routes'), await below('Try it')]) {
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(24);
+    }
+  });
+
+  test('an import in a low window keeps its buttons in sight', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 300 });
+    await seedRules(page);
+    await open(page, '/t/demo/alerts/rules');
+    await page.getByRole('button', { name: 'Import' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import rules' });
+    const rules = Array.from({ length: 60 }, (_, i) => `  uid: "r${String(i)}"`).join('\n');
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: 'rules.yaml',
+      mimeType: 'application/yaml',
+      buffer: Buffer.from(rules),
+    });
+    await expect(dialog.locator('li')).toHaveCount(60);
+    await animationsDone(page);
+    const box = await dialog.boundingBox();
+    expect(box?.y).toBeGreaterThanOrEqual(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(300);
+    const button = await dialog.getByRole('button', { name: 'Cancel' }).boundingBox();
+    expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(300 - 16);
+    await dialog.locator('li').last().scrollIntoViewIfNeeded();
+    await expect(dialog.locator('li').last()).toBeInViewport();
+  });
+
+  test('the import of rules is as high as what it says', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedRules(page);
+    await open(page, '/t/demo/alerts/rules');
+    await page.getByRole('button', { name: 'Import' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import rules' });
+    await expect(dialog).toBeVisible();
+    await animationsDone(page);
+    expect((await dialog.boundingBox())?.height).toBeLessThan(260);
+    const rules = Array.from({ length: 60 }, (_, i) => `  uid: "r${String(i)}"`).join('\n');
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: 'rules.yaml',
+      mimeType: 'application/yaml',
+      buffer: Buffer.from(rules),
+    });
+    await expect(dialog.locator('li')).toHaveCount(60);
+    const box = await dialog.boundingBox();
+    expect(box?.height).toBeGreaterThan(400);
+    expect(box?.height).toBeLessThan(880);
+  });
 
   test('a dialog over a row stays, with what is typed, when its column goes', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 800 });

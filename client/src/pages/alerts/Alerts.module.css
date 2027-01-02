@@ -1,7 +1,5 @@
-/* Alerts › Rules and the rule editor (#528 §4.6): cards of 8 px (`--radius-md`) on `--surface-1`
-   with the card sheen and `--elevation-card`, controls of 6 and 4 px, no pills, 8 px gaps and 28 px
-   rows. State colour reaches these only through `stateEncoding` (`--state-colour`, `--state-text`):
-   the Condition card's 3 px strip, the severity glyphs and the condition chip. Tokens only. */
+/* Alerts › Rules and the rule editor (#528 §4.6): what stands in the sections of the kit. State colour reaches these only through
+   `stateEncoding` (`--state-colour`, `--state-text`): the severity glyphs and the condition chip. Tokens only. */
 
 /* ---- Rules room ---- */
 
@@ -18,24 +16,9 @@
   flex: 1;
 }
 
-.secondaryLink:focus-visible,
 .inlineLink:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);
-}
-
-.secondaryLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--size-control);
-  padding: 0 var(--space-3);
-  border: var(--border-hairline) solid var(--border-control);
-  border-radius: var(--radius);
-  background: var(--control);
-  box-shadow: var(--elevation-1);
-  color: var(--text);
-  font-weight: var(--font-weight-medium);
-  text-decoration: none;
 }
 
 .inlineLink {
@@ -410,7 +393,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--size-control);
 }
 
 .version {
@@ -455,47 +439,6 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-}
-
-.card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3);
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .card {
-    background: var(--surface-1);
-  }
-}
-
-@media (forced-colors: active) {
-  .card {
-    border: var(--border-hairline) solid CanvasText;
-    background: var(--surface-1);
-  }
-}
-
-.cardHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--size-control);
-}
-
-.cardTitle {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-lg);
 }
 
 .subTitle {
@@ -563,12 +506,6 @@
   margin: 0;
 }
 
-.queriesCard {
-  background:
-    linear-gradient(180deg, var(--accent-wash), transparent var(--space-16)), var(--material-card),
-    var(--surface-1);
-}
-
 .tenantChip {
   min-width: calc(var(--size-sidebar-collapsed) * 2.5);
 }
@@ -625,25 +562,6 @@
 }
 
 /* Condition */
-
-.conditionCard {
-  padding-top: calc(var(--space-3) + var(--space-0-5));
-}
-
-.strip {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: calc(var(--border-hairline) * 3);
-  background: var(--state-colour);
-}
-
-@media (forced-colors: active) {
-  .strip {
-    background: CanvasText;
-  }
-}
 
 .why {
   margin: 0;
@@ -811,9 +729,9 @@
 }
 
 .linkRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
   align-items: center;
   min-height: var(--size-table-row);
   padding: 0 var(--space-1) 0 var(--space-2);
@@ -822,6 +740,8 @@
 }
 
 .linkWhere {
+  flex: 1 1 calc(var(--space-16) * 1.5);
+  min-width: 0;
   overflow: hidden;
   font-size: var(--font-size-sm);
   white-space: nowrap;
@@ -842,9 +762,9 @@
    when drifted or unlinked. */
 .linkState {
   display: flex;
+  flex: 0 0 100%;
   flex-direction: column;
-  grid-row: 2;
-  grid-column: 1 / -1;
+  order: 1;
   padding-bottom: var(--space-1);
   color: var(--text-muted);
   font-size: var(--font-size-xs);
@@ -858,6 +778,7 @@
 
 .linkButtons {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
@@ -870,10 +791,6 @@
 }
 
 /* Preview */
-
-.previewCard {
-  gap: var(--space-2);
-}
 
 .conditionChip {
   display: inline-flex;
@@ -988,7 +905,9 @@
   bottom: 0;
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
   margin-top: auto;
   padding: var(--space-2) var(--space-3);
@@ -1014,7 +933,7 @@
 }
 
 .footerMessage {
-  flex: 1;
+  flex: 1 1 calc(var(--space-16) * 2.5);
   margin: 0;
   color: var(--text-muted);
   font-size: var(--font-size-sm);
@@ -1263,10 +1182,8 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--surface-1);
-  box-shadow: var(--elevation-card);
+  background: var(--surface-2);
 }
 
 .managedLock {
@@ -1286,6 +1203,11 @@
   font-size: var(--font-size-xs);
   line-height: var(--line-height-normal);
   white-space: pre;
+}
+
+.yamlBlock:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
 }
 
 /* A managed rule's badge after its title in the Rules room, or under it where there is no room for both. */
@@ -1386,11 +1308,6 @@
 /* A phone has room for a rule's title, state and severity; the rest is on its own page. The rule
    editor's status is a line of its own, above the buttons. */
 @media (width < 480px) {
-  .footer {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
   .footer .kbd {
     display: none;
   }

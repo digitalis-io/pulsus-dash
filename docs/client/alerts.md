@@ -1352,7 +1352,7 @@ stub keeps no YAML reader: each `  uid: "…"` line of a known rule is `unchange
 `create`; the digest is zeros and a commit writes nothing.
 
 **The dialog.** The Rules room's **Import** (before **Export**) mounts a fresh `ImportDialog` (its
-`key` moves on every opening, so no state carries over) in a wide `ModalDialog` titled "Import
+`key` moves on every opening, so no state carries over) in a `ModalDialog` of the size `list`, as high as what it says, titled "Import
 rules". **Choose YAML file** is a `FileTrigger` (`.yaml`, `.yml`, `application/yaml`); a file over
 16 MiB (`IMPORT_MAX_BYTES`) says "Over 16 MiB." and sends nothing, else its text is previewed by a
 dry run. Selections are sequenced: each takes a token before its file is read, and a read that
@@ -1738,6 +1738,8 @@ Three reads, each with its own loading, error and Retry (`useEvent.ts`):
 | Its messages, the newest 20 | at once; every 5 s while it runs, for 10 min after its end and once more; then every 30 s while one of them is still being sent |
 | Its series | once the range is known; the time goes on every 30 s while it runs and the range ends now. A failed refresh of the same range leaves the chart, with the failure and Retry beside it; another range that fails says so in its place |
 
+The row over the page has **Back to the list**, **Older** and **Newer** at the left, and Share, Silence and Acknowledge at the right.
+
 The header's Refresh reads all three again, and the list of messages starts afresh with the newest 20. **Older**, **Newer** and the other steps from one alert to another put the
 focus on the head of the next. **Back to the list** goes past the ranges picked since (`list` in the entry's state).
 
@@ -1781,15 +1783,22 @@ outcomes are announced in a polite live region; severity is a glyph and a name, 
 
 ## Look
 
-The five lists under Alerts, and the forms of a silence, are built of the parts of a board
-([which](query-frame.md#other-pages-of-these-parts)). What follows is the rule editor, which still draws its own cards. Cards are 8 px (`--radius-md`) on `--surface-1` with the card sheen and `--elevation-card`;
-controls 6 and 4 px; no pills; 8 px gaps and 28 px rows. The Queries card carries the accent wash;
-the Condition card's 3 px strip, the severity glyphs and the preview chip take the severity's state
-colour through `theme/stateEncoding` (`severityState`: SEV1 failing, SEV2 and SEV3 degraded, SEV4
-watch), as the preview's threshold lines do. Standalone is a muted chip, Linked (and "‹n› boards")
-the accent; a filter option's detail is mono and muted, and Show more is accent text over a hairline. The
-summary floats on `--surface-float` with `--elevation-state`; the footer is sticky on
-`--surface-float` with `--elevation-2`. Tokens only, in both themes.
+All pages under Alerts are built of the parts of a board ([which](query-frame.md#other-pages-of-these-parts)): the row over the page (`Bar`),
+with what it is about at the left and what can be done at the right, and every box a `Section` in the hue of its kind of thing
+(`alerts/hues.ts`). No style sheet of theirs draws a box of its own (`kit-surface`).
+
+- A section of a form is a `FormSection` (`alerts/shared`), its fields one below the other. The alert drawer on a board has the same.
+- The rule editor: **Condition** has the severity in its head (`SeverityTag`), in the state's colour through `theme/stateEncoding`
+  (`severityState`: SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch), as the preview's threshold lines have. The footer is sticky on
+  `--surface-float` with `--elevation-2`; the summary of errors floats on it with `--elevation-state`.
+- The contact point editor: each integration is a section that folds. What must be seen of a folded one, such as the answer of a test or
+  an error, is its `always`. The row over the page is sticky, and the heads of the sections stop below it: the page measures it
+  (`--bar-px`), as it has more lines in a narrow window.
+- The page of one alert: its head is a panel lit by its state (`panelCard` with `litCard`).
+- What lies over the whole page doesn't stand in a section, which is a layer of its own: the preview of a notification is put at the
+  end of the editor (`createPortal`).
+- Standalone is a muted chip, Linked (and "‹n› boards") the accent; a filter option's detail is mono and muted, and Show more is accent
+  text over a hairline. Tokens only, in both themes.
 
 ## Tests
 

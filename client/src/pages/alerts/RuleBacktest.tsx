@@ -7,7 +7,8 @@
  * read-only (its line without a handle, T11-019). A saved condition the backtest cannot simulate
  * says so; the editor shows the preview below it.
  */
-import { useId, type JSX } from 'react';
+import type { JSX } from 'react';
+import { HUES } from '../../alerts/hues';
 import { rulePanel } from '../../alerts/rulePanel';
 import { severityHealth } from '../../alerts/states';
 import { ta } from '../../alerts/t';
@@ -16,6 +17,7 @@ import { cx } from '../../kit/cx';
 import { BacktestChart } from '../board/BacktestChart';
 import { BacktestFigures } from '../board/BacktestFigures';
 import styles from './Alerts.module.css';
+import { FormSection } from './shared/FormSection';
 
 export interface RuleBacktestProps {
   readonly bt: Backtest;
@@ -27,19 +29,13 @@ export interface RuleBacktestProps {
 }
 
 export function RuleBacktest({ bt, title, severity, readOnly }: RuleBacktestProps): JSX.Element {
-  const titleId = useId();
   return (
-    <section
-      className={cx(styles['card'], styles['backtestCard'])}
-      aria-labelledby={titleId}
+    <FormSection
+      hue={HUES.result}
+      title={ta('alerts.backtest.title')}
       data-rule-card=""
       data-rule-backtest=""
     >
-      <div className={cx(styles['cardHeader'])}>
-        <h2 id={titleId} className={cx(styles['cardTitle'])}>
-          {ta('alerts.backtest.title')}
-        </h2>
-      </div>
       {bt.edits.length > 0 && (
         <BacktestFigures
           live={bt.live}
@@ -73,6 +69,6 @@ export function RuleBacktest({ bt, title, severity, readOnly }: RuleBacktestProp
           />
         </div>
       )}
-    </section>
+    </FormSection>
   );
 }

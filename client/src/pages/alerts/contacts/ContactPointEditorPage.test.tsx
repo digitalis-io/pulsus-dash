@@ -149,6 +149,20 @@ describe('secrets (#763 §4.3, ALR-062)', () => {
   });
 });
 
+it('an integration that is folded still says what is to know about it', async () => {
+  await open('payments', [
+    point({
+      integrations: [
+        integration('s1', 'slack', undefined, { disabled: true }),
+        integration('e1', 'email'),
+      ],
+    }),
+  ]);
+  const c = await card(/^Slack/);
+  expect(within(c).queryByText('Webhook URL')).toBeNull();
+  expect(within(c).getByText('Enable it to send a test.')).toBeTruthy();
+});
+
 describe('error on its field (#763 §4.5)', () => {
   it('opens the card, marks the field and clears on an edit', async () => {
     const s = await open('payments', [
@@ -712,6 +726,20 @@ describe('review r1 (#763)', () => {
     const said = await within(c).findByText(/^No answer within/);
     expect(said.closest('[role="status"]')).not.toBeNull();
     expect(said.closest('[inert]')).toBeNull();
+  });
+
+  it('the region that a test is said in is there before it, folded or not (look C, finding 4)', async () => {
+    const s = await open('payments', [point()]);
+    s.test.mockImplementationOnce(() => new Promise(() => undefined));
+    const c = await card(/^Slack/);
+    const region = within(c).getByRole('status');
+    expect(region.textContent).toBe('');
+    await s.user.click(within(c).getByRole('button', { name: 'Slack' }));
+    expect(within(c).getByRole('status')).toBe(region);
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await waitFor(() => {
+      expect(region.textContent).toBe('Sending…');
+    });
   });
 
   it('4: a save that stays on the page puts the focus back', async () => {

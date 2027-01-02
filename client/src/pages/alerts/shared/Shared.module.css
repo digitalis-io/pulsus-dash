@@ -1,6 +1,14 @@
 /* Shared by the contact point pages and the routing pages (#763, #764): tokens only, corners of 8,
    6 and 4 px. */
 
+/* What is in a section of a form. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .health {
   display: inline-flex;
   align-items: center;
@@ -81,23 +89,13 @@
 }
 
 .summary {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-3) var(--space-4);
-  overflow: hidden;
+  padding: var(--space-3);
   border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-.summary::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: calc(var(--border-hairline) * 3);
-  background: var(--text);
-  content: '';
+  background: var(--surface-float);
+  box-shadow: var(--elevation-state);
 }
 
 .summary:focus {

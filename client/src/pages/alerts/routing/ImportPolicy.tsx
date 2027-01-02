@@ -16,6 +16,7 @@ import type { Answer } from '../../../alerts/routing/useAnswer';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
+import { panelCard } from '../../../kit/panelCard';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import base from '../contacts/Contacts.module.css';
 import styles from './Routing.module.css';
@@ -85,7 +86,7 @@ export function ImportFile(p: {
       tabIndex={-1}
       aria-label={name}
       aria-busy={error === null}
-      className={cx(styles['pending'])}
+      className={cx(panelCard, styles['pending'])}
       data-panel="import"
     >
       <p className={cx(base['line'])} role="status">

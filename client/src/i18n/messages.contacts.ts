@@ -54,6 +54,7 @@ export const contactsMessages = {
   'contacts.editor.notFoundBody': 'It may have been deleted.',
   'contacts.editor.loadFailed': 'The contact point could not be loaded',
   'contacts.editor.back': 'All contact points',
+  'contacts.editor.bar': 'Actions for the contact point',
   'contacts.editor.name': 'Name',
   'contacts.editor.namePlaceholder': 'payments-oncall',
   'contacts.editor.version': 'v{n}',
@@ -406,7 +407,8 @@ export const contactsMessages = {
   'contacts.week.disabled': 'Nothing was sent: the integration was disabled.',
   // Taking a role from the one that has it (#764).
   'contacts.move': 'Move here',
-  'contacts.move.label': 'Move {role} here',
+  'contacts.move.label': 'Move here: {role}',
+  'contacts.move.title': 'Move {role} here?',
   'contacts.move.unknown': 'Could not check what this changes.',
   'contacts.move.isDefault':
     'Alerts that match no route go to the default contact point: {name} instead of {from} from now on.',
