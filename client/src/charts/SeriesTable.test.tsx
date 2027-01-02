@@ -66,7 +66,7 @@ describe('SeriesTable', () => {
   it('a long first label keeps its end apart, so that it shows in a narrow table too', () => {
     const pod = 'payments-checkout-service-7d9f8b6c5-x2k90';
     const rows = [
-      { ...row(0), short: `pod: ${pod}, container: web` },
+      { ...row(0), short: `pod: ${pod}, container: web, id: /a…b, node: n1` },
       { ...row(1), short: 'pod: a, container: web' },
       row(2),
     ];
@@ -80,6 +80,7 @@ describe('SeriesTable', () => {
       const ends = [...document.querySelectorAll('[data-name-end]')];
       expect(ends.map((e) => e.textContent)).toEqual(['c5-x2k90']);
       expect(ends[0]?.nextSibling?.textContent).toBe(', container: web');
+      expect(document.querySelector('[data-name-rest]')?.textContent).toBe(', id: /a…b, node: n1');
       cleanup();
     }
   });

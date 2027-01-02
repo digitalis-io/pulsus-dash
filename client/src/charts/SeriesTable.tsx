@@ -110,18 +110,23 @@ const END = 8;
 /** A first label as short as this has room in any table. */
 const SHORT = 24;
 
-/** A row's name on its one line. Where a table is too narrow for it the first label loses its middle, what follows it its end. */
+/**
+ * A row's name on its one line. Where a table is too narrow for it the labels from the third on go first, then the first
+ * one loses its middle.
+ */
 function RowName({ row }: { readonly row: SeriesRow }): JSX.Element {
   const { short } = row;
-  const until = short?.indexOf(', ') ?? 0;
-  const first = Array.from(until < 0 ? (short ?? '') : (short ?? '').slice(0, until));
+  // Each with the comma before it.
+  const [one = '', two, ...others] = (short ?? '').split(/(?=, )/);
+  const first = Array.from(one);
   if (short === undefined || first.length <= SHORT)
     return <span className={cx(styles['rowName'])}>{short ?? row.name}</span>;
   return (
     <span className={cx(styles['rowParts'])}>
       <span>{first.slice(0, -END).join('')}</span>
       <span data-name-end="">{first.slice(-END).join('')}</span>
-      {until >= 0 && <span>{short.slice(until)}</span>}
+      {two !== undefined && <span data-name-next="">{two}</span>}
+      {others.length > 0 && <span data-name-rest="">{others.join('')}</span>}
     </span>
   );
 }

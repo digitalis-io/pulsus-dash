@@ -224,6 +224,30 @@ test.describe('e2e:prom-page', () => {
       for (const text of seen) expect(text).toMatch(/^payments-[^…]*-x2k9\d$/);
     });
 
+  for (const width of [1440, 360])
+    test(`a long pod keeps its end in its row of the table, on one line, ${String(width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, PAGE('demo', 'stub_labels'));
+      await expect(ready(page)).toBeVisible();
+      const row = page.locator('tr:has([data-name-end])').first();
+      await row.scrollIntoViewIfNeeded();
+      await expect(row).toHaveAttribute('title', /^stub_labels\{.*pod="payments-.*-x2k9\d"/);
+      const end = row.locator('[data-name-end]');
+      await expect(end).toHaveText(/^\S*-x2k9\d$/);
+      const [e, cell] = await Promise.all([
+        end.boundingBox(),
+        row.locator('td').first().boundingBox(),
+      ]);
+      if (e === null || cell === null) throw new Error('not drawn');
+      // Its last letter is in the cell, on a phone with those before it that have room.
+      expect(e.width).toBeGreaterThan(30);
+      expect(e.x + e.width).toBeGreaterThan(cell.x + 30);
+      expect(e.x + e.width).toBeLessThanOrEqual(cell.x + cell.width + 1);
+      expect(cell.height).toBeLessThan(40);
+    });
+
   test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({
     page,
   }) => {

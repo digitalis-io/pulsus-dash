@@ -259,6 +259,7 @@ and its highest. **All labels**, over the table, opens every series with all its
 select. What is the same for all stands once above. **Copy series** takes each series on a line, as a query names it, and **Copy as CSV** each label
 in a column of its own, with the values.
 
+- A row names the labels in the order of the chart's card: `pod`, `container`, `namespace` and `instance` first, a long `id` or `image` last and without its middle. It stays on one line: where there is no room, a long pod loses its middle, never its end. Point at the row to read all of it.
 - The highest value now is on top. **Now**, **Average**, **Highest** and the number of series sort the table;
   the same header again reverses the order.
 - Numbers have the unit that the source gives for the metric, or the one its name ends in: `_bytes`, `_seconds` or
