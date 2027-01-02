@@ -5,19 +5,22 @@
  */
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
-import { DialogTrigger, Input, SearchField } from 'react-aria-components';
+import { DialogTrigger } from 'react-aria-components';
 import type { AlertEvent } from '../../../api/types';
 import { th } from '../../../alerts/history/t';
 import { useApi } from '../../../app/providers';
+import { Bar, ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Dialog } from '../../../kit/Dialog';
+import { SetChip } from '../../../kit/FieldChip';
 import { Icon } from '../../../kit/Icon';
 import { inTextField } from '../../../kit/inTextField';
 import { Popover } from '../../../kit/Popover';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import { Select } from '../../../kit/Select';
 import { SuggestField } from '../../../kit/SuggestField';
+import { FilterField } from '../../../shell/tree/FilterField';
 import { stillOn, useRouterInstance } from '../../../state/useLeaving';
 import {
   EVENT_SEVERITIES,
@@ -30,6 +33,8 @@ import {
 import { severityHealth } from '../../../alerts/stateMarks';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import styles from './History.module.css';
+
+const NOTHING = (): void => undefined;
 
 type Params = ReturnType<typeof useHistoryParams>;
 
@@ -150,18 +155,21 @@ function Search({
     };
   }, []);
   return (
-    <SearchField
-      aria-label={th('history.search')}
-      value={text}
-      onChange={setText}
-      className={cx(styles['search'])}
-    >
-      <Input
+    <div className={cx(styles['find'])}>
+      <FilterField
         ref={box}
-        className={cx(styles['searchInput'])}
-        placeholder={th('history.search.hint')}
+        label={th('history.search')}
+        hint={th('history.search.hint')}
+        text={text}
+        count={null}
+        onText={setText}
+        onClear={() => {
+          setText('');
+        }}
+        onDown={NOTHING}
+        onEnter={NOTHING}
       />
-    </SearchField>
+    </div>
   );
 }
 
@@ -172,7 +180,7 @@ export function Filters({
   children,
 }: Params & {
   readonly events: readonly AlertEvent[];
-  /** Beside the search. */
+  /** What can be done with the list. */
   readonly children: ReactNode;
 }): JSX.Element {
   const api = useApi();
@@ -192,8 +200,9 @@ export function Filters({
     })),
   });
 
-  const severity = (
+  const severity = (isChip: boolean): JSX.Element => (
     <Select<HistoryParams['severity']>
+      isChip={isChip}
       label={th('history.severity')}
       value={p.severity}
       options={[
@@ -217,141 +226,158 @@ export function Filters({
   const chips = [
     ...p.rules.map((uid, i) => ({
       id: `rule ${uid}`,
+      name: th('history.rule'),
+      value: seen.get(uid) ?? titles[i]?.data ?? uid,
       text: th('history.rule.chip', { title: seen.get(uid) ?? titles[i]?.data ?? uid }),
       next: { rules: p.rules.filter((x) => x !== uid) },
     })),
-    ...p.labels.map((l) => ({
-      id: l,
-      text: l,
-      next: { labels: p.labels.filter((x) => x !== l) },
-    })),
+    ...p.labels.map((l) => {
+      const at = l.search(/!?=/);
+      return {
+        id: l,
+        name: l.slice(0, at),
+        value: l.slice(at).replace(/^!?=/, '$& '),
+        text: l,
+        next: { labels: p.labels.filter((x) => x !== l) },
+      };
+    }),
   ];
   const n = chips.length + Number(p.state !== 'all') + Number(p.severity !== 'all');
 
   return (
-    <div className={cx(styles['filters'])} role="group" aria-label={th('history.filters')}>
-      <div className={cx(styles['wide'])}>
-        <SegmentedControl
-          label={th('history.show')}
-          value={p.state}
-          options={(['all', ...EVENT_STATES] as const).map((s) => ({
-            id: s,
-            label: th(`history.state.${s}`),
-            ...(s === 'interrupted' ? { describedBy: hint } : {}),
-          }))}
-          onChange={(v) => {
-            go({ state: v });
-          }}
-        />
-        <span
-          id={hint}
-          className={cx(p.state === 'interrupted' ? styles['hint'] : styles['srOnly'])}
-        >
-          {th('history.interrupted.hint')}
-        </span>
-        <div className={cx(styles['severityField'])}>{severity}</div>
-        <DialogTrigger>
-          <Button>
-            <Icon name="plus" />
-            {th('history.rule')}
-          </Button>
-          <Popover wash placement="bottom start">
-            <Dialog aria-label={th('history.rule')}>
-              {({ close }) => (
-                <div className={cx(styles['form'])}>
-                  <RuleField
-                    onPick={(uid) => {
-                      close();
-                      pickRule(uid);
-                    }}
-                  />
-                </div>
-              )}
-            </Dialog>
-          </Popover>
-        </DialogTrigger>
-        <DialogTrigger>
-          <Button>
-            <Icon name="plus" />
-            {th('history.label')}
-          </Button>
-          <Popover wash placement="bottom start">
-            <Dialog aria-label={th('history.label')}>
-              {({ close }) => (
-                <LabelForm
-                  events={events}
-                  onAdd={(l) => {
-                    close();
-                    addLabel(l);
-                  }}
-                />
-              )}
-            </Dialog>
-          </Popover>
-        </DialogTrigger>
-      </div>
-      <div className={cx(styles['narrow'])}>
-        <DialogTrigger>
-          <Button>
-            <Icon name="filter" />
-            {n === 0 ? th('history.filters') : th('history.filters.n', { n })}
-          </Button>
-          <Popover wash placement="bottom start">
-            <Dialog aria-label={th('history.filters')}>
-              <div className={cx(styles['form'])}>
-                <Select<HistoryParams['state']>
-                  label={th('history.show')}
-                  value={p.state}
-                  options={(['all', ...EVENT_STATES] as const).map((s) => ({
-                    id: s,
-                    label: th(`history.state.${s}`),
-                  }))}
-                  onChange={(v) => {
-                    go({ state: v });
-                  }}
-                />
-                <p className={cx(styles['hint'])}>
-                  {th('history.state.interrupted')}: {th('history.interrupted.hint')}
-                </p>
-                {severity}
-                <RuleField onPick={pickRule} />
-              </div>
-              <LabelForm events={events} onAdd={addLabel} />
-            </Dialog>
-          </Popover>
-        </DialogTrigger>
-      </div>
-      <Search
-        q={p.q}
-        set={(q) => {
-          set({ q }, { replace: true });
-        }}
-      />
-      {children}
-      {chips.map((c) => (
-        <span key={c.id} className={cx(styles['filterChip'])}>
-          {c.text}
-          <Button
-            variant="ghost"
-            aria-label={th('history.remove', { text: c.text })}
-            onPress={() => {
-              go(c.next);
-            }}
-          >
-            <Icon name="x" />
-          </Button>
-        </span>
-      ))}
-      {(n > 0 || p.q !== '') && (
-        <Button
-          variant="ghost"
-          onPress={() => {
-            go(NO_HISTORY_FILTER);
-          }}
-        >
-          {th('history.clear')}
-        </Button>
-      )}
-    </div>
+    <Bar
+      label={th('history.actions')}
+      actions={children}
+      chosen={
+        <div role="group" aria-label={th('history.filters')}>
+          <ChipRow>
+            <Search
+              q={p.q}
+              set={(q) => {
+                set({ q }, { replace: true });
+              }}
+            />
+            <div className={cx(styles['wide'])}>
+              <SegmentedControl
+                label={th('history.show')}
+                value={p.state}
+                options={(['all', ...EVENT_STATES] as const).map((s) => ({
+                  id: s,
+                  label: th(`history.state.${s}`),
+                  ...(s === 'interrupted' ? { describedBy: hint } : {}),
+                }))}
+                onChange={(v) => {
+                  go({ state: v });
+                }}
+              />
+              <span
+                id={hint}
+                className={cx(p.state === 'interrupted' ? styles['hint'] : styles['srOnly'])}
+              >
+                {th('history.interrupted.hint')}
+              </span>
+              {severity(true)}
+              <DialogTrigger>
+                <Button variant="ghost">
+                  <Icon name="plus" />
+                  {th('history.rule')}
+                </Button>
+                <Popover wash placement="bottom start">
+                  <Dialog aria-label={th('history.rule')}>
+                    {({ close }) => (
+                      <div className={cx(styles['form'])}>
+                        <RuleField
+                          onPick={(uid) => {
+                            close();
+                            pickRule(uid);
+                          }}
+                        />
+                      </div>
+                    )}
+                  </Dialog>
+                </Popover>
+              </DialogTrigger>
+              <DialogTrigger>
+                <Button variant="ghost">
+                  <Icon name="plus" />
+                  {th('history.label')}
+                </Button>
+                <Popover wash placement="bottom start">
+                  <Dialog aria-label={th('history.label')}>
+                    {({ close }) => (
+                      <LabelForm
+                        events={events}
+                        onAdd={(l) => {
+                          close();
+                          addLabel(l);
+                        }}
+                      />
+                    )}
+                  </Dialog>
+                </Popover>
+              </DialogTrigger>
+            </div>
+            <div className={cx(styles['narrow'])}>
+              <DialogTrigger>
+                <Button>
+                  <Icon name="filter" />
+                  {n === 0 ? th('history.filters') : th('history.filters.n', { n })}
+                </Button>
+                <Popover wash placement="bottom start">
+                  <Dialog aria-label={th('history.filters')}>
+                    <div className={cx(styles['form'])}>
+                      <Select<HistoryParams['state']>
+                        label={th('history.show')}
+                        value={p.state}
+                        options={(['all', ...EVENT_STATES] as const).map((s) => ({
+                          id: s,
+                          label: th(`history.state.${s}`),
+                        }))}
+                        onChange={(v) => {
+                          go({ state: v });
+                        }}
+                      />
+                      <p className={cx(styles['hint'])}>
+                        {th('history.state.interrupted')}: {th('history.interrupted.hint')}
+                      </p>
+                      {severity(false)}
+                      <RuleField onPick={pickRule} />
+                    </div>
+                    <LabelForm events={events} onAdd={addLabel} />
+                  </Dialog>
+                </Popover>
+              </DialogTrigger>
+            </div>
+            {chips.map((c) => (
+              <SetChip
+                key={c.id}
+                name={c.name}
+                value={c.value}
+                isWhole
+                hint={c.text}
+                press={null}
+                remove={{
+                  label: th('history.remove', { text: c.text }),
+                  run: () => {
+                    go(c.next);
+                  },
+                }}
+              />
+            ))}
+            {(n > 0 || p.q !== '') && (
+              <Button
+                variant="ghost"
+                onPress={() => {
+                  go(NO_HISTORY_FILTER);
+                }}
+              >
+                <Icon name="x" />
+                {th('history.clear')}
+              </Button>
+            )}
+          </ChipRow>
+        </div>
+      }
+    />
   );
 }

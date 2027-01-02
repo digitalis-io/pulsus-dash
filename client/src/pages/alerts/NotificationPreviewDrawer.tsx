@@ -30,6 +30,7 @@ import { formatClockMs, formatLogTime } from '../../i18n/format';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
+import { panelCard } from '../../kit/panelCard';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
 import { useTimeZone } from '../../state/timeZone';
@@ -126,11 +127,7 @@ function IntegrationCard(p: {
     );
   };
   return (
-    <section
-      className={cx(styles['card'])}
-      data-kind={e.kind}
-      data-preview-card={`${p.cp}/${e.uid}`}
-    >
+    <section className={cx(panelCard, styles['card'])} data-preview-card={`${p.cp}/${e.uid}`}>
       <header className={cx(styles['cardHead'])}>
         <span className={cx(styles['kind'])}>{e.kind}</span>
         <span className={cx(styles['uid'])}>{e.uid}</span>

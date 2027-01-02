@@ -10,7 +10,7 @@
  * `now/d` is the start of the current day in the given time zone.
  */
 import { fromAbsolute, toCalendarDate, toZoned } from '@internationalized/date';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 
 export type TimeUnit = 's' | 'm' | 'h' | 'd' | 'w';
 

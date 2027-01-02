@@ -7,7 +7,8 @@
  * interval (#888) comes from a panel: it is kept, and shown with Remove. So are the values of the board variables
  * that the queries name, in words.
  */
-import { useId, type JSX } from 'react';
+import type { JSX } from 'react';
+import { HUES } from '../../alerts/hues';
 import type { DraftQuery, QueryRef, RuleDraft } from '../../alerts/draft';
 import { lengthened, type ShortWindow } from '../../alerts/shortWindows';
 import type { Diagnostic } from '../../editor/lang/types';
@@ -25,6 +26,7 @@ import { TextField } from '../../kit/TextField';
 import { PanelLogqlField } from '../board/PanelLogqlField';
 import { PanelQueryField } from '../board/PanelQueryField';
 import styles from './Alerts.module.css';
+import { FormSection } from './shared/FormSection';
 import { ShortWindowNote } from './ShortWindowNote';
 
 const REFS: readonly QueryRef[] = ['A', 'B', 'C', 'D'];
@@ -60,7 +62,6 @@ function withoutInterval(q: DraftQuery): DraftQuery {
 }
 
 export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
-  const titleId = useId();
   const { draft, onChange } = p;
   const qs = draft.queries;
   const set = (queries: readonly DraftQuery[]): void => {
@@ -152,45 +153,45 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
   };
 
   return (
-    <section
-      className={cx(styles['card'], styles['queriesCard'])}
-      aria-labelledby={titleId}
+    <FormSection
+      hue={HUES.queries}
+      title={ta('alerts.queries.title')}
       data-rule-card=""
       data-target="queries"
-    >
-      <div className={cx(styles['cardHeader'])}>
-        <h2 id={titleId} className={cx(styles['cardTitle'])}>
-          {ta('alerts.queries.title')}
-        </h2>
-        <div
-          data-target="tenant"
-          data-tenant-chip=""
-          className={cx(styles['tenantChip'], styles['inline'])}
-        >
-          <Select
-            label={ta('alerts.queries.tenant')}
-            value={tenant}
-            options={p.tenants.map((slug) => ({
-              id: slug,
-              label: slug === p.defaultTenant ? ta('alerts.queries.tenantDefault', { slug }) : slug,
-            }))}
-            onChange={p.onTenant}
-            error={p.errorOf('tenant')}
+      actions={
+        <>
+          <div
+            data-target="tenant"
+            data-tenant-chip=""
+            className={cx(styles['tenantChip'], styles['inline'])}
+          >
+            <Select
+              isChip
+              label={ta('alerts.queries.tenant')}
+              value={tenant}
+              options={p.tenants.map((slug) => ({
+                id: slug,
+                label:
+                  slug === p.defaultTenant ? ta('alerts.queries.tenantDefault', { slug }) : slug,
+              }))}
+              onChange={p.onTenant}
+              error={p.errorOf('tenant')}
+            />
+          </div>
+          <SegmentedControl
+            label={ta('alerts.queries.language')}
+            value={draft.lang}
+            options={[
+              { id: 'promql', label: ta('alerts.queries.promql') },
+              { id: 'logql', label: ta('alerts.queries.logql') },
+            ]}
+            onChange={(lang) => {
+              onChange({ lang });
+            }}
           />
-        </div>
-        <span className={cx(styles['spacer'])} />
-        <SegmentedControl
-          label={ta('alerts.queries.language')}
-          value={draft.lang}
-          options={[
-            { id: 'promql', label: ta('alerts.queries.promql') },
-            { id: 'logql', label: ta('alerts.queries.logql') },
-          ]}
-          onChange={(lang) => {
-            onChange({ lang });
-          }}
-        />
-      </div>
+        </>
+      }
+    >
       {bound.length > 0 && (
         <p className={cx(styles['hint'])} data-rule-bound="">
           {ta('alerts.queries.bound', { what: bound.map((b) => b.text).join('; ') })}
@@ -267,6 +268,6 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
           {ta('alerts.queries.addExpression')}
         </Button>
       </div>
-    </section>
+    </FormSection>
   );
 }

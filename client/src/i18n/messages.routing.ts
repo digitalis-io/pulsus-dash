@@ -14,6 +14,8 @@ export const routingMessages = {
   first: 'All alerts go to one place. Add a route to send some elsewhere.',
   partial: 'Counts only rules you can read.',
   cut: 'Only the first 1,000 contact points can be chosen here.',
+  bar: 'Actions for routes',
+  list: 'Routes',
   routes: 'Routes, tried in this order',
 
   // The root and the routes (§4.1, §4.2).

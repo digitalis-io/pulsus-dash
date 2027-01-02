@@ -32,11 +32,11 @@ import {
   type LinkEval,
 } from '../../alerts/links/state';
 import { ruleYamlDocument } from '../../alerts/ruleYaml';
-import { allPanels } from '../../boards/editorState';
+import { allPanels } from '../../boards/allPanels';
 import { intervalText } from '../../boards/minStep';
 import { panelQueries } from '../../boards/panelQueries';
 import { allValueOf } from '../../boards/resolveVariables';
-import { isDataPanel } from '../../widgets/spec';
+import { isDataPanel } from '../../widgets/kinds';
 import { canonicalJson } from '../../boards/spec';
 import type { StubLinkedRule } from './overlays';
 import type { Completeness } from '../../data/decode';

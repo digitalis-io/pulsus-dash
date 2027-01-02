@@ -97,6 +97,5 @@ func (e *UIDTakenError) Error() string { return "the uid is taken" }
 // ErrUIDBusy refuses a create whose uid belongs to a deleted thing that somebody else is changing at this moment.
 var ErrUIDBusy = errors.New("what has the uid is being changed: try again")
 
-// AuditRetentionMonths is the retention of the default audit class (rclass 13) until
-// retention_policies exists (T11-009).
+// AuditRetentionMonths is how long the audit log is kept unless the organisation chose otherwise (T11-009).
 const AuditRetentionMonths = 13

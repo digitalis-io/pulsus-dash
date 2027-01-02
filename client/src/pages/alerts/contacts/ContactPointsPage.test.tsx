@@ -90,6 +90,8 @@ describe('contact point list (#763 §4.9)', () => {
     await waitFor(() => {
       expect(alpha?.textContent).toContain('Healthy');
     });
+    // What a narrow column may cut.
+    expect(within(alpha as HTMLElement).getByTitle('1 route')).toBeTruthy();
     expect(gamma?.textContent).toMatch(/Heartbeat.*Managed.*Webhook.*0 routes/);
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(
@@ -290,4 +292,23 @@ describe('health in the list (#765 §4.3)', () => {
       expect((await cell()).textContent).toMatch(/Healthy$/);
     });
   });
+});
+
+it('one lasting status says how many are found, also when none is (look B, finding 5)', async () => {
+  const s = await open([point({ uid: 'a', name: 'Alpha' }), point({ uid: 'b', name: 'Beta' })]);
+  await rows();
+  const main = within(screen.getByRole('main'));
+  const said = main.getByRole('status');
+  const box = main.getByRole('searchbox');
+  for (const [text, words] of [
+    ['zzz', 'Nothing found'],
+    ['alp', '1 found'],
+  ] as const) {
+    await s.user.clear(box);
+    await s.user.type(box, text);
+    await waitFor(() => {
+      expect(said.textContent).toBe(words);
+    });
+    expect(main.getAllByRole('status')).toEqual([said]);
+  }
 });

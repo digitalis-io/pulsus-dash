@@ -15,7 +15,7 @@ import {
   type SeriesFrame,
 } from '../data/frames';
 import type { HoverEvent } from '../engine/api';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import type { ExploreResult } from './autovis';
 
 /** The most code points a template holds (the server's `maxLegendFormatRunes`). */

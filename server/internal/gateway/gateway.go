@@ -223,7 +223,7 @@ func New(d Deps) http.Handler {
 	(&alertPreviewRoutes{d: d}).mount(r)
 	(&libraryRoutes{d: d}).mount(r)
 	(&policyRoutes{d: d}).mount(r)
-	(&retentionRoutes{d: d}).mount(r)
+	(&retentionRoutes{d: d, closed: r.log}).mount(r)
 	(&auditRoutes{d: d}).mount(r)
 	(&pushKeyRoutes{d: d}).mount(r)
 	badRequest := func(w http.ResponseWriter, _ *http.Request, err error) {

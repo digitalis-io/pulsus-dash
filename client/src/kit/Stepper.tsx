@@ -14,7 +14,7 @@ import {
   Label,
   TextField as AriaTextField,
 } from 'react-aria-components';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { cx } from './cx';
 import styles from './Stepper.module.css';
 

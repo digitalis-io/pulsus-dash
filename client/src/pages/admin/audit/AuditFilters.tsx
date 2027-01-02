@@ -1,6 +1,6 @@
 /** The row over the audit log: who, what kind of change and of what, the one thing or token that is chosen, and the export. */
 import { useQuery } from '@tanstack/react-query';
-import { useRef, type JSX } from 'react';
+import { useRef, type JSX, type ReactNode } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { AuditChange, AuditFilter, AuditFormat, AuditKind } from '../../../api/audit';
 import { useApi } from '../../../app/providers';
@@ -45,6 +45,7 @@ export function AuditFilters({
   isExporting,
   onExport,
   onStop,
+  others,
 }: {
   readonly filter: AuditFilter;
   readonly set: (p: Partial<AuditFilter>) => void;
@@ -56,6 +57,8 @@ export function AuditFilters({
   readonly isExporting: boolean;
   readonly onExport: (format: AuditFormat) => void;
   readonly onStop: () => void;
+  /** What else can be done, before the export. */
+  readonly others: ReactNode;
 }): JSX.Element {
   const exportButton = useRef<HTMLButtonElement>(null);
   const people = usePeople(hasPeople);
@@ -136,6 +139,7 @@ export function AuditFilters({
       }
       actions={
         <>
+          {others}
           {isExporting && (
             <Button
               onPress={() => {

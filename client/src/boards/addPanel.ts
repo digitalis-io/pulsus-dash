@@ -14,7 +14,8 @@ import {
   type PanelSpec,
 } from '../api/types';
 import { withTimeout } from '../data/requestTimeout';
-import { allPanels, boardReducer, initialState, panelPointer } from './editorState';
+import { allPanels } from './allPanels';
+import { boardReducer, initialState, panelPointer } from './editorState';
 import { isNewerBoard } from './newer';
 import { canonicalJson, checkBoardSpec } from './spec';
 

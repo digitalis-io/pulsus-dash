@@ -8,7 +8,7 @@
  */
 import { useState } from 'react';
 import { useLocation } from 'react-router';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { Checkbox } from '../kit/Checkbox';
 import { cx } from '../kit/cx';

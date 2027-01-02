@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../app/providers';
 import type { DataSourceState, Tenant } from '../api/types';
-import { t, type MessageId } from '../i18n/t';
+import { t, type MessageId } from '../i18n/start';
 import { StateEncoding, type State } from '../theme/stateEncoding';
 import styles from './Sidebar.module.css';
 import { cx } from '../kit/cx';

@@ -4,7 +4,7 @@
  * row, and with its word elsewhere.
  */
 import { useEffect, useRef, type JSX } from 'react';
-import { t } from '../../../i18n/t';
+import { t } from '../../../i18n/start';
 import { th } from '../../../alerts/history/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -46,7 +46,7 @@ export function ShareButton(p: {
     <span className={cx(styles['share'], StateEncoding.ok.className)}>
       <Button
         ref={button}
-        variant={inRow ? 'ghost' : 'secondary'}
+        variant="ghost"
         aria-label={p.label}
         excludeFromTabOrder={inRow && p.isStop !== true}
         className={cx(styles['button'], inRow && styles['inRow'])}

@@ -6,7 +6,7 @@ import type { Role } from '../../api/types';
 import { formatDate, formatTime } from '../../i18n/format';
 import { tk } from '../../i18n/messages.tokens';
 import { tu } from '../../i18n/messages.users';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';

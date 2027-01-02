@@ -8,7 +8,7 @@
  */
 import type { EngineMode } from '../engine/mode';
 import { clearSessionFailed } from '../engine/failFlag';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import styles from './EngineModeBanner.module.css';
 import { cx } from '../kit/cx';
 

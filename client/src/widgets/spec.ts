@@ -1,28 +1,10 @@
 /**
  * Widget panels (plan #198 Part 1 §3.3; T24-002, T24-003, T24 §5.1; the board list by plan #216
- * Part 1): the widget kinds, the kinds
- * not drawn yet, the guards that split a panel into a data panel (with a query) and a widget
- * (without one), and the text and clock options with their defaults.
+ * Part 1): the kinds not drawn yet, and the text and clock options with their defaults. Which
+ * panels are widgets is in `kinds.ts`.
  */
 import { OPTION_VALUES } from '../boards/options';
-import type {
-  ClockCountdown,
-  ClockZone,
-  CodeLanguage,
-  DataPanelSpec,
-  PanelSpec,
-  PanelVisKind,
-  VisOptions,
-  WidgetKind,
-  WidgetPanelSpec,
-} from '../api/types';
-
-/** The kinds without a query (the Go `widgetKinds`). */
-export const WIDGET_KINDS: ReadonlySet<PanelVisKind> = new Set<PanelVisKind>([
-  'text',
-  'clock',
-  'boardList',
-]);
+import type { ClockCountdown, ClockZone, CodeLanguage, VisOptions, WidgetKind } from '../api/types';
 
 /**
  * The widget kinds this version does not draw yet: such a panel shows `widget.kindUnavailable`.
@@ -35,19 +17,6 @@ export const PENDING_WIDGETS: ReadonlySet<WidgetKind> = new Set<WidgetKind>([]);
  * table" / "Show list", and Shift+T flips it.
  */
 export const TABLE_WIDGETS: ReadonlySet<WidgetKind> = new Set<WidgetKind>(['boardList']);
-
-/** Whether `kind` is a widget kind. */
-export function isWidgetKind(kind: PanelVisKind): kind is WidgetKind {
-  return WIDGET_KINDS.has(kind);
-}
-
-export function isWidgetPanel(p: PanelSpec): p is WidgetPanelSpec {
-  return isWidgetKind(p.vis.kind);
-}
-
-export function isDataPanel(p: PanelSpec): p is DataPanelSpec {
-  return !isWidgetKind(p.vis.kind);
-}
 
 export interface TextOptions {
   readonly mode: 'markdown' | 'code';

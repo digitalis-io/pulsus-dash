@@ -26,7 +26,7 @@ import (
 // whoever has that access can always get back in. A password is asked for or read from standard input; it is
 // never an argument, printed or logged.
 
-const usersUsage = "usage: pulsus-dash <users add|users set-password|users list|users set-role|sign-in status|sign-in on|sign-in off> [flags]"
+const usersUsage = "usage: pulsus-dash <users add|users set-password|users list|users set-role|users unlock|sign-in status|sign-in on|sign-in off> [flags]"
 
 // usersEnv is what these commands work with.
 type usersEnv struct {
@@ -216,6 +216,8 @@ func cmdUsers(ctx context.Context, e runEnv, name string, args []string) int {
 		err = u.setPassword(ctx, e, *email, *stdin)
 	case "set-role":
 		err = u.setRole(ctx, e, *email, *role)
+	case "unlock":
+		err = u.unlock(ctx, e, *email)
 	case "list":
 		err = u.list(ctx, e)
 	}
@@ -291,6 +293,21 @@ func (u *usersEnv) setRole(ctx context.Context, e runEnv, email, role string) er
 		return err
 	}
 	_, _ = fmt.Fprintf(e.Stdout, "%s is now %s\n", who.Email, role)
+	return nil
+}
+
+func (u *usersEnv) unlock(ctx context.Context, e runEnv, email string) error {
+	who, err := u.svc.UserByEmail(ctx, email)
+	if err != nil {
+		return err
+	}
+	if err := u.svc.Unlock(ctx, commandActor(), who, ""); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(e.Stdout, "forgot the wrong passwords for %s; they can sign in again within 5 seconds, unless their address is held back for wrong passwords of any accounts\n", who.Email)
+	if !who.Active {
+		_, _ = fmt.Fprintln(e.Stdout, "the user is disabled and still can't sign in")
+	}
 	return nil
 }
 

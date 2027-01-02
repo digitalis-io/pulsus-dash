@@ -1,5 +1,5 @@
 /** The words that the pages of traces share, a catalogue of its own so that they load with them (`tr`). */
-import { fill } from './t';
+import { fill } from './start';
 
 export const tracesMessages = {
   'title.find': 'Traces',

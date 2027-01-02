@@ -1,4 +1,4 @@
-/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one withheld, and a filter that finds nothing. Chromium only (T05-005). */
+/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one withheld, a filter that finds nothing, and a shorter time as it is asked about and after, and the three outcomes of a check. Chromium only (T05-005). */
 import { expect, test } from '@playwright/test';
 import { animationsDone, open } from './helpers.ts';
 
@@ -34,4 +34,27 @@ for (const theme of ['dark', 'light'] as const)
       await open(page, '/t/demo/admin/audit?from=now-30d&to=now&kind=secret');
       await expect(page.getByText(/^Nobody did this/)).toBeVisible();
       await shot('empty');
+      await open(page, '/t/demo/admin/audit?from=now-30d&to=now');
+      await page.getByRole('button', { name: 'Keep for 37 months…' }).click();
+      await page.getByRole('button', { name: /Keep entries for/ }).click();
+      await page.getByRole('option', { name: '13 months' }).click();
+      await page.getByRole('button', { name: 'Keep for 13 months', exact: true }).click();
+      const hide = page.getByRole('button', { name: 'Hide these entries' });
+      await expect(hide).toBeEnabled();
+      await shot('keep-asked');
+      await hide.click();
+      await expect(page.getByRole('button', { name: 'Bring them back…' })).toBeVisible();
+      await shot('keep-hidden');
+      for (const how of ['', 'look', 'gap']) {
+        await open(page, '/t/demo/admin/audit?from=now-30d&to=now');
+        await page.evaluate((h) => {
+          localStorage.setItem('pulsus-dash.stub.audit', h);
+        }, how);
+        await page.getByRole('button', { name: 'Check', exact: true }).click();
+        await expect(page.getByText(/^(Unbroken|Broken)/)).toBeVisible();
+        if (how === '')
+          await page.getByRole('button', { name: 'Compare with a noted hash' }).click();
+        await expect(page.getByRole('button', { name: 'Close' })).toBeEnabled();
+        await shot(`check-${how === '' ? 'sound' : how}`);
+      }
     });

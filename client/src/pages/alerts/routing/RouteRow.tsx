@@ -1,25 +1,19 @@
 /** The routes (#764 §4.2): what each takes, where it sends, how many rules, and its menu. */
-import type { JSX, ReactNode } from 'react';
+import { Fragment, type JSX, type ReactNode } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { PolicyRoute, RoutingDestinations } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
 import { effectiveIn, type Effective } from '../../../alerts/routing/form';
-import {
-  matchersText,
-  numberOf,
-  onePer,
-  routeText,
-  whyText,
-  type Point,
-} from '../../../alerts/routing/text';
+import { matchersText, numberOf, onePer, whyText, type Point } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { cx } from '../../../kit/cx';
 import { IconButton } from '../../../kit/IconButton';
 import { Menu, MenuItem } from '../../../kit/Menu';
+import { panelCard } from '../../../kit/panelCard';
 import { Popover } from '../../../kit/Popover';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import base from '../contacts/Contacts.module.css';
-import { HUE_CLASS, hueOf, KindIcon } from '../shared/KindIcon';
+import { KindIcon } from '../shared/KindIcon';
 import { rulesText } from '../shared/UsedByList';
 import styles from './Routing.module.css';
 
@@ -69,7 +63,7 @@ export function Nobody(p: {
   );
 }
 
-/** A card with the contact point's hue: its head, then where alerts go from here. */
+/** A panel: its head, then where alerts go from here. */
 export function RouteCard(p: {
   readonly id: string;
   readonly to: Point;
@@ -82,12 +76,7 @@ export function RouteCard(p: {
 }): JSX.Element {
   const { name, kind, why } = p.to;
   return (
-    <div
-      className={cx(HUE_CLASS, base['card'], base['integration'], styles['row'])}
-      data-hue={hueOf(kind)}
-      data-route={p.id}
-      data-lit={p.lit}
-    >
+    <div className={cx(panelCard, styles['row'])} data-route={p.id} data-lit={p.lit}>
       {p.children}
       <div className={cx(styles['target'])}>
         <span aria-hidden="true">→</span>
@@ -137,15 +126,24 @@ export function RouteList(p: {
                 <button
                   type="button"
                   className={cx(styles['open'])}
-                  aria-label={tr('route', { n, what: routeText(r) })}
+                  // All that it shows, as who speaks to the page says what they see.
+                  aria-label={tr('route', {
+                    n,
+                    what: [r.name, matchersText(r.matchers)].filter(Boolean).join(', '),
+                  })}
                   disabled={blocked || list.fixed}
                   onClick={verb('edit')}
                 >
-                  {r.name && <strong>{r.name}</strong>}
+                  {r.name && (
+                    <>
+                      <strong>{r.name}</strong>{' '}
+                    </>
+                  )}
                   {(r.matchers?.length ? r.matchers : [undefined]).map((m, j) => (
-                    <code key={j} className={cx(base['chip'])}>
-                      {matchersText(m && [m])}
-                    </code>
+                    <Fragment key={j}>
+                      {j > 0 && ' '}
+                      <code className={cx(base['chip'])}>{matchersText(m && [m])}</code>
+                    </Fragment>
                   ))}
                 </button>
                 <span className={cx(base['meta'])}>
