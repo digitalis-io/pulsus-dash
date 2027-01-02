@@ -109,7 +109,7 @@ func manySource(t *testing.T, refuse ...string) (url string, asked func() []stri
 // ones for as long as the moment they are of is asked for, and by one read from then on.
 func TestTopMany(t *testing.T) {
 	const end = "1767225735000"
-	set := "(w\n) and topk(3, avg_over_time((w\n)[135s:15s] @ 1767225735.000))"
+	set := "(w\n) and topk(3, avg_over_time(((w\n) <= +Inf)[135s:15s] @ 1767225735.000))"
 	each := "topk(3, w\n)"
 	for _, c := range []struct {
 		name, query, top string
@@ -123,7 +123,7 @@ func TestTopMany(t *testing.T) {
 		{"known", "w", `"top":{"k":3,"by":"mean","many":{"series":10,"as_of":` + end + `}}`, nil, []string{set},
 			`{"k":3,"by":"mean","series":10,"partial":true,"as_of":` + end + `}`, 3},
 		{"the set of another moment", "w", `"top":{"k":3,"by":"max","many":{"series":10,"as_of":1767225000000}}`, nil,
-			[]string{"(w\n) and topk(3, max_over_time((w\n)[135s:15s] @ 1767225000.000))"},
+			[]string{"(w\n) and topk(3, max_over_time(((w\n) <= +Inf)[135s:15s] @ 1767225000.000))"},
 			`{"k":3,"by":"max","series":10,"partial":true,"as_of":1767225000000}`, 3},
 		{"a set is refused", "w", `"top":{"k":3,"by":"mean"}`, []string{" @ "}, []string{"w", set, each},
 			`{"k":3,"by":"mean","series":10,"partial":true}`, 3},
@@ -169,7 +169,7 @@ func TestTopMany(t *testing.T) {
 	h, _ = queryGateway(t, url, pulsusdb.Options{})
 	rec = postJSON(h, rangePath, rankBody("topk(5, w)", cappedSpan, `"rank":"mean"`, `"top":{"k":3,"by":"mean","many":{"series":10,"as_of":`+end+`}}`))
 	sameRank(t, "its own top", rankedOf(t, "its own top", rec).Planned.Rank, `{"applied":false,"by":"mean","reason":"too_many","series":10}`)
-	if q := asked(); len(q) != 1 || !strings.HasPrefix(q[0], "(topk(5, w)\n) and topk(3, ") {
-		t.Errorf("its own top: asked %q", q)
+	if q := asked(); !slices.Equal(q, []string{"topk(5, w)"}) {
+		t.Errorf("its own top: asked %q, want it as it is written", q)
 	}
 }

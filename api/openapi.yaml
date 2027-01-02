@@ -3054,7 +3054,8 @@ components:
         keys, as an earlier range is read beside one that was cut. A histogram that is sent as its
         rate is never cut. planned.top in the answer says whether it was. many repeats what it said
         of a source that doesn't give all series (partial): that source then isn't asked for them
-        again, and with the same as_of it gives the same series.
+        again, and with the same as_of it gives the same series. An error of a request that found out
+        has the same in its hint, many: {series}.
       type: object
       additionalProperties: false
       required: [k, by]
@@ -3062,6 +3063,7 @@ components:
         k: { type: integer, minimum: 1, maximum: 1000 }
         by: { type: string, enum: [mean, max, p95, last] }
         keep: { type: array, maxItems: 1000, items: { type: string, pattern: '^[0-9a-f]{16}$' } }
+        buckets: { type: boolean, default: false }   # a histogram is drawn as one picture: an answer that has nothing but its buckets isn't cut
         many:
           type: object
           additionalProperties: false
@@ -3162,7 +3164,9 @@ components:
         How the answer was cut to its highest series (T07-043): the k highest by this statistic, of
         so many series. With partial there are more than series, since the source didn't give all of
         them; it chose the highest itself, over a time as long as the range that ends at as_of, or
-        without as_of those of each moment, which come and go.
+        without as_of those of each moment, which come and go: all of them, and so more than k, up to
+        500. chosen: a top for each moment, the source's or one that the query has itself, took so
+        many in all, and the 500 that were in it the most often are given.
       type: object
       additionalProperties: false
       required: [k, by, series]
@@ -3172,6 +3176,7 @@ components:
         series: { type: integer, minimum: 0 }
         partial: { type: boolean }
         as_of: { type: integer, format: int64, minimum: 1 }
+        chosen: { type: integer, minimum: 1 }
     PlannedRank:
       description: >-
         A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k,

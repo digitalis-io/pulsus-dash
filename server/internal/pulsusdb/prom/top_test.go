@@ -1,6 +1,7 @@
 package prom
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -51,6 +52,33 @@ func TestSelectTop(t *testing.T) {
 	}
 }
 
+// unit:top-select: a moment without a number (0/0 while nothing comes in) doesn't put a series last, an infinity counts.
+func TestSelectTopNaN(t *testing.T) {
+	nan, inf := math.NaN(), math.Inf(1)
+	for by, want := range map[RankBy]string{RankMean: "ad", RankMax: "ad", RankP95: "ad", RankLast: "ad"} {
+		ss := []*pulsusdb.Series{}
+		for i, v := range [][]float64{{90, nan, 90}, {1, 1, 1}, {2, 2, 2}, {3, inf, inf}, {nan, nan, nan}} {
+			ss = append(ss, &pulsusdb.Series{Key: uint64(i + 1), Values: v, Present: []bool{true, true, true}, //nolint:gosec // a small number
+				Labels: []pulsusdb.Label{{Name: "i", Value: string(rune('a' + i))}}})
+		}
+		out, n, err := SelectTop(&seriesStream{ss: ss}, Top{K: 2, By: by})
+		if err != nil || n != 5 {
+			t.Fatalf("%s: n %d, %v", by, n, err)
+		}
+		var got strings.Builder
+		for {
+			s, err := out.Next()
+			if err != nil {
+				break
+			}
+			got.WriteString(s.Labels[0].Value)
+		}
+		if got.String() != want {
+			t.Errorf("%s: %q, want %q", by, got.String(), want)
+		}
+	}
+}
+
 // unit:top-texts: what the source is asked when it chooses parses, also after a comment, and a
 // position in it is that in the raw text.
 func TestTopTexts(t *testing.T) {
@@ -75,7 +103,7 @@ func TestTopTexts(t *testing.T) {
 	}
 	p, _ := Plan(Inputs{Query: "up", Kind: KindRange, StepMs: 60_000, RangeMs: 3_600_000}, nil)
 	at, _ := p.TopAsOf(Top{K: 60, By: RankMean}, 1_767_225_600_000, 3_600_000, 60_000)
-	if want := "(up\n) and topk(60, avg_over_time((up\n)[1h:1m] @ 1767225600.000))"; at.Query != want || at.Bytes != len(want) {
+	if want := "(up\n) and topk(60, avg_over_time(((up\n) <= +Inf)[1h:1m] @ 1767225600.000))"; at.Query != want || at.Bytes != len(want) {
 		t.Errorf("%q, want %q", at.Query, want)
 	}
 	long, _ := Plan(Inputs{Query: "x + " + strings.Repeat("1", MaxSentBytes-8), Kind: KindRange, StepMs: 60_000, RangeMs: 3_600_000}, nil)

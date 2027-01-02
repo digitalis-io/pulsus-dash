@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 
@@ -134,6 +135,10 @@ func toAPIPlanned(w promplan.PlannedWire) *api.PlannedQuery {
 			v := t.AsOf
 			p.Top.AsOf = &v
 		}
+		if t.Chosen != 0 {
+			v := t.Chosen
+			p.Top.Chosen = &v
+		}
 	}
 	return p
 }
@@ -205,6 +210,10 @@ func appendPlanned(b []byte, w promplan.PlannedWire) []byte {
 			b = append(b, `,"as_of":`...)
 			b = strconv.AppendInt(b, t.AsOf, 10)
 		}
+		if t.Chosen != 0 {
+			b = append(b, `,"chosen":`...)
+			b = strconv.AppendInt(b, int64(t.Chosen), 10)
+		}
 		b = append(b, '}')
 	}
 	return append(b, '}')
@@ -244,6 +253,15 @@ func (q *dataRoutes) failurePlanned(ctx context.Context, err error, p promplan.P
 	f := q.failure(ctx, mapPosition(err, p))
 	if f != errCancelled {
 		f.body.Planned = promErrorPlanned(p.Wire())
+		// The next request needn't find out again that the source doesn't give all series (T07-043).
+		if t := p.Top; t != nil && t.Partial {
+			h := map[string]any{}
+			if f.body.Hint != nil {
+				h = maps.Clone(*f.body.Hint)
+			}
+			h["many"] = map[string]any{"series": t.Series}
+			f.body.Hint = &h
+		}
 	}
 	return f
 }

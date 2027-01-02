@@ -284,7 +284,7 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	}
 	rate := req.Rate == nil || *req.Rate
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
-	defer cancel()
+	defer func() { cancel() }()
 	in := promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindRange, Rate: rate, StepMs: grid.Step,
 		RangeMs: rangeMs, ScrapeMs: scrapeMs, Filters: req.Filters, Rank: rank}
 	known := top != nil && top.Many != nil
@@ -302,8 +302,12 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		pr.planned = pr.planned.Declined(rank, promplan.DeclineTooMany, top.Many.Series)
 	}
 	// A histogram that is drawn as its rate is one picture of all its buckets.
-	if pr.planned.Histogram && pr.planned.RateApplied {
-		top = nil
+	if top != nil && pr.planned.Histogram {
+		if pr.planned.RateApplied {
+			top = nil
+		}
+	} else if top != nil {
+		top.Buckets = false
 	}
 	read := func(p promplan.Planned) (*pulsusdb.ResultStream, error) {
 		rq := pulsusdb.RangeQuery{Query: p.Query,
@@ -332,7 +336,15 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		// timeout_ms bounds the read and any fallback.
 		sel := *ranked
 		sel.Finite = req.RankFinite != nil && *req.RankFinite
-		out, tooMany, n, err := promplan.SelectRanked(rs, sel)
+		most := 0
+		if top != nil && top.Keep == nil {
+			most = top.K
+		}
+		out, tooMany, n, kept, err := promplan.SelectRankedMost(rs, sel, most)
+		// What is in it is too large to be read, and may be ranked by the source all the same.
+		if top != nil && pulsusdb.IsBodyCap(err) {
+			tooMany, err = true, nil
+		}
 		switch {
 		case err != nil:
 			q.failPlanned(w, r, err, pr.planned)
@@ -358,16 +370,24 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 			src = rs
 		default:
 			src = out
+			if most > 0 && kept > most {
+				pr.planned.Top = &promplan.TopWire{K: most, By: string(sel.By), Series: kept}
+			}
 		}
 	}
-	if top != nil {
+	if top != nil && pr.planned.Top == nil {
 		cut := topCut{top: *top, grid: grid, read: func(p promplan.Planned) (promplan.Stream, error) {
 			if rs != nil {
 				_ = rs.Close() // its slot is needed
 			}
 			var err error
-			rs, err = read(p)
-			return rs, err
+			if rs, err = read(p); err != nil {
+				return nil, err // not a nil stream in an interface
+			}
+			return rs, nil
+		}, again: func() {
+			cancel()
+			ctx, cancel = context.WithTimeout(r.Context(), timeout)
 		}}
 		if src, pr.planned, err = cut.of(src, pr.planned); err != nil {
 			q.failPlanned(w, r, err, pr.planned)

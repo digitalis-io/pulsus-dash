@@ -14,6 +14,8 @@ type topRequest struct {
 	K    *int64   `json:"k"`
 	By   *string  `json:"by"`
 	Keep []string `json:"keep"`
+	// Buckets: a histogram is drawn as one picture, so it is given whole.
+	Buckets bool `json:"buckets"`
 	// Many is what an earlier answer said of a source that doesn't give all series: it isn't asked
 	// for them again.
 	Many *manyRequest `json:"many"`
@@ -39,7 +41,7 @@ func topOf(r *topRequest) (*promplan.Top, *reqError) {
 		rangeIf(len(r.Keep) > promplan.MaxTop, "/top/keep", "keep takes at most 1000 keys")); e != nil {
 		return nil, e
 	}
-	t := &promplan.Top{K: int(*r.K), By: by}
+	t := &promplan.Top{K: int(*r.K), By: by, Buckets: r.Buckets}
 	if r.Keep != nil {
 		t.Keep = make(map[uint64]struct{}, len(r.Keep))
 		for i, k := range r.Keep {
@@ -67,29 +69,46 @@ func topOf(r *topRequest) (*promplan.Top, *reqError) {
 }
 
 // topCut cuts one answer. read asks the source for another text on the same grid, and ends the
-// answer before.
+// answer before. again gives what is read next the whole time of a request: a source that took most of it to
+// give a part of all series would have none left to choose.
 type topCut struct {
-	top  promplan.Top
-	grid pulsusdb.Grid
-	read func(promplan.Planned) (promplan.Stream, error)
+	top   promplan.Top
+	grid  pulsusdb.Grid
+	read  func(promplan.Planned) (promplan.Stream, error)
+	again func()
 }
 
 // of cuts src, the answer to p, and says so in the plan. Where the source doesn't give all series the
 // highest can't be told from those it gives: it chooses them itself then. src is nil when that is
 // known already.
 func (c topCut) of(src promplan.Stream, p promplan.Planned) (promplan.Stream, promplan.Planned, error) {
-	if c.top.Many != nil {
+	own := p.AtEach()
+	if c.top.Many != nil && !own {
 		return c.atSource(p, *c.top.Many, nil)
 	}
-	out, n, err := promplan.SelectTop(src, c.top)
+	if src == nil {
+		var err error
+		if src, err = c.read(p); err != nil {
+			return nil, p, err
+		}
+	}
+	sel := promplan.SelectTop
+	if own {
+		sel = promplan.SelectAtEach
+	}
+	out, n, err := sel(src, c.top)
 	if err != nil && !pulsusdb.IsBodyCap(err) {
 		return nil, p, err
 	}
 	if err != nil || out.Completeness().Truncated {
+		c.again()
 		return c.atSource(p, promplan.Many{Series: n}, err)
 	}
-	if c.top.Keep == nil && n > c.top.K {
-		p.Top = &promplan.TopWire{K: c.top.K, By: string(c.top.By), Series: n}
+	if kept := promplan.Held(out); c.top.Keep == nil && kept < n {
+		p.Top = &promplan.TopWire{K: kept, By: string(c.top.By), Series: n}
+		if own {
+			p.Top.Chosen = n
+		}
 	}
 	return out, p, nil
 }
@@ -104,7 +123,7 @@ func (c topCut) atSource(p promplan.Planned, m promplan.Many, cause error) (prom
 			said.AsOf = c.grid.End
 		}
 		if at, ok := p.TopAsOf(c.top, said.AsOf, c.grid.End-c.grid.Start, c.grid.Step); ok {
-			out, err := c.chosen(at)
+			out, _, err := c.chosen(at, promplan.SelectTop)
 			if err == nil || !refused(err) {
 				at.Top = &said
 				return out, at, err
@@ -120,18 +139,22 @@ func (c topCut) atSource(p promplan.Planned, m promplan.Many, cause error) (prom
 		return nil, p, cause
 	}
 	at.Top = &said
-	out, err := c.chosen(at)
+	out, n, err := c.chosen(at, promplan.SelectAtEach)
+	if c.top.Keep == nil && n > promplan.MaxAtEach {
+		said.Chosen = n
+	}
 	return out, at, err
 }
 
-// chosen reads the source's choice, and cuts it where it is more than asked for.
-func (c topCut) chosen(p promplan.Planned) (promplan.Stream, error) {
+// chosen reads the source's choice, of which sel keeps what was asked for.
+func (c topCut) chosen(p promplan.Planned, sel func(promplan.Stream, promplan.Top) (promplan.Stream, int, error)) (promplan.Stream, int, error) {
 	s, err := c.read(p)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	out, _, err := promplan.SelectTop(s, c.top)
-	return out, err
+	top := c.top
+	top.Buckets = false
+	return sel(s, top)
 }
 
 // refused reports whether the source doesn't take a text, or finds it too much.
