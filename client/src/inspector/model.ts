@@ -29,6 +29,7 @@ import { contextSearchString } from '../state/contextSearch';
 import { DEFAULT_LOGS, writeLogsParams } from '../state/logsParams';
 import { printTimeExpr } from '../state/timeExpr';
 import { StateEncoding, type State } from '../theme/stateEncoding';
+import { withoutCodes } from '../logs/codes';
 import { accentOf, NO_ACCENT } from './accent';
 import { binBody, pivotLabels } from './binModel';
 import { geoModel } from './geoModel';
@@ -280,6 +281,7 @@ function body(req: InspectRequest, tz: string): Body {
     case 'logLine': {
       const ms = Number(target.tsNs / 1_000_000n);
       const level = t(LEVEL_NAME[target.level]);
+      const line = withoutCodes(target.line);
       const extra: { title: 'Metadata' | 'Parsed'; labels: (readonly [string, string])[] }[] = [];
       if (target.metadata !== null) {
         extra.push({ title: 'Metadata', labels: byKey(target.metadata) });
@@ -287,7 +289,7 @@ function body(req: InspectRequest, tz: string): Body {
       if (target.parsed !== null) extra.push({ title: 'Parsed', labels: byKey(target.parsed) });
       return {
         subheading: formatClockMs(ms, tz),
-        primary: target.line,
+        primary: line,
         primaryKind: 'line',
         primaryState: null,
         facts: [
@@ -305,7 +307,7 @@ function body(req: InspectRequest, tz: string): Body {
           level: level.toLowerCase(),
           time: formatTime(ms, tz),
         }),
-        copyValue: target.line,
+        copyValue: line,
       };
     }
   }
