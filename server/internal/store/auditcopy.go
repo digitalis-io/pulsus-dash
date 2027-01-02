@@ -101,35 +101,47 @@ func (t *OrgTx) RenewAuditCopy(ctx context.Context, claim uuid.UUID, ttl time.Du
 	return t.setCopy(ctx, claim, "claim_until = clock_timestamp() + $3", ttl)
 }
 
-// SkipOldAudit moves the mark in one step to the newest entry that is older than maxAge, and returns the times of the first and the last that it passed; zero: there was none.
-func (t *OrgTx) SkipOldAudit(ctx context.Context, claim uuid.UUID, maxAge time.Duration) (from, to time.Time, err error) {
+// AuditSkipped is the entries that were too old: the times of the first and the last, and how many. OrMore: that is as far as they were counted.
+type AuditSkipped struct {
+	From, To time.Time
+	Count    int
+	OrMore   bool
+}
+
+// SkipOldAudit moves the mark in one step to the newest entry that is older than maxAge, and counts those that it passes as skipped: at most so many, and 1 if the count takes longer than within, so that
+// it never keeps the rest back and nothing goes without a trace. Without any it is the zero value.
+func (t *OrgTx) SkipOldAudit(ctx context.Context, claim uuid.UUID, maxAge time.Duration, most int, within time.Duration) (s AuditSkipped, err error) {
 	var mark, first, last pgtype.Timestamptz
 	if err := t.copied(ctx, "SELECT last_at FROM audit_export_cursors"+copyClaimed+" FOR UPDATE", []any{pgUUID(t.org), pgUUID(claim)}, &mark); err != nil {
-		return from, to, err
+		return s, err
 	}
 	const old = ` FROM audit_events WHERE org_id = $1 AND rclass = $2 AND at > $3 AND at < clock_timestamp() - $4::interval ORDER BY at `
 	var id pgtype.UUID
 	err = t.tx.QueryRow(ctx, "SELECT n.at, n.id, o.at FROM (SELECT at, id"+old+"DESC LIMIT 1) n, (SELECT at"+old+"LIMIT 1) o", pgUUID(t.org), auditClass, mark, maxAge).Scan(&last, &id, &first)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return from, to, nil
+		return s, nil
 	}
 	if err != nil {
-		return from, to, fmt.Errorf("store: audit copy: %w", err)
+		return s, fmt.Errorf("store: audit copy: %w", err)
 	}
-	_, err = t.setCopy(ctx, claim, "last_at = $3, last_id = $4", last, id)
-	return timeOf(first), timeOf(last), err
-}
-
-// CountSkippedAudit counts the entries from a time to another, at most so many, as skipped.
-func (t *OrgTx) CountSkippedAudit(ctx context.Context, claim uuid.UUID, from, to time.Time, most int) (n int, err error) {
-	if err := t.SetStatementTimeout(ctx, AuditReadTimeout); err != nil {
-		return 0, err
+	s = AuditSkipped{From: timeOf(first), To: timeOf(last)}
+	err = pgx.BeginFunc(ctx, t.tx, func(tx pgx.Tx) error { // a savepoint
+		if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", fmt.Sprintf("%dms", within.Milliseconds())); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT count(*) FROM (SELECT FROM audit_events WHERE org_id = $1 AND rclass = $2 AND at BETWEEN $3 AND $4 LIMIT $5) e", pgUUID(t.org), auditClass, first, last, most).Scan(&s.Count)
+	})
+	if err != nil && !IsTimeout(err) {
+		return AuditSkipped{}, fmt.Errorf("store: audit copy: %w", err)
 	}
-	if err := t.tx.QueryRow(ctx, "SELECT count(*) FROM (SELECT FROM audit_events WHERE org_id = $1 AND rclass = $2 AND at BETWEEN $3 AND $4 LIMIT $5) e", pgUUID(t.org), auditClass, from, to, most).Scan(&n); err != nil {
-		return 0, fmt.Errorf("store: audit copy: %w", err)
+	if err != nil {
+		s.Count = 1
 	}
-	_, err = t.setCopy(ctx, claim, "skipped = skipped + $3", n)
-	return n, err
+	s.OrMore = err != nil || s.Count == most
+	if _, err = t.setCopy(ctx, claim, "last_at = $3, last_id = $4, skipped = skipped + $5", last, id, s.Count); err != nil {
+		return AuditSkipped{}, err
+	}
+	return s, nil
 }
 
 // AdvanceAuditCopy moves the mark to an entry, with so many up to it skipped, and keeps the claim for ttl. Nothing fails any more.

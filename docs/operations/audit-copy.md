@@ -69,9 +69,9 @@ By a bare `| json` every line is a series of its own in a metric query, since `i
 
 ## How it is sent
 
-One server at a time sends, whichever gets to it first: `POST /v1/logs` (OTLP, protobuf), at most 500 entries or 512 KB, and one request a second. An entry arrives within seconds. At some 1 KB for each entry that is little; while somebody tries passwords it is at most some 50 MB a day for each server.
+One server at a time sends, whichever gets to it first: `POST /v1/logs` (OTLP, protobuf), at most 500 entries or 512 KB, and one batch a second. An entry arrives within seconds. At some 1 KB for each entry that is little; while somebody tries passwords it is at most some 50 MB a day for each server.
 
-**Each entry comes at least once.** It comes twice if the source took it and the answer was lost, if a server died at that moment, or if it stood still for more than a minute. The source keeps both lines, so a rule that adds up may count them twice.
+**Each entry comes at least once.** It comes twice if the source took it and the answer was lost or cut off, if the database couldn't note that it was taken, if a server died at that moment, or if it stood still for more than a minute. The source keeps both lines, so a rule that adds up may count them twice.
 
 Entries have the time at which they were written. One that is more than a minute ahead of the database's clock gets the time of sending, and its own stays in `at`: a rule would look past it otherwise.
 
@@ -99,15 +99,15 @@ Entries have the time at which they were written. One that is more than a minute
 |---|---|---|
 | `the source can't be reached`, `… doesn't answer in time`, `… answers 429`, `… 503` | again after 5 s, then twice as long each time up to 5 min, or as long as the source asks for, up to 15 min | the source, the network |
 | `the source answers 401`, `403` | again every 5 min | the credentials: the user must be allowed to write |
-| `the source answers 404`, `405`, `415`, `307`, or `… but not as one that takes log lines` | again every 5 min | the address: a PulsusDB that takes writes, without a path of a route. A redirect isn't followed |
+| `the source answers 404`, `405`, `415`, `307`, or `… 200, but not as one that takes log lines` | again every 5 min | the address: a PulsusDB that takes writes, without a path of a route, and what is in front of it. A redirect isn't followed, and only an answer in OTLP's own form counts |
 | `the source answers 400`, `422`, `413`, or `the source took none of the lines` | again as in the first row; nothing is skipped. Too large a request (413) is halved first, down to one line | the source's own log, its limits for a line |
-| `the redaction policy can't be used` | again as in the first row | save the redaction policy anew |
+| `an entry can't be masked: …` | again as in the first row: what a line can't have now it could never get later | save the redaction policy anew. Or a server of a newer release wrote an entry that this one can't read: finish the update |
 
 The wait is kept in the database and holds for all servers, also after a restart.
 
 ## What is never sent
 
-- **Too old.** A PulsusDB takes a line that is older than it keeps logs, answers that all is well, and drops it. Nobody sees that here, so **set `max_age` below the time for which the source keeps logs.** Older entries are skipped in one step and counted, up to 100,000 at a time (`or_more`). The default of 7 days
+- **Too old.** A PulsusDB takes a line that is older than it keeps logs, answers that all is well, and drops it. Nobody sees that here, so **set `max_age` below the time for which the source keeps logs.** Older entries are skipped in one step and counted, up to 100,000 at a time; `or_more` says that there may be more, and with a `count` of 1 that counting them took too long. The default of 7 days
   is also how long the source may be away without a loss. The audit log itself has them all.
 - **Not taken.** When the source takes a request but not some of its lines, those are skipped and counted. They can't be sent again, as the others would double.
 
@@ -128,7 +128,7 @@ to the tenant can add false lines: two different lines with one `id` are a sign 
 
 ## Stopping
 
-Set `audit_copy.enabled` to `false` and restart. What was sent stays at the source. A server that stops gives a request under way 3 seconds to end, so that it isn't sent twice.
+Set `audit_copy.enabled` to `false` and restart. What was sent stays at the source. A server that stops gives a request under way 3 seconds to end, so that it isn't sent twice. If it takes longer it is cut off: the next server begins up to a minute later, and sends that batch again.
 
 ## Designs
 
