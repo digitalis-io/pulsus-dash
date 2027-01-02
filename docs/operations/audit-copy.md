@@ -99,6 +99,7 @@ Entries have the time at which they were written. One that is more than a minute
 - **The audit page** ([for administrators](../user/audit-log.md#the-copy-in-your-logs)) has a line above the list, and none while the copy is off: up to when everything is copied, how many entries wait, since when it fails, why and what to do, and how many were never sent. It has neither the address nor the tenant.
 - **After an hour** the [pipeline watchdog](alerting.md#pipeline-meta-alerts) sends `audit_copy_behind` to the fallback contact point, if there is one, with `since` and `reason`, and says when it is over. Old entries alone are no reason, as they may be on their way after a start:
   a server must also have seen the copy stand at the same entry for 20 minutes. **Give every server the same `audit_copy.enabled`.** One without the copy, or of the release before, ends the warning that another raised, so for as long as the copy stands still the contact point may get a message every 5 minutes, end and beginning in turn.
+  Two standstills it never tells, or in turns: servers that all restart more often than every 20 minutes, and a source that takes a little now and then while the copy falls behind. The alarm on `dash_audit_copy_behind_seconds` has both.
 - **Metrics and the log.** Set an alarm on these, which each server has on its [admin listener](../server/alerting-status.md#the-admin-listener):
 
 | Metric | What it is | Alarm |

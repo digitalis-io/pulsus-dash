@@ -59,6 +59,9 @@ const (
 	AuditCopyAfter = time.Hour
 	// AuditCopyStands is how long this server must have seen it stand still besides: what is old may be on its way, as after a start. No wait of the copy's own takes longer.
 	AuditCopyStands = 20 * time.Minute
+	// AuditCopyForget is after how long without a look this server forgets what it saw of it: as a rule one server does nearly all looks. It is shorter than AuditCopyStands, so nobody who
+	// remembers an older mark ends a warning that is right.
+	AuditCopyForget = 5 * time.Minute
 )
 
 // The alert states. StateMaybeFiring is a receiver state only: a firing whose job's outcome is

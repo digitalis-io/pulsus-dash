@@ -499,11 +499,15 @@ func (w *Watchdog) copyInput(c store.AuditCopyState) CopyInput {
 		w.seen = copySeen{}
 		return out
 	}
+	if c.Now.Sub(w.seen.at) > AuditCopyForget { // others have looked meanwhile, and know better
+		w.seen = copySeen{}
+	}
 	out.Moved = !w.seen.since.IsZero() && !w.seen.mark.Equal(c.Last)
 	if w.seen.since.IsZero() || out.Moved {
-		w.seen = copySeen{mark: c.Last, since: c.Now}
+		w.seen = copySeen{mark: c.Last, since: c.Now, at: c.Now}
 		return out
 	}
+	w.seen.at = c.Now
 	out.Stands = c.Now.Sub(w.seen.since) >= w.o.AuditCopyStands
 	return out
 }
