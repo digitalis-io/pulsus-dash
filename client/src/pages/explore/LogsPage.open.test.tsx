@@ -44,6 +44,9 @@ afterEach(() => {
 
 const addText = async (text: string) => {
   const field = newText();
+  act(() => {
+    field.focus();
+  });
   fireEvent.change(field, { target: { value: text } });
   fireEvent.keyDown(field, { key: 'Enter' });
   await flush();
@@ -102,6 +105,9 @@ describe('unit:logs-open', () => {
     await flush();
     expect(queryOf(s)).toBe(`${ALL} |= "timeout"`);
     expect(lines()).toEqual(['contains timeout']);
+    // It was written with the focus in its row, which is on the next one now.
+    expect(newText()).toHaveValue('');
+    expect(newText()).toHaveFocus();
   });
 
   it('Undo with nothing to undo doesn’t end the waiting', async () => {

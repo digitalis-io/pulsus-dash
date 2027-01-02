@@ -77,8 +77,10 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 that makes an edit and says whether it could, and what the source said of the query that ran. Its chips and rows are read from the draft.
 
 - **Chips and rows.** Each filter of the query is an item (`LineItem`) and a chip (`LineChips`), before the chips of the other parts, which `LineTexts` has as its children. Of the rows there is the one in place: the item that was opened (`opened`), or else the empty one. Those that can't be folded are there too (`isStuck`): not run as they stand, with a fault, or refused by the source.
-- **Folding** is nothing that is done: a row that was left (`opened.left`) is there only as long as something in it hasn't run.
-- **Pressed while something is typed:** leaving a row runs it, and its chip would move the pressed one away. So while the pointer is down on a chip that waits until the press is done (`useAfterPress`). For a press elsewhere, such as *Save*, it runs at once.
+- **What happens to a row** is in one place in `LineTexts`: `open`, `enter`, `choose`, `discard` (Escape), `remove`, `leave`, and `arrive` when there is a query at last. The focus that goes calls `leave`, so each of the others settles first what was typed. `leave` always looks at the rows as they are drawn now.
+- **The row with the focus** (`held`) stays, whatever an answer says of it meanwhile. One that was left is there only as long as it can't be folded.
+- **Where the focus goes** is a wish for the next drawing (`wish`), tried once. Without an empty row it is the row that is open, else the search box.
+- **Pressed while something is typed:** leaving a row runs it, and its chip would move the pressed one away. So during a press on a chip that waits until the click is through (`useAfterPress`), which by touch comes after the finger is up. For a press elsewhere, such as *Save*, it runs at once.
 - **Keys of the chips** are in `chipKeys.ts`, for both lists of chips together.
 
 - **What is typed in a row and hasn't run** is kept beside the row (`LineItem.draft`). When the text changes, `follow` finds each row again by its filter, so a field that is wrong keeps what was typed while another row goes.

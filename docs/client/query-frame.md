@@ -108,7 +108,7 @@ A page, in short:
 - **The search in a head** stays open as long as it holds words, and takes the focus when its button opened it, not when the list comes back with words in it. `Escape` and its × empty it, close it and give the focus back to the button.
 - **How many of how many.** `useOfAll` keeps the names from when nothing was chosen, for one source, time range and attribute. It says "of" only when all that are in the list now were among them. Opened by a link it doesn't know, and says the number alone.
 - **Folding** (`Stack`) is kept as `pulsus-dash.queryFolds` in this browser. While something is searched for none is folded.
-- **The width of the lists** is kept as `pulsus-dash.queryWidth`: the person's own (`own`), and the one that shows every name whole while it does (`fit`). It is a store (`useListsWidth`), as a page may draw the column and the head with the button apart from each other. `widthOfLists` measures what is cut of the names in sight. `ListsColumn` measures again when rows come, and only makes it wider. CSS holds the column to half of the page.
+- **The width of the lists** is kept as `pulsus-dash.queryWidth`: the person's own (`own`), and the one that shows every name whole while it does (`fit`). It is a store (`useListsWidth`), as a page may draw the column and the head with the button apart from each other. `widthOfLists` measures what is cut in sight, of any element with an ellipsis; `own` stays as it is meanwhile, also if nothing is cut. `ListsColumn` measures again when rows come, and only makes it wider. CSS holds the column to half of the page.
 - **Keys** are in `useQueryKeys.ts` for metrics, and in the pages of logs and traces, never in a text field or a dialog.
 
 ## The switch

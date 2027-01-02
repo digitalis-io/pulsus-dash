@@ -1,27 +1,33 @@
 /** The width of the lists at the left of the query pages, the same on all three. */
 import { useSyncExternalStore } from 'react';
-import {
-  clampWidth,
-  readWidth,
-  switchedWidth,
-  writeWidth,
-  type WidthState,
-} from '../../../kit/widths';
+import { clampWidth, readWidth, writeWidth, type WidthState } from '../../../kit/widths';
 import { safeStorage } from '../../../theme/theme';
 
 export const LISTS_KEY = 'pulsus-dash.queryWidth';
 export const LISTS_USUAL = 336;
 
 let now: WidthState | null = null;
+/** The width before the edge was dragged, while it is. */
+let before: WidthState | null = null;
 const told = new Set<() => void>();
 
 const current = (): WidthState => (now ??= readWidth(safeStorage(), LISTS_KEY, LISTS_USUAL));
 
-/** `isKept`: also for the next visit; while the edge is dragged it isn't. */
-export function setListsWidth(next: WidthState, isKept = true): void {
+const show = (next: WidthState): void => {
   now = next;
-  if (isKept) writeWidth(safeStorage(), LISTS_KEY, next);
   for (const tell of told) tell();
+};
+
+export function setListsWidth(next: WidthState): void {
+  before = null;
+  writeWidth(safeStorage(), LISTS_KEY, next);
+  show(next);
+}
+
+/** While the edge is dragged: not kept yet. */
+export function dragListsWidth(next: WidthState): void {
+  before ??= current();
+  show(next);
 }
 
 /** The width that the edge was dragged to stays. */
@@ -29,10 +35,10 @@ export const keepListsWidth = (): void => {
   setListsWidth(current());
 };
 
-/** As it was kept last: a drag was given up, or the page is opened anew. */
-export function forgetListsWidth(): void {
-  now = null;
-  for (const tell of told) tell();
+/** A drag was given up. */
+export function undragListsWidth(): void {
+  if (before !== null) show(before);
+  before = null;
 }
 
 const subscribe = (tell: () => void): (() => void) => {
@@ -45,16 +51,17 @@ const subscribe = (tell: () => void): (() => void) => {
 /** One for the column and the button in its first head, which a page may draw apart from each other. */
 export const useListsWidth = (): WidthState => useSyncExternalStore(subscribe, current);
 
-/** Whole names, or the person's own width again. `inside`: something in the column. */
+/** Whole names, or the person's own width again, which is kept meanwhile. `inside`: something in the column. */
 export function switchNames(inside: Element | null): void {
   const lists = inside?.closest('aside') ?? null;
-  if (lists !== null) setListsWidth(switchedWidth(current(), widthOfLists(lists), LISTS_USUAL));
+  const { own, fit } = current();
+  if (lists !== null) setListsWidth({ own, fit: fit === null ? widthOfLists(lists) : null });
 }
 
 /** The width at which no name that is in sight now is cut. A name in two parts is cut by what both lack. */
 export function widthOfLists(lists: HTMLElement): number {
   const lacks = new Map<Element, number>();
-  for (const el of lists.querySelectorAll<HTMLElement>('span, a, button')) {
+  for (const el of lists.querySelectorAll('*')) {
     const less = el.scrollWidth - el.clientWidth;
     if (less <= 0 || el.clientWidth === 0 || getComputedStyle(el).textOverflow !== 'ellipsis')
       continue;

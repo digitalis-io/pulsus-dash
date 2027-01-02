@@ -85,6 +85,38 @@ test.describe('e2e:log-line-texts', () => {
     await expect(chips(page)).toHaveCount(3);
   });
 
+  for (const width of [390, 1440])
+    test(`by touch at ${String(width)} px: a tap on any chip counts while something is typed`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        hasTouch: true,
+        viewport: { width, height: 900 },
+      });
+      const page = await context.newPage();
+      await open(
+        page,
+        `${LOGS_RESULT}${encodeURIComponent(' |= "a" |= "b" | json | status="500"')}`,
+      );
+      await expect(chips(page)).toHaveCount(2);
+      await add(page).tap();
+      await add(page).fill('second');
+      await page.getByRole('button', { name: 'Turn “status is 500” into its opposite' }).tap();
+      await expect
+        .poll(() => q(page))
+        .toBe(`${PLACE} |= "a" |= "b" |= "second" | json | status!="500"`);
+      await add(page).tap();
+      await add(page).fill('third');
+      await page.getByRole('button', { name: 'Remove “status is not 500”' }).tap();
+      await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "second" |= "third" | json`);
+      await add(page).tap();
+      await add(page).fill('fourth');
+      await change(page, 'contains b').tap();
+      await expect(row(page, 0).getByRole('textbox')).toHaveValue('b');
+      await expect.poll(() => q(page)).toContain('|= "third" |= "fourth"');
+      await context.close();
+    });
+
   test('by keys alone: written, turned into its opposite, taken away; hints come at once', async ({
     page,
   }) => {

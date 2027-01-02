@@ -1,10 +1,10 @@
 /** `unit:lists-width` (SRF-093): the lists of the query pages are as wide as somebody makes them, one width for all pages. */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { ListsColumn } from './ListsColumn';
 import { ListSection } from './ListSection';
-import { forgetListsWidth, LISTS_KEY, LISTS_USUAL, widthOfLists } from './listsWidth';
+import { LISTS_KEY, LISTS_USUAL, setListsWidth, widthOfLists } from './listsWidth';
 
 /** The width of the page, where it says one. */
 let page = 0;
@@ -19,8 +19,8 @@ const cutOf = (e: Element) => Math.max(0, (whole[e.textContent] ?? 0) - columnOf
 const isName = (e: Element) => e.hasAttribute('data-name');
 
 beforeEach(() => {
+  setListsWidth({ own: LISTS_USUAL, fit: null });
   localStorage.clear();
-  forgetListsWidth();
   isNarrow = false;
   page = 0;
   installResizeObserver();
@@ -42,14 +42,11 @@ afterEach(() => {
   delete (HTMLElement.prototype as Partial<HTMLElement>).setPointerCapture;
 });
 
+const cutShort = (e: HTMLElement | null) => {
+  e?.style.setProperty('text-overflow', 'ellipsis');
+};
 const Name = ({ text, ...part }: { readonly text: string } & Record<`data-${string}`, string>) => (
-  <span
-    data-name=""
-    ref={(e) => {
-      e?.style.setProperty('text-overflow', 'ellipsis');
-    }}
-    {...part}
-  >
+  <span data-name="" ref={cutShort} {...part}>
     {text}
   </span>
 );
@@ -81,13 +78,17 @@ describe('unit:lists-width', () => {
     fireEvent.keyDown(edge(), { key: 'ArrowRight' });
     expect(width()).toBe(344);
     cleanup();
-    // Another page, and the same after a reload.
+    // Another page.
     draw('Metrics');
     expect(width()).toBe(344);
-    cleanup();
-    forgetListsWidth();
-    draw('Fields');
-    expect(width()).toBe(344);
+  });
+
+  it('is there again when the page is opened anew', async () => {
+    localStorage.setItem(LISTS_KEY, '{"own":444,"fit":null}');
+    vi.resetModules();
+    const { useListsWidth } = await import('./listsWidth');
+    const { result } = renderHook(() => useListsWidth());
+    expect(result.current).toEqual({ own: 444, fit: null });
   });
 
   it('dragged, it is kept where the edge was let go, and a drag that is taken away leaves nothing', () => {
@@ -106,6 +107,34 @@ describe('unit:lists-width', () => {
     fireEvent.pointerCancel(edge());
     expect(width()).toBe(400);
     expect(kept()).toEqual({ own: 400, fit: null });
+  });
+
+  it('a drag that is taken away goes back to the width before it, also where nothing is kept', () => {
+    draw();
+    fireEvent.keyDown(edge(), { key: 'End' });
+    fireEvent.keyDown(edge(), { key: 'ArrowLeft' });
+    localStorage.clear();
+    // Without a move there is nothing to go back from.
+    fireEvent.pointerDown(edge(), { button: 0, clientX: 632 });
+    fireEvent.pointerCancel(edge());
+    expect(width()).toBe(632);
+    fireEvent.pointerDown(edge(), { button: 0, clientX: 632 });
+    fireEvent.pointerMove(edge(), { clientX: 300 });
+    fireEvent.pointerMove(edge(), { clientX: 320 });
+    expect(width()).toBe(320);
+    fireEvent.pointerCancel(edge());
+    expect(width()).toBe(632);
+  });
+
+  it('with nothing cut the button changes nothing, and the own width is there after it', () => {
+    draw();
+    fireEvent.keyDown(edge(), { key: 'End' });
+    for (const isWhole of ['true', 'false', 'true', 'false']) {
+      fireEvent.click(button());
+      expect(button()).toHaveAttribute('aria-pressed', isWhole);
+      expect(width()).toBe(640);
+    }
+    expect(kept()).toEqual({ own: 640, fit: null });
   });
 
   it('the button, a double click and Enter show names whole, and the own width again', async () => {
@@ -150,8 +179,7 @@ describe('unit:lists-width', () => {
 
   it('the edge ends at half of the page, its keys begin there, and the width that was kept stays', () => {
     page = 900;
-    localStorage.setItem(LISTS_KEY, '{"own":600,"fit":null}');
-    forgetListsWidth();
+    setListsWidth({ own: 600, fit: null });
     render(
       <div data-page="">
         <ListsColumn label="Fields">
@@ -192,12 +220,18 @@ describe('unit:lists-width', () => {
         </span>
         <Name text="one" />
         <span data-name="">wrapped</span>
+        <b data-name="" ref={cutShort}>
+          bold
+        </b>
       </aside>,
     );
     const lists = container.querySelector('aside');
     if (lists === null) throw new Error('no lists');
     whole = { begin: 320, end: 315, one: 330, wrapped: 500 };
     expect(widthOfLists(lists)).toBe(337);
+    // Whatever element has it: the names on traces are `b`.
+    whole = { bold: 350 };
+    expect(widthOfLists(lists)).toBe(352);
     whole = {};
     expect(widthOfLists(lists)).toBe(300);
   });
