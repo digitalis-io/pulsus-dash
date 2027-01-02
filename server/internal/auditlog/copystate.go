@@ -25,7 +25,7 @@ func (s *Service) AuditCopy(ctx context.Context, rc *core.RequestCtx) (core.Audi
 		if err != nil {
 			return err
 		}
-		if st.Last.After(st.Started) { // else it is the entry after which it began, which was never sent
+		if !st.Last.Equal(st.From) { // that one is from before the copy
 			out.To = st.Last
 		}
 		out.Since, out.Skipped = st.Oldest, st.Skipped

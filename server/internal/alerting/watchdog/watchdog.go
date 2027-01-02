@@ -71,7 +71,11 @@ type Watchdog struct {
 	log   *slog.Logger
 	m     *metrics
 	hooks hooks
+	seen  copySeen
 }
+
+// copySeen is the mark of the audit log's copy, and since when this server has seen it there with entries that wait; zero: none waited.
+type copySeen struct{ mark, since time.Time }
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
@@ -91,6 +95,9 @@ func New(o Options) (*Watchdog, error) {
 	}
 	if o.MinRevisit <= 0 {
 		o.MinRevisit = MinRevisit
+	}
+	if o.AuditCopyStands <= 0 {
+		o.AuditCopyStands = AuditCopyStands
 	}
 	if o.PassBudget <= 0 {
 		o.PassBudget = PassBudget
@@ -449,7 +456,7 @@ func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoin
 	if p.w.o.AuditCopy && in.Bootstrap {
 		switch c, err := tx.AuditCopyState(ctx); {
 		case err == nil:
-			in.Copy = CopyInput{Since: c.BehindSince(), Why: core.AuditCopyFaultOf(c.Error)}
+			in.Copy = p.w.copyInput(c)
 		case !errors.Is(err, core.ErrNotFound): // that is before the copy's first look
 			return in, nil, err
 		}
@@ -483,6 +490,22 @@ func (p *pass) input(ctx context.Context) (OrgInput, []store.PipelineContactPoin
 		}
 	}
 	return in, cps, nil
+}
+
+// copyInput holds the copy of the audit log against what this server saw of it at its looks before.
+func (w *Watchdog) copyInput(c store.AuditCopyState) CopyInput {
+	out := CopyInput{Since: c.BehindSince(), Why: core.AuditCopyFaultOf(c.Error)}
+	if out.Since.IsZero() {
+		w.seen = copySeen{}
+		return out
+	}
+	out.Moved = !w.seen.since.IsZero() && !w.seen.mark.Equal(c.Last)
+	if w.seen.since.IsZero() || out.Moved {
+		w.seen = copySeen{mark: c.Last, since: c.Now}
+		return out
+	}
+	out.Stands = c.Now.Sub(w.seen.since) >= w.o.AuditCopyStands
+	return out
 }
 
 // lanesFor retires the lanes that are not the live fallback's current selection (another contact

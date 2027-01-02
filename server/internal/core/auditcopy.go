@@ -47,6 +47,7 @@ var auditCopyFaults = []struct {
 	{"the source answers 408", AuditCopyBusy}, {"the source answers 429", AuditCopyBusy}, {"the source answers 5", AuditCopyBusy},
 	{"the source answers 4", AuditCopyRefused}, {"the source took none", AuditCopyRefused},
 	{"the source answers ", AuditCopyAddress}, // a redirect, or a 200 of something else
+	{"the source's certificate", AuditCopyCertificate},
 	{"the source", AuditCopyAway}, {"the connection to the source", AuditCopyAway},
 }
 

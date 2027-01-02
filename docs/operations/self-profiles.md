@@ -78,6 +78,7 @@ and once at `info` when they do again: `self_profiles_sent`. A source that comes
 | `error` ends in | Look at |
 |---|---|
 | `the source can't be reached`, `the source's name isn't known` | the address, the network |
+| `the source's certificate isn't trusted` | the certificate, and that the server's system trusts who issued it |
 | `the source doesn't answer in time` | its load; the round has 10 s |
 | `the source answers 401`, `403` | the credentials: the user must be allowed to write |
 | `the source answers 404` | the address: a PulsusDB that takes writes, without a path of a route |

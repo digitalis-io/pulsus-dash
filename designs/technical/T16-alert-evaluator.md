@@ -2132,7 +2132,8 @@ email `digest`, and for the bootstrap organisation when `host_limits` is set, wh
 `deactivated`, or `pending` for 10 minutes (T16-015); it resolves when they are active.
 
 *As built (ENT-019):* and `audit_copy_behind` (subject `org`, detail `since` and `reason`, never an address) for the
-bootstrap organisation while the copy of the audit log has waited for more than an hour; it resolves when nothing waits that long.
+bootstrap organisation while the copy of the audit log has waited for more than an hour and the server that looks has seen
+it stand at the same entry for 20 minutes; it resolves when it moves, or nothing waits that long.
 
 #### T16-018 — Heartbeat through the whole pipeline
 *Built by [#645](https://github.com/digitalis-io/pulsus-dash/issues/645) (part B of #577),

@@ -3,6 +3,7 @@
 package watchdog
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -76,7 +77,7 @@ func TestWatchdogAuditCopyMoves(t *testing.T) {
 			e := newEnv(t, c)
 			start := func(stands time.Duration) *Watchdog {
 				w := e.watchdog(t)
-				w.o.AuditCopy, w.o.AuditCopyStands = true, stands
+				w.o.AuditCopy, w.o.AuditCopyStands = true, cmp.Or(stands, AuditCopyStands)
 				return w
 			}
 			look := func(w *Watchdog, what string, want int64) {

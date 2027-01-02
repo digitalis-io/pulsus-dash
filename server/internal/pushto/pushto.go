@@ -5,6 +5,7 @@ package pushto
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -102,6 +103,7 @@ func (c *Client) Post(ctx context.Context, contentType string, body []byte, more
 func Why(err error) error {
 	var dns *net.DNSError
 	var op *net.OpError
+	var cert *tls.CertificateVerificationError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return errors.New("the source doesn't answer in time")
@@ -111,6 +113,8 @@ func Why(err error) error {
 		return errors.New("the source's name isn't known")
 	case errors.As(err, &op) && op.Op == "dial":
 		return errors.New("the source can't be reached")
+	case errors.As(err, &cert):
+		return errors.New("the source's certificate isn't trusted")
 	default:
 		return errors.New("the connection to the source failed")
 	}

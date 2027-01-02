@@ -95,11 +95,11 @@ One check runs at a time on each server. If another is running, try again in a m
 
 If the operators have turned it on, each entry is also sent to PulsusDB as a log line, where everybody who may query those logs can read it. A line above the list says how that goes:
 
-- **Everything is copied**, up to which entry. Or how many entries wait, and since when.
+- **Everything is copied**, up to which entry, or **No entry waits** if some were never copied. Or how many entries wait, and since when.
 - **Not copied since** a day and time: why, and what to look at. The server goes on trying by itself. If one entry holds up the rest, **Show this entry** leads to it.
 - **Never copied:** how many entries were too old when they could be sent, or were refused. This log has them all.
 
-If the copy is off, the line says where operators read how to [turn it on](../operations/audit-copy.md).
+While the copy is off the page says nothing of it. Operators [turn it on](../operations/audit-copy.md).
 
 ## While sign-in is off
 

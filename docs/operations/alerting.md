@@ -1118,7 +1118,7 @@ status's `pipeline.alerts`, with what each fallback integration has received (`d
 | `dispatch_stalled` (critical) | the dispatcher has completed no flush pass for 120 s while the outbox drains | `alerting_dispatch_failed stage=flush`; locks on `notify_groups` (`pg_locks`) |
 | `integration_failing` (labels `contact_point`, `integration`; annotation `why`) | `consecutive`: 3 failed notifications in a row; `ratio`: fewer than half delivered in 15 min | [receiver unhealthy](#receiver-unhealthy); it resolves after 10 min healthy |
 | `rate_limits_inactive` (label `scope` `deployment`; annotations `state`, `nonCapableMembers`) | the organisation configures a rate limit or email digest (or, for the bootstrap organisation, `host_limits` is set) and the limits are `deactivated`, or `pending` for 10 minutes | [rate limits](#rate-limits-and-digests): a replica runs an older release |
-| `audit_copy_behind` (label `scope` `org`; annotations `since`, `reason`) | the copy of the audit log has waited for more than an hour | [when it doesn't arrive](audit-copy.md#when-it-doesnt-arrive) |
+| `audit_copy_behind` (label `scope` `org`; annotations `since`, `reason`) | the copy of the audit log has waited for more than an hour and stands still | [when it doesn't arrive](audit-copy.md#when-it-doesnt-arrive) |
 
 **Cadence.** A fallback integration gets one notification at once, then at most one per 5 minutes
 while something changes, and a repeat every 4 hours while anything fires. Each carries the full

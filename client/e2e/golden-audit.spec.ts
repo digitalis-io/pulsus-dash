@@ -1,4 +1,4 @@
-/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one of a Personal area, a filter that finds nothing, and a shorter time as it is asked about and after, the three outcomes of a check, and the copy of the log while it is off and while it fails. Chromium only (T05-005). */
+/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one of a Personal area, a filter that finds nothing, and a shorter time as it is asked about and after, the three outcomes of a check, and the copy of the log while all is well and while it fails. Chromium only (T05-005). */
 import { expect, test } from '@playwright/test';
 import { animationsDone, open } from './helpers.ts';
 
@@ -61,7 +61,7 @@ for (const theme of ['dark', 'light'] as const)
         await shot(`check-${how === '' ? 'sound' : how}`);
       }
       for (const [how, says] of [
-        ['off', /^Entries can be copied/],
+        ['fine', /^Everything is copied to PulsusDB/],
         ['denied', /^Not copied to PulsusDB since/],
       ] as const) {
         await page.evaluate((h) => {

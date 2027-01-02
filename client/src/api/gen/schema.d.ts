@@ -5816,10 +5816,10 @@ export interface components {
              */
             failingSince?: string;
             /**
-             * @description Why. away: the PulsusDB can't be reached. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
+             * @description Why. away: the PulsusDB can't be reached, or the connection fails. certificate: its certificate isn't trusted. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
              * @enum {string}
              */
-            reason?: "away" | "slow" | "busy" | "denied" | "address" | "refused" | "mask" | "other";
+            reason?: "away" | "certificate" | "slow" | "busy" | "denied" | "address" | "refused" | "mask" | "other";
             /** @description The id of the entry that holds up all after it, where the reason is mask */
             entry?: string;
             /**

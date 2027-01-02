@@ -108,8 +108,9 @@ func Detect(in OrgInput) []Finding {
 			"state": l.State, "nonCapableMembers": strconv.FormatInt(l.NonCapable, 10)}})
 	}
 
-	// The copy of the audit log (ENT-019): one that stands still looks like a quiet night.
-	if c := in.Copy; !c.Since.IsZero() && now.Sub(c.Since) > AuditCopyAfter {
+	// The copy of the audit log (ENT-019): one that stands still looks like a quiet night. Old entries may be on their way, so it must be seen to stand; a server that hasn't looked for long leaves the
+	// warning of another as it is.
+	if c := in.Copy; !c.Since.IsZero() && now.Sub(c.Since) > AuditCopyAfter && (c.Stands || (!c.Moved && in.Firing[Key{core.PipelineAuditCopyBehind, subjectOrg}])) {
 		out = append(out, Finding{Key: Key{core.PipelineAuditCopyBehind, subjectOrg}, Detail: map[string]string{"since": stamp(c.Since), "reason": cmp.Or(string(c.Why), "unknown")}})
 	}
 

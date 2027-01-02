@@ -1,4 +1,4 @@
-/** How the copy of the log at a PulsusDB goes (ENT-019): a quiet line, and a notice with what to do while nothing can be sent. */
+/** How the copy of the log at a PulsusDB goes (ENT-019): nothing while it is off, a quiet line, and a notice with what to do while nothing can be sent. */
 import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import type { AuditCopy } from '../../../api/audit';
@@ -19,6 +19,7 @@ export const COPY = ['auditCopy'];
 const WHY: Readonly<Record<NonNullable<AuditCopy['reason']>, readonly [AuditTextId, AuditTextId]>> =
   {
     away: ['copy.away', 'copy.away.do'],
+    certificate: ['copy.certificate', 'copy.certificate.do'],
     slow: ['copy.slow', 'copy.slow.do'],
     busy: ['copy.busy', 'copy.busy.do'],
     denied: ['copy.denied', 'copy.denied.do'],
@@ -30,9 +31,11 @@ const WHY: Readonly<Record<NonNullable<AuditCopy['reason']>, readonly [AuditText
 
 /** The quiet sentences. */
 function said(c: AuditCopy, at: (iso: string) => string): readonly string[] {
-  if (!c.on) return [tau('copy.off')];
   const { copiedTo, waiting, skipped = 0 } = c;
   const isLate = waiting !== undefined || c.failingSince !== undefined;
+  const [late, all]: readonly [AuditTextId, AuditTextId] =
+    skipped === 0 ? ['copy.to', 'copy.all'] : ['copy.none.to', 'copy.none'];
+  const upTo = isLate ? late : all;
   return [
     ...(waiting === undefined
       ? []
@@ -47,7 +50,7 @@ function said(c: AuditCopy, at: (iso: string) => string): readonly string[] {
           ),
         ]),
     ...(copiedTo !== undefined
-      ? [tau(isLate ? 'copy.to' : 'copy.all', { at: at(copiedTo) })]
+      ? [tau(upTo, { at: at(copiedTo) })]
       : isLate
         ? []
         : [tau('copy.begins')]),
@@ -77,7 +80,7 @@ export function CopyLine({
   });
   // What was read before may not hold any more.
   if (isError) return <p className={cx(pages['muted'])}>{tau('copy.unread')}</p>;
-  if (data === undefined) return null;
+  if (data?.on !== true) return null;
   const at = (iso: string): string => moment(Date.parse(iso), timeZone);
   const quiet = said(data, at).join(' ');
   if (data.failingSince === undefined) return <p className={cx(pages['muted'])}>{quiet}</p>;

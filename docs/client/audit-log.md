@@ -10,7 +10,7 @@
 | `auditText.ts`, `exactly.ts`, `refused.ts`, `words.ts`, `i18n/messages.audit.ts` | An entry in words; the exact change; refused attempts |
 | `Linked.tsx` | The entry of the address that the list doesn't have, read by its id |
 | `useAuditKeep.tsx`, `KeepDialog.tsx` | How long the log is kept, for who has `retention.write`: the button and the line under the filters; the dialog, loaded when it is opened |
-| `CopyLine.tsx` | How the copy of the log at a PulsusDB goes: a quiet line, and a notice while nothing can be sent. Read on opening, on Refresh and when the window gets the focus; when it can't be read it says that, not what it was before |
+| `CopyLine.tsx` | How the copy of the log at a PulsusDB goes: nothing while it is off, a quiet line, and a notice while nothing can be sent. Read on opening, on Refresh and when the window gets the focus; when it can't be read it says that, not what it was before |
 | `useAuditCheck.tsx`, `checkText.ts` | The check of the log: part after part; the parts as one, and what was found in the words of `pulsus-dash audit check` |
 | `state/useAuditParams.ts` | The filters and the open entry in the address, by the names that the API has for them. What can't be one counts as absent; an id that only the server refuses is told as a wrong address |
 | `api/audit.ts`, `api/http/audit.ts`, `api/stub/audit.ts` | `Api.audit()`, loaded with the page |

@@ -18,8 +18,8 @@ import (
 // AuditCopyState is how far it is. Oldest is the time of the first entry that is neither sent nor skipped, Last that of the last one that is.
 type AuditCopyState struct {
 	Oldest, Last, FailingSince, Now time.Time
-	Busy                            bool // somebody sends, or it is to wait after a failure
-	Started                         time.Time
+	Busy                            bool      // somebody sends, or it is to wait after a failure
+	From                            time.Time // Last when the copy began: that entry was never sent
 	Skipped                         int64
 	Error                           string // why it fails, as it was kept: not for an answer, which has core.AuditCopyFaultOf
 }
@@ -55,7 +55,7 @@ func timeOf(t pgtype.Timestamptz) time.Time {
 
 // StartAuditCopy begins the copy at the head of the log, unless it has begun: nothing older is ever sent.
 func (t *OrgTx) StartAuditCopy(ctx context.Context) error {
-	if _, err := t.tx.Exec(ctx, `INSERT INTO audit_export_cursors (org_id, sink, last_at, last_id) SELECT $1, 'pulsusdb', coalesce(h.last_at, '-infinity'), h.last_id
+	if _, err := t.tx.Exec(ctx, `INSERT INTO audit_export_cursors (org_id, sink, last_at, last_id, from_at) SELECT $1, 'pulsusdb', coalesce(h.last_at, '-infinity'), h.last_id, coalesce(h.last_at, '-infinity')
 		FROM (SELECT) one LEFT JOIN audit_chain_heads h ON h.org_id = $1 ON CONFLICT DO NOTHING`, pgUUID(t.org)); err != nil {
 		return fmt.Errorf("store: audit copy: %w", err)
 	}
@@ -64,16 +64,16 @@ func (t *OrgTx) StartAuditCopy(ctx context.Context) error {
 
 // AuditCopyState reads how far the copy is; before StartAuditCopy it is core.ErrNotFound.
 func (t *OrgTx) AuditCopyState(ctx context.Context) (s AuditCopyState, err error) {
-	var oldest, last, failing pgtype.Timestamptz
-	err = t.tx.QueryRow(ctx, `SELECT (SELECT e.at FROM audit_events e WHERE e.org_id = $1 AND e.rclass = $2 AND e.at > c.last_at ORDER BY e.at LIMIT 1), last_at, failing_since, clock_timestamp(), NOT (`+copyFree+`), started_at, skipped, coalesce(last_error, '')
-		FROM audit_export_cursors c`+copyRow, pgUUID(t.org), auditClass).Scan(&oldest, &last, &failing, &s.Now, &s.Busy, &s.Started, &s.Skipped, &s.Error)
+	var oldest, last, failing, from pgtype.Timestamptz
+	err = t.tx.QueryRow(ctx, `SELECT (SELECT e.at FROM audit_events e WHERE e.org_id = $1 AND e.rclass = $2 AND e.at > c.last_at ORDER BY e.at LIMIT 1), last_at, failing_since, clock_timestamp(), NOT (`+copyFree+`), from_at, skipped, coalesce(last_error, '')
+		FROM audit_export_cursors c`+copyRow, pgUUID(t.org), auditClass).Scan(&oldest, &last, &failing, &s.Now, &s.Busy, &from, &s.Skipped, &s.Error)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = core.ErrNotFound
 	}
 	if err != nil {
 		return AuditCopyState{}, fmt.Errorf("store: audit copy: %w", err)
 	}
-	s.Oldest, s.Last, s.FailingSince = timeOf(oldest), timeOf(last), timeOf(failing)
+	s.Oldest, s.Last, s.FailingSince, s.From = timeOf(oldest), timeOf(last), timeOf(failing), timeOf(from)
 	return s, nil
 }
 

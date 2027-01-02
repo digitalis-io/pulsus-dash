@@ -543,12 +543,12 @@ export class StubAudit implements AuditApi {
     });
   }
 
-  /** All of it is copied. `localStorage['pulsus-dash.stub.auditCopy']`: `off`; or a reason why the last four entries wait, and some were skipped. */
+  /** Off. `localStorage['pulsus-dash.stub.auditCopy']`: `fine`, all of it is copied; or a reason why the last four entries wait, and some were skipped. */
   copy(): Promise<AuditCopy> {
     const how = globalThis.localStorage.getItem('pulsus-dash.stub.auditCopy');
     const [newest, , , since, to] = this.entries;
-    if (how === 'off' || newest === undefined) return Promise.resolve({ on: how !== 'off' });
-    if (how === null || since === undefined || to === undefined)
+    if (how === null || newest === undefined) return Promise.resolve({ on: false });
+    if (how === 'fine' || since === undefined || to === undefined)
       return Promise.resolve({ on: true, copiedTo: newest.at });
     return Promise.resolve({
       on: true,

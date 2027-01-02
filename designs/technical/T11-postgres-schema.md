@@ -1640,7 +1640,7 @@ CREATE INDEX ON audit_events (org_id, actor_id, action, at);
 CREATE INDEX ON audit_events (org_id, token_id, at) WHERE token_id IS NOT NULL;
 CREATE INDEX ON audit_events (org_id, token_id, action, at) WHERE token_id IS NOT NULL;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM pulsus_app, pulsus_ro;
-CREATE TABLE audit_export_cursors (org_id uuid, sink text CHECK (sink IN ('pulsusdb')), last_at timestamptz NOT NULL, last_id uuid, started_at timestamptz,   -- migration 60
+CREATE TABLE audit_export_cursors (org_id uuid, sink text CHECK (sink IN ('pulsusdb')), last_at timestamptz NOT NULL, last_id uuid, from_at timestamptz NOT NULL,   -- migration 60
   claim uuid, claim_until timestamptz, retry_at timestamptz, failing_since timestamptz, failures bigint, last_error text, skipped bigint, PRIMARY KEY (org_id, sink));
 CREATE TABLE git_repos (org_id uuid, id uuid, url text, branch text, path text, direction text,
   auth_ref uuid, last_sync_sha text, last_sync_at timestamptz, PRIMARY KEY (org_id, id));
@@ -2777,4 +2777,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.91-rc | 2027-01-02 | §4.3 events in a Personal area have their diff (ADR-0106) |
 | 1.92-rc | 2027-01-02 | Migration 60 (ENT-019): §4.7 `audit_export_cursors` as built; T11-017 the copy of the log |
 | 1.93-rc | 2027-01-02 | T11-017 the copy: entries that the sink refuses, and the sentence (ENT-019) |
-| 1.94-rc | 2027-01-02 | Migration 60: the kind `audit_copy_behind` of `pipeline_alerts` (ENT-019) |
+| 1.94-rc | 2027-01-02 | Migration 60: `from_at`, where the copy began, in place of `started_at`; the kind `audit_copy_behind` of `pipeline_alerts` (ENT-019) |

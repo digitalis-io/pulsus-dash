@@ -5448,8 +5448,8 @@ components:
         failingSince: { type: string, format: date-time, description: 'Since when nothing could be sent; absent while nothing fails. The servers go on trying' }
         reason:
           type: string
-          enum: [away, slow, busy, denied, address, refused, mask, other]
-          description: 'Why. away: the PulsusDB can''t be reached. slow: it doesn''t answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn''t take log lines. refused: it refuses the entries. mask: an entry can''t be masked, as the redaction policy can''t be used. other: a fault of the servers or their database'
+          enum: [away, certificate, slow, busy, denied, address, refused, mask, other]
+          description: 'Why. away: the PulsusDB can''t be reached, or the connection fails. certificate: its certificate isn''t trusted. slow: it doesn''t answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn''t take log lines. refused: it refuses the entries. mask: an entry can''t be masked, as the redaction policy can''t be used. other: a fault of the servers or their database'
         entry: { type: string, description: 'The id of the entry that holds up all after it, where the reason is mask' }
         skipped: { type: integer, format: int64, description: 'How many entries were never sent since the copy began, as they were older than audit_copy.max_age or the PulsusDB refused them; absent for none. Of very many at once it is the least that it can be' }
     AuditCopyWaiting: { type: object, additionalProperties: false, required: [count, since], description: 'The entries that are not sent yet; absent without any', properties: { count: { type: integer, format: int64, description: 'How many' }, orMore: { type: boolean, description: 'They were counted only so far' }, since: { type: string, format: date-time, description: 'The time of the oldest' } } }

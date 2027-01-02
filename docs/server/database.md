@@ -1647,14 +1647,14 @@ How far the [copy of the audit log](../operations/audit-copy.md) at a PulsusDB i
 |---|---|
 | `org_id`, `sink` | The key; `sink` is `pulsusdb` |
 | `last_at`, `last_id` | The last entry that is sent or skipped; `-infinity` and null if the log was empty when the copy began |
-| `started_at` | When it began |
+| `from_at` | `last_at` when the copy began: the entry of that time was never sent |
 | `claim`, `claim_until` | The server that sends, and until when it has the copy to itself |
 | `retry_at`, `failing_since`, `failures`, `last_error` | Nobody tries before then; since when it fails, how often in a row, and why |
 | `skipped` | Entries that were never sent: too old, or not taken by the source |
 
 - `pulsus_app` may read, insert and update, not delete.
 - A server of the release before doesn't know the table. What it writes into the log is copied by those beside it (`TestAuditCopyOldBinary`). It sends and shows a warning of the new kind like any other; its watchdog finds nothing of that kind and ends it, and this release's raises it
-  again, so while both run a fallback contact point may be told more than once (`TestAuditCopyBehindOldBinary`).
+  again, so while both run and the copy stands still a fallback contact point may get a message every 5 minutes, at most 12 an hour (`TestAuditCopyBehindOldBinary`).
 - There is no Down section; the reverse drops the table. The copy then begins anew at the head of the log.
 
 ## Row-level security

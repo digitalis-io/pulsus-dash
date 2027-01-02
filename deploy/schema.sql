@@ -2775,7 +2775,7 @@ CREATE TABLE public.audit_export_cursors (
     sink text NOT NULL,
     last_at timestamp with time zone NOT NULL,
     last_id uuid,
-    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    from_at timestamp with time zone NOT NULL,
     claim uuid,
     claim_until timestamp with time zone,
     retry_at timestamp with time zone,

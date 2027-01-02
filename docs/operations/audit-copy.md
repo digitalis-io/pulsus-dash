@@ -88,6 +88,7 @@ Entries have the time at which they were written. One that is more than a minute
 - They look at the tenant of the rules' own logs, so `audit_copy.tenant` and `audit_copy.database` have to be the same.
 - A rule looks back 5 minutes and no further: what arrives later, after the source was away, sets off nothing.
 - The Personal boards that are deleted with a person are one entry of their own, `user.boards_delete`, and not in the first rule.
+- The first rule's labels are names of boards and people, **also of Personal boards**. So they go to whoever gets its notifications, and into the alert history: choose the contact point with that in mind.
 - A line that comes twice counts twice, so the second rule can fire a little early.
 - Neither the copy nor an alert that fires or ends writes an entry, so a rule can't set itself off. But acknowledging does: in a rule over **all** entries whose receiver acknowledges by itself, leave those out with `change!="alert"`.
 
@@ -95,8 +96,9 @@ Entries have the time at which they were written. One that is more than a minute
 
 **A copy that stands still looks like a quiet night:** no lines, and no alert. It is said in three places:
 
-- **The audit page** ([for administrators](../user/audit-log.md#the-copy-in-your-logs)) has a line above the list: up to when everything is copied, how many entries wait, since when it fails, why and what to do, and how many were never sent. It has neither the address nor the tenant.
-- **After an hour** the [pipeline watchdog](alerting.md#pipeline-meta-alerts) sends `audit_copy_behind` to the fallback contact point, if there is one, with `since` and `reason`, and says when it is over.
+- **The audit page** ([for administrators](../user/audit-log.md#the-copy-in-your-logs)) has a line above the list, and none while the copy is off: up to when everything is copied, how many entries wait, since when it fails, why and what to do, and how many were never sent. It has neither the address nor the tenant.
+- **After an hour** the [pipeline watchdog](alerting.md#pipeline-meta-alerts) sends `audit_copy_behind` to the fallback contact point, if there is one, with `since` and `reason`, and says when it is over. Old entries alone are no reason, as they may be on their way after a start:
+  a server must also have seen the copy stand at the same entry for 20 minutes. **Give every server the same `audit_copy.enabled`.** One without the copy, or of the release before, ends the warning that another raised, so for as long as the copy stands still the contact point may get a message every 5 minutes, end and beginning in turn.
 - **Metrics and the log.** Set an alarm on these, which each server has on its [admin listener](../server/alerting-status.md#the-admin-listener):
 
 | Metric | What it is | Alarm |
@@ -117,6 +119,7 @@ Entries have the time at which they were written. One that is more than a minute
 
 | `error` | What happens | Look at |
 |---|---|---|
+| `the source's certificate isn't trusted` | as below | the certificate of the PulsusDB or of what is in front of it: its name, its end, and that the system of the servers trusts who issued it |
 | `the source can't be reached`, `… doesn't answer in time`, `… answers 429`, `… 503` | again after 5 s, then twice as long each time up to 5 min, or as long as the source asks for, up to 15 min | the source, the network |
 | `the source answers 401`, `403` | again every 5 min | the credentials: the user must be allowed to write |
 | `the source answers 404`, `405`, `415`, `307`, or `… 200, but not as one that takes log lines` | again every 5 min | the address: a PulsusDB that takes writes, without a path of a route, and what is in front of it. A redirect isn't followed, and only an answer in OTLP's own form counts. If it passes the lines on all the same but answers in its own way (202, or JSON), they are stored again with each try, every 5 minutes: turn the copy off until that is mended |

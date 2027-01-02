@@ -250,11 +250,13 @@ export const auditMessages = {
   'keep.bring': 'Bring them back…',
 
   // The copy of it at a PulsusDB.
-  'copy.off': 'Entries can be copied to your logs too: see docs/operations/audit-copy.md.',
   'copy.unread': 'Whether entries are copied to PulsusDB can’t be read now.',
   'copy.begins': 'Each new entry is copied to PulsusDB. There was none yet.',
   'copy.all': 'Everything is copied to PulsusDB, up to the entry of {at}.',
   'copy.to': 'Copied to PulsusDB up to the entry of {at}.',
+  // Some were skipped, so not all up to there are copied.
+  'copy.none': 'No entry waits to be copied to PulsusDB. The newest is of {at}.',
+  'copy.none.to': 'None waits up to the entry of {at}.',
   'copy.title': 'The copy at PulsusDB',
   'copy.fails': 'Not copied to PulsusDB since {at}: {why}.',
   'copy.waits.one': '1 entry waits, of {since}.',
@@ -263,8 +265,11 @@ export const auditMessages = {
   'copy.skipped.one': '1 entry was never copied: it was too old, or PulsusDB refused it.',
   'copy.skipped': '{n} entries were never copied: they were too old, or PulsusDB refused them.',
   'copy.skipped.do': 'Nothing is missing here. The server’s log says which, and why.',
-  'copy.away': 'it can’t be reached',
+  'copy.away': 'it can’t be reached, or the connection fails',
   'copy.away.do': 'Check that it runs and the network.',
+  'copy.certificate': 'its certificate isn’t trusted',
+  'copy.certificate.do':
+    'Check the certificate, and that the server’s system trusts who issued it.',
   'copy.slow': 'it doesn’t answer in time',
   'copy.slow.do': 'Check that it runs and the network.',
   'copy.busy': 'it has too much to do, or a fault',

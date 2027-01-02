@@ -1354,14 +1354,15 @@ func (e AuditCheckStart) Valid() bool {
 
 // Defines values for AuditCopyReason.
 const (
-	AuditCopyReasonAddress AuditCopyReason = "address"
-	AuditCopyReasonAway    AuditCopyReason = "away"
-	AuditCopyReasonBusy    AuditCopyReason = "busy"
-	AuditCopyReasonDenied  AuditCopyReason = "denied"
-	AuditCopyReasonMask    AuditCopyReason = "mask"
-	AuditCopyReasonOther   AuditCopyReason = "other"
-	AuditCopyReasonRefused AuditCopyReason = "refused"
-	AuditCopyReasonSlow    AuditCopyReason = "slow"
+	AuditCopyReasonAddress     AuditCopyReason = "address"
+	AuditCopyReasonAway        AuditCopyReason = "away"
+	AuditCopyReasonBusy        AuditCopyReason = "busy"
+	AuditCopyReasonCertificate AuditCopyReason = "certificate"
+	AuditCopyReasonDenied      AuditCopyReason = "denied"
+	AuditCopyReasonMask        AuditCopyReason = "mask"
+	AuditCopyReasonOther       AuditCopyReason = "other"
+	AuditCopyReasonRefused     AuditCopyReason = "refused"
+	AuditCopyReasonSlow        AuditCopyReason = "slow"
 )
 
 // Valid indicates whether the value is a known member of the AuditCopyReason enum.
@@ -1372,6 +1373,8 @@ func (e AuditCopyReason) Valid() bool {
 	case AuditCopyReasonAway:
 		return true
 	case AuditCopyReasonBusy:
+		return true
+	case AuditCopyReasonCertificate:
 		return true
 	case AuditCopyReasonDenied:
 		return true
@@ -8913,7 +8916,7 @@ type AuditCopy struct {
 	// On The server that answers sends a copy. If not, there is nothing else here
 	On bool `json:"on"`
 
-	// Reason Why. away: the PulsusDB can't be reached. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
+	// Reason Why. away: the PulsusDB can't be reached, or the connection fails. certificate: its certificate isn't trusted. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
 	Reason *AuditCopyReason `json:"reason,omitempty"`
 
 	// Skipped How many entries were never sent since the copy began, as they were older than audit_copy.max_age or the PulsusDB refused them; absent for none. Of very many at once it is the least that it can be
@@ -8923,7 +8926,7 @@ type AuditCopy struct {
 	Waiting *AuditCopyWaiting `json:"waiting,omitempty"`
 }
 
-// AuditCopyReason Why. away: the PulsusDB can't be reached. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
+// AuditCopyReason Why. away: the PulsusDB can't be reached, or the connection fails. certificate: its certificate isn't trusted. slow: it doesn't answer in time. busy: it says that it has too much to do, or a fault. denied: it refuses the credentials. address: what answers there doesn't take log lines. refused: it refuses the entries. mask: an entry can't be masked, as the redaction policy can't be used. other: a fault of the servers or their database
 type AuditCopyReason string
 
 // AuditCopyWaiting The entries that are not sent yet; absent without any
