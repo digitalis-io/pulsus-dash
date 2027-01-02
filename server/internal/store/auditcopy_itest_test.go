@@ -133,7 +133,8 @@ func TestAuditCopyMark(t *testing.T) {
 	}
 }
 
-// itest:audit-copy-migration (T11-012): migration 60 is an empty table beside the others, which the application can't take a row from.
+// itest:audit-copy-migration (T11-012): migration 60 is an empty table beside the others, which the application can't take a row from, and lets the watchdog keep its
+// warning of the copy beside those that are there, and no other word.
 func TestMigration60(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -147,7 +148,16 @@ func TestMigration60(t *testing.T) {
 				})
 			}
 			before := append59()
+			warn := func(kind string) string {
+				return storetest.OrgExecCode(t, db.AppURL, org, "INSERT INTO pipeline_alerts (org_id, kind, subject, state, since, episode, detail) VALUES (pulsus_org(), $1, 'org', 'firing', now(), 1, '{}')", kind)
+			}
+			if a, b := warn("no_leader"), warn("audit_copy_behind"); a != "" || b != "23514" {
+				t.Errorf("warnings at 59: %q, %q", a, b)
+			}
 			migrateTo(t, db, 60)
+			if a, b, c := warn("rate_limits_inactive"), warn("audit_copy_behind"), warn("other"); a != "" || b != "" || c != "23514" {
+				t.Errorf("warnings at 60: %q, %q, %q", a, b, c)
+			}
 			if after := append59(); before != nil || after != nil {
 				t.Errorf("writing the log: %v, %v", before, after)
 			}

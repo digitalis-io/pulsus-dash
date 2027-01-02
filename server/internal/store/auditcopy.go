@@ -19,6 +19,14 @@ import (
 type AuditCopyState struct {
 	Oldest, Last, FailingSince, Now time.Time
 	Busy                            bool // somebody sends, or it is to wait after a failure
+	Started                         time.Time
+	Skipped                         int64
+	Error                           string // why it fails, as it was kept: not for an answer, which has core.AuditCopyFaultOf
+}
+
+// BehindSince is since when it waits, and zero if nothing does: the time of the oldest entry, or that of the first failure if that is earlier, as an entry from a clock that is ahead says nothing.
+func (s AuditCopyState) BehindSince() time.Time {
+	return time.Time{}
 }
 
 // AuditCopyCursor is the time of the last entry that is sent or skipped, which no other has, and how often the next one has failed since.

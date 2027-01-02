@@ -115,7 +115,7 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
 		admin := e.program("reader", core.RoleAdmin, core.RoleAdmin)
 		entries, _ := e.audit(admin, "")
-		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id, "/api/dash/v1/audit/export?format=csv", "/api/dash/v1/audit/check"} {
+		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id, "/api/dash/v1/audit/export?format=csv", "/api/dash/v1/audit/copy", "/api/dash/v1/audit/check"} {
 			method := "GET"
 			if strings.HasSuffix(path, "check") {
 				method = "POST"

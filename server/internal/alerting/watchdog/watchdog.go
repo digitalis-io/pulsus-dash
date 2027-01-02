@@ -50,6 +50,8 @@ type Options struct {
 	// HostLimits is set when alerting.delivery.host_limits is not empty (#633): the bootstrap
 	// organisation is paged rate_limits_inactive while they are not enforced.
 	HostLimits bool
+	// AuditCopy is audit_copy.enabled: the bootstrap organisation, whose log is copied, is paged audit_copy_behind.
+	AuditCopy bool
 	// Every is the pass interval (0: Every); MinRevisit the skip window of an organisation another
 	// replica checked (0: MinRevisit).
 	Every, MinRevisit time.Duration

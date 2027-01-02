@@ -22,6 +22,8 @@ const (
 	// PipelineRateLimitsInactive: rate limits or email digest mode are configured but not
 	// enforced (#633): deactivated, or pending an upgrade for 10 minutes.
 	PipelineRateLimitsInactive PipelineKind = "rate_limits_inactive"
+	// PipelineAuditCopyBehind: the copy of the audit log (ENT-019) waits for more than an hour.
+	PipelineAuditCopyBehind PipelineKind = "audit_copy_behind"
 )
 
 // IntegrationOutcome is one finished notification job of an integration, as the outcome trigger

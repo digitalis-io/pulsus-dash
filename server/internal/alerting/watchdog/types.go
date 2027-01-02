@@ -55,6 +55,8 @@ const (
 	// LimitsPendingAfter is how long configured rate limits may stay pending an upgrade before
 	// rate_limits_inactive pages (#633).
 	LimitsPendingAfter = 10 * time.Minute
+	// AuditCopyAfter is how long the copy of the audit log may wait before audit_copy_behind pages (ENT-019).
+	AuditCopyAfter = time.Hour
 )
 
 // The alert states. StateMaybeFiring is a receiver state only: a firing whose job's outcome is
@@ -137,6 +139,14 @@ type OrgInput struct {
 	Firing map[Key]bool
 	// Limits is the rate-limit activation and whether the organisation configures a limit (#633).
 	Limits LimitsInput
+	// Copy is how the copy of the audit log goes; zero without it.
+	Copy CopyInput
+}
+
+// CopyInput is since when the copy of the audit log waits (zero: it doesn't), and why ("": nobody knows).
+type CopyInput struct {
+	Since time.Time
+	Why   core.AuditCopyFault
 }
 
 // LimitsInput is the deployment's rate-limit activation as the snapshot saw it (#633): its state

@@ -99,6 +99,29 @@ type auditStub struct {
 	err   error
 	check func(q core.AuditCheckQuery) (core.AuditCheck, error)
 	pages func(f core.AuditFilter, format string) core.AuditPages
+	copy  core.AuditCopy
+}
+
+func (s auditStub) AuditCopy(context.Context, *core.RequestCtx) (core.AuditCopy, error) {
+	return s.copy, s.err
+}
+
+// Of the copy there is only what there is to say.
+func TestAuditCopyRoute(t *testing.T) {
+	at := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	for want, c := range map[string]core.AuditCopy{
+		`{"on":false}`: {},
+		`{"on":true}`:  {On: true},
+		`{"copiedTo":"2026-12-27T09:00:00Z","on":true,"skipped":3}`: {On: true, To: at, Skipped: 3},
+		`{"copiedTo":"2026-12-27T09:00:00Z","failingSince":"2026-12-27T09:02:00Z","on":true,"reason":"denied","waiting":{"count":1000,"orMore":true,"since":"2026-12-27T09:01:00Z"}}`: {On: true, To: at,
+			Waiting: 1000, OrMore: true, Since: at.Add(time.Minute), Failing: at.Add(2 * time.Minute), Why: core.AuditCopyDenied},
+	} {
+		w := httptest.NewRecorder()
+		New(Deps{Org: core.OrgID(uuid.New()), AuditLog: auditStub{copy: c}}).ServeHTTP(w, httptest.NewRequest("GET", auditRoute+"/copy", nil))
+		if got := strings.TrimSpace(w.Body.String()); w.Code != 200 || got != want {
+			t.Errorf("%d %s, want %s", w.Code, got, want)
+		}
+	}
 }
 
 func (s auditStub) AuditEntries(context.Context, *core.RequestCtx, core.AuditFilter, int) ([]core.AuditView, bool, error) {
@@ -113,7 +136,7 @@ func (s auditStub) AuditEntry(context.Context, *core.RequestCtx, time.Time) (cor
 func TestAuditUnavailable(t *testing.T) {
 	for reason, err := range map[string]error{`"hint":{"reason":"audit.slow"}`: fmt.Errorf("auditlog: %w: %w", core.ErrAuditSlow, errors.New("57014")), `"message":"` + msgUnavailable + `"`: errors.New("57014")} {
 		h := New(Deps{AuditLog: auditStub{err: err}, Org: core.OrgID(uuid.New())})
-		for _, path := range []string{auditRoute, auditRoute + "/1767225600123456"} {
+		for _, path := range []string{auditRoute, auditRoute + "/1767225600123456", auditRoute + "/copy"} {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 			if w.Code != 503 || !strings.Contains(w.Body.String(), reason) || strings.Contains(w.Body.String(), "57014") {

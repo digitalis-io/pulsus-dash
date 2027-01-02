@@ -20,6 +20,8 @@ type Service struct {
 	db   *store.Db
 	pol  redact.Loader
 	part checkLimits
+	// CopyOn says that this server sends a copy of the log (audit_copy.enabled); it is set before the first request.
+	CopyOn bool
 	// between runs in tests, after the entries were read and before what is older than them.
 	between func()
 }

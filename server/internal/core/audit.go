@@ -184,6 +184,8 @@ type AuditLog interface {
 	AuditExport(ctx context.Context, rc *RequestCtx, f AuditFilter, format string) (AuditPages, error)
 	// AuditCheck follows the chain from the oldest entry, or on from the one that q names, for one part of it, up to the first fault. It may be ErrAuditSlow or ErrAuditAfter.
 	AuditCheck(ctx context.Context, rc *RequestCtx, q AuditCheckQuery) (AuditCheck, error)
+	// AuditCopy is how the copy of the log at a PulsusDB goes. It may be ErrAuditSlow.
+	AuditCopy(ctx context.Context, rc *RequestCtx) (AuditCopy, error)
 }
 
 // ErrAuditAfter is a check that should go on after an entry that isn't there.
