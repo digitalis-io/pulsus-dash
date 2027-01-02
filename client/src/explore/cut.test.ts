@@ -7,7 +7,7 @@ import type { RankStat } from '../data/decode';
 import type { SeriesFrame } from '../data/frames';
 import { plannedAs } from '../test/exploreTestKit';
 import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
-import { cutHeld, manyInError, manyOf } from './cut';
+import { cutHeld, manyInError, manyOf, restApart, withOther } from './cut';
 import { statOf } from '../vis/highest';
 import type { RunOutcome } from './useExploreRun';
 
@@ -118,5 +118,56 @@ describe('unit:cut', () => {
     expect(manyInError(e)).toEqual({ series: 12 });
     expect(manyInError(new ApiError('timeout', 'x'))).toBeUndefined();
     expect(manyInError(new Error('x'))).toBeUndefined();
+  });
+
+  // VIZ-153, T07-044.
+  const five = [1, 2, 3, 4, 5].map((v, i) => frame({ i: 'abcde'.charAt(i) }, [v, v]));
+
+  it('says what those left out add up to, and again when fewer are kept', () => {
+    const one = cutHeld(answer('w', five), by({ most: 3 }));
+    expect(one.other).toMatchObject({ name: 'Other (2)' });
+    expect([...(one.other?.values ?? [])]).toEqual([3, 3]);
+    const two = cutHeld(one, by({ most: 2 }));
+    expect(shown(two)).toEqual(['d', 'e']);
+    expect(two.planned.top).toMatchObject({ k: 2, series: 5 });
+    expect(two.other?.name).toBe('Other (3)');
+    expect([...(two.other?.values ?? [])]).toEqual([6, 6]);
+    expect(shown(withOther(two))).toEqual(['d', 'e', '']);
+    expect(withOther(two)).toBe(withOther(two));
+  });
+
+  it('leaves a cut answer as it is where it lacks what is asked for', () => {
+    const one = cutHeld(answer('w', five), by({ most: 3 }));
+    expect(cutHeld(one, by({ most: 4 }))).toBe(one);
+    expect(cutHeld(one, by({ most: 2, by: 'max' }))).toBe(one);
+    expect(cutHeld(one, by({ most: 2, range: true }))).toBe(one);
+  });
+
+  it('works out the range of what is held, as the server does of what isn’t', () => {
+    const range = cutHeld(answer('w', five), by({ range: true }));
+    expect(range.planned.top).toMatchObject({ series: 5, rest: 'range' });
+    expect(
+      range.result.kind === 'series' && range.result.series.map((s) => [s.name, ...s.values]),
+    ).toEqual([
+      ['Highest', 5, 5],
+      ['Average', 3, 3],
+      ['Lowest', 1, 1],
+    ]);
+    // Nothing was chosen for it: a top after it asks anew.
+    const partial = {
+      ...range.planned,
+      top: { k: 2, by: 'mean', series: 9, partial: true, rest: 'range' },
+    } as const;
+    expect(manyOf(partial, null)).toEqual({ series: 9 });
+  });
+
+  it('tells a server’s sum from the series', () => {
+    const o = answer('w', [...five.slice(0, 2), frame({}, [12, 12])]);
+    const apart = restApart({
+      ...o,
+      planned: { ...o.planned, top: { k: 2, by: 'mean', series: 5, partial: false, rest: 'sum' } },
+    });
+    expect(shown(apart)).toEqual(['a', 'b']);
+    expect(apart.other).toMatchObject({ name: 'Other (3)', colourIndex: 8 });
   });
 });

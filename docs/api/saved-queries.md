@@ -134,6 +134,7 @@ It is gone for good, and its `uid` is free. The mark of a deleted one doesn't fi
 | `queries[].hidden` | PromQL only. `true`: it is there, and not drawn |
 | `filters` | The filters over the query: `[{"name": "env", "value": "prod"}]`, at most 20, each name once. Not for TraceQL |
 | `chart.vis` | PromQL only, as all of `chart`: `line`, `bars`, `heatmap`, `stat`, `barchart`, `pie` or `stateTimeline`. Without it the page chooses |
+| `chart.shown` | How many of the series show: `top10`, `top20`, `top50`, `top100`, `all` or `range`. Without it, of more than 50 the highest 50 |
 | `chart.rankBy` | By what a "top 10" chooses its series: `mean` (the usual), `max`, `p95`, `last`, or `step` for a new choice at each point |
 | `chart.compare` | An earlier time drawn beside the present: `1d`, `1h30m`; from 1 second to 5 years, at most 64 characters |
 | `chart.limit` | A line at this number |

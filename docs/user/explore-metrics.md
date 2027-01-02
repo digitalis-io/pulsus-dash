@@ -229,16 +229,24 @@ heatmap or a state timeline. The menu over the chart says which are kept, such a
 **Top at each moment** without a menu means that they can't be kept for this query; point at it for the reason. Pointing at the number of series shows what was sent to the data source. A stat, bar chart or pie runs the
 query as written.
 
-### More series than are shown
+### How many series show
 
-The chart and the table show at most 60 series of each query, the highest. The heads of both say of how many, such as *60 of 412 series*.
+Of a query with more than 50 series the chart and the table show the 50 highest. The button over the chart says so, **Top 50 of 412 by average**, and is where you choose:
+
+| Choice | What shows |
+|---|---|
+| **Top 10**, **20**, **50**, **100** | the highest over the whole time range |
+| **All** | every series, 500 of each query at most; the button then says *500 of 1,200* |
+| **Range** | on a line chart: a band from the highest to the lowest value of all series, and their average as the strong line in it. The card beside the pointer, and the table, have the three values |
+
+A series keeps its colour whatever you choose. In **Bars** and **Pie** what is left out is one last part, *Other (402)*, so that the total stays right. With several queries each has a top, or a band, of its own. The address, a saved query and the browser's Back keep the choice, as they keep the kind of chart. A stat, a heatmap and a state timeline have none.
 
 - **Highest** is over the whole time range, so a line doesn't come and go: by average, as the words over the chart say. A stat, bar chart or pie shows the latest value, and goes by that. A query that chooses a top itself is ranked by what its menu says.
 - **Add them all up** beside the number puts all series together, not only those that show. It is **Average of all** where a sum would mean nothing, such as for a gauge, a percentile or the highest of some rates, and **Add them up by le** for the buckets of a histogram. It is a function like any other: **Undo** and × take it back.
-- **At least 5,000 series**: the data source doesn't give all of them, so it chooses the highest itself. They stay the same until the time range has moved on by a quarter. *Top at each moment* says that it can't even do that: lines may come and go then, and there are more than 60 in all. **Run**, or another time range, asks the data source anew.
+- **At least 5,000 series**: the data source doesn't give all of them, so it chooses the highest itself. They stay the same until the time range has moved on by a quarter. *Top at each moment* says that it can't even do that: lines may come and go then, and there are more than were asked for in all. A **Range** is of all series even then: the data source works it out itself. **Run**, or another time range, asks the data source anew.
 - When the data source refuses the query as too broad, the button stands at the error. Of a query with fewer than 1,000 series the page tries shorter pieces of the time range first, and says so. That can take a minute or more: **Stop** ends it, and nothing more is read until you press **Read again** or **Run**, refresh, or ask for something else. Lines from before stay meanwhile, dimmed, and the page says that they are old.
 - A **heatmap**, also one that *Auto* chose, needs all buckets, so nothing is left out. What limits it is what limits one on a board: the data source, and 5 million points.
-- **Create alert** takes the query as it is, with all its series, and says so. A panel that you **Add to a board** gets the same top, `topk(…)` in its query; of a query that chooses a top itself it shows all lines, and the page says so before. If the data source doesn't give all series, a board can't choose the same lines: a panel then has the highest at each moment.
+- **Create alert** takes the query as it is, with all its series, and says so. A panel that you **Add to a board** shows as many series as the page does, as its [setting](boards.md#how-many-series-show). A kind without that setting gets `topk(…)` in its query; of a query that chooses a top itself it shows all lines, and the page says so before. If the data source doesn't give all series, a board can't choose the same lines: a panel then has the highest at each moment.
 
 ### What a line is
 

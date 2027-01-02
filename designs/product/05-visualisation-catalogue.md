@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.33-rc · 2027-01-01 |
+| **Version** | 1.34-rc · 2027-01-02 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -365,6 +365,30 @@ observability question better than a second panel would. Mockups:
 | **Draw behind axes** | Full-bleed plots for walls and sparkline-dense tiles: axes overlay the data with translucent bands | Wall/TV mode, tiles < 200 px | M-UI5 |
 
 Engine side: [T02](../technical/T02-vis-engine.md) §4.3 (axis system).
+
+#### VIZ-153 — A chart of many series says how many it shows
+**MUST** · M-UI1 · SRE, Platform, Engineer
+
+A chart of several series MUST let whoever looks choose how many it shows: the highest 10, 20, 50 or 100, all of them, or, of lines
+that aren't stacked, their range. One small menu in the chart's head does it, the same on a board's panel and on the PromQL page,
+and says what shows and of how many.
+
+- **The highest** are so over the whole time range, by their average, or by the value that the chart has of each where it has one; so
+  no line comes and goes. Each query has its own. A line, bar or row MUST keep its colour, whatever goes or comes beside it.
+- **A total stays right.** In stacked bars and lines, and in the parts of a pie, what is left out is one last part, *Other (362)*.
+- **The range** is a band from the highest to the lowest value of all series at each moment, with their average as a line in it, and a
+  gap where there is nothing. The card, the legend and the table have these three, and the card says of how many series they are.
+- **On a board** it is chosen for oneself, until the page is left, and nothing is asked for anew. What everybody sees at first is a
+  setting of the panel. On the PromQL page it is in the address.
+- It is offered for lines, bars over time, bar charts, bar gauges, tables and pies. Bars in groups, a table of several queries or with a
+  row for each time, and every other kind have all there is.
+
+The range is the first part of VIZ-007: the band, chosen by hand. Series that leave the band aren't drawn by themselves yet, and no
+chart turns into a band by itself.
+
+*Acceptance:* Given a line panel of 412 series, when Top 10 is chosen, then the 10 with the highest average over the range are drawn in
+the colours they had, the head reads "Top 10 of 412 by average", and no request is made; and when Range is chosen, then a band and one
+line are drawn and the card has the highest, the average and the lowest value at the pointer.
 
 #### VIZ-013 — Axes are first-class objects
 **MUST** · M-UI1 · Engineer, SRE
@@ -1800,6 +1824,7 @@ board.
 | VIZ-149 | Style editor at the product bar | MUST | M-UI1 |
 | VIZ-151 | A panel without data says so | MUST | M-UI5 |
 | VIZ-152 | A panel says what it shows | MUST | M-UI5 |
+| VIZ-153 | A chart of many series says how many it shows | MUST | M-UI1 |
 
 ## 16. Change log
 
@@ -1839,6 +1864,7 @@ board.
 | 1.31-rc | 2026-12-29 | #422: VIZ-140 thresholds in percent are of known limits |
 | 1.32-rc | 2026-12-31 | VIZ-033 is the lanes of a trace; the trace skyline is gone; notes at VIZ-073 and VIZ-082 |
 | 1.33-rc | 2027-01-01 | VIZ-033: rows where nothing splits a trace |
+| 1.34-rc | 2027-01-02 | New VIZ-153: how many of its series a chart shows, the highest or the range of all, and what that does of VIZ-007 |
 
 ## Resolved during formalisation
 

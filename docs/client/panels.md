@@ -1239,6 +1239,12 @@ the placeholder of a per-step one). A ranked run is not store-eligible
 ([range store](range-store.md)): one direct request through the page's scheduler, its baseline and
 comparison-layer requests with the same `rank`.
 
+**How many series show** (VIZ-153, T07-044). `boards/shown.ts` has the choices and the kinds they are for; `boards/panelTop.ts` cuts a line's or bars' view, `boards/panelMarks.ts` the
+rows of the kinds with one value of each series and of a table. The view is planned over all series first and cut then, so colours, axes and names stay, and a renderer is given
+the same lists for the same choice. `vis/madeUp.ts` makes the series that no source has: `otherOf` (the colour index 8, `OTHER_COLOUR`) and `rangeOf`, whose band is the stack mode `band` of
+`LineStyle`. Nobody can inspect those (`isMadeUp`). `usePanelShown` keeps what was chosen in the panel's head over the panel's own `vis.shown`, which `ShownField` writes. The
+menu stands at the end of the header (`.headEnd`), and the tools before it; it takes the place of the rank note. The alert window shows all series.
+
 **The saved option** (board spec v28, `query.rankBy` and `queries[i].rankBy`). `mean` (the default,
 written as no key), `max`, `p95`, `last` or `step`. The server and `checkBoardSpec` refuse another
 value (`board.query.rankBy.invalid`) and a `rankBy` on a LogQL query or an expression ref

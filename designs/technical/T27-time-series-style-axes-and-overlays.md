@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.49-rc · 2027-01-02 |
+| **Version** | 1.50-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -114,6 +114,11 @@ downward from 0 in their own pile, and so does a 0 of a negated series (T27-005)
 has the axis only when both have a total, the group when its axis has several, and "100 %" when a
 `percent` stack shares its group's name with another. A stacked series' fill runs from its base to its top. On a log axis,
 which has no 0, the base of the first pile is the axis's floor, for bars and fills alike (#883).
+
+The renderers' own mode `band` (never in a board spec) adds nothing up: every series keeps its values, and each of the group but the first
+is filled as far as the first. A range (VIZ-153) is the lowest first and then the highest, both in a fine stroke, with the average as a plain
+line drawn after them, all in one colour; on a log axis a lowest of 0 or less is the axis's floor. It has no stacked total. The colour index
+8 is `category-other`, for what a stack leaves out: no series has it by itself. Tests: `unit:style-geometry`, `unit:made-up`.
 
 #### T27-005 — Negative-Y
 **MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV
@@ -329,7 +334,8 @@ columns, those that tell it from the chart's other series first, those all share
 in the middle, at most 14 and how many more there are. It names the query's letter and the metric where there are several,
 gives the value of the same line at another time where that is drawn, and says how many lines lie on it there. It stands
 beside the pointer, covering neither it nor the crosshair, inside the window and no wider than the chart; only this series has a dot on the
-crosshair. `all` keeps its place and every dot.
+crosshair. `all` keeps its place and every dot. The card of a range (VIZ-153) has all its sides, the highest value first, of how many series they are and the
+time, and stands beside the pointer as that of one series does; a panel's `hidden` stays.
 
 `desc` orders by value descending, `asc` ascending, both with a missing value last and equal values
 by name; `none` keeps the draw order (the legend's). One order serves the card, the keyboard's rows
@@ -667,3 +673,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.47-rc | 2026-12-31 | T27-016: the labels that tell the rows apart are said once and each row has its values of them, what all share is left out; the card says how to copy its values, C, and Ctrl+C from a text field |
 | 1.48-rc | 2027-01-02 | T27-016: `single` is one series in detail, its labels in two columns, beside the pointer, with one dot, and nothing beyond 40 px; the metrics page has it on lines, bars and heatmap; T27-014: the lines are kept as a picture under a moving pointer |
 | 1.49-rc | 2027-01-02 | T27-016: what C gives: JSON first, a label a line in the card's order, text and CSV; the format chosen last is kept |
+| 1.50-rc | 2027-01-02 | T27-004: the mode `band` of a range and the colour of what a stack leaves out; T27-016: a range's card (VIZ-153) |

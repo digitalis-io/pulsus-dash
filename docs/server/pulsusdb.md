@@ -275,7 +275,7 @@ carries it too:
 | `partition` | present and true only when the values are the parts of a whole (#175, T22 §4.5): a top-level `count by (L)` of anything, or a top-level `sum by (L) (rate(m[…]))` or `sum by (L) (increase(m[…]))` where `m` is a counter by its metadata (a `_total` suffix alone is not enough); L is exactly one label, `without` never counts; absent otherwise and for LogQL | auto-vis row 11 picks a pie for 2–6 parts of a whole |
 | `step_ms`, `rate_window_ms` | the step planned at; the window of an applied rewrite | — |
 | `rank` | present when the request sent `rank` and the text has a `topk` or `bottomk` anywhere: the set kept, or why the text ran per step ([Stable top-k](#stable-top-k)) | the panel's and Explore's rank note |
-| `top` | present when the request sent `top` and the answer was cut ([Answers with many series](#answers-with-many-series)) | the PromQL page's "60 of 412 series" |
+| `top` | present when the request sent `top` and the answer was cut ([Answers with many series](#answers-with-many-series)) | the PromQL page's "Top 50 of 412" |
 
 ### Refusals
 
@@ -647,9 +647,27 @@ The comparison leaves out moments without a number (0/0 while nothing comes in),
 |---|---|
 | `many: {series, as_of?, each_moment?}` | what `planned.top` said before. The first read is left out then, so a refresh is one read, not two or three. Without `as_of` the choice is made anew, at the end of the window |
 | `buckets: true` | an answer that has nothing but the buckets of a histogram (`le`) isn't cut: it is drawn as one picture |
+| `rest: "sum"` or `"range"` | what else is given of the series that are left out ([below](#what-is-left-out)). Not with `keep` |
 | `keep: [key, …]` | these series instead of the highest, as the lines of a day before are read beside those of now. `planned.top` is absent then, unless `partial` |
 
 A histogram that is sent as its rate (`sum by (le)`) is never cut: it is one picture of all its buckets. Positions of errors stay those of the raw text. The log line `promql_top_at_source` counts the second reads. Tests: `unit:top-select`, `unit:top-texts`, `itest:top`, `itest:top-many`.
+
+#### What is left out
+
+Implements [T07-044](../../designs/technical/T07-scene-query-planner.md) (`prom/rest.go`). `planned.top.rest` says what the answer has:
+
+| `rest` | The answer |
+|---|---|
+| `sum` | the `k` highest and, last, one more series without labels: what the others add up to at each step. It isn't there when nothing was left out, nor when the source gave only a part (`partial`): the sum would be of that part |
+| `range` | three series in place of any, whatever `k` is: those with the label `range` = `highest`, `average` and `lowest`, over all series at each step. `series` is of how many |
+
+`SelectRange` holds none of the series that it reads. A moment without a number counts for nothing beside one, and stays one where there is none. Where the source doesn't give all series it works the range out itself, in one read, and `series` is then the most that a step had:
+
+```
+label_replace(max((X) <= +Inf), "range", "highest", "", "") or label_replace(avg(…), …) or label_replace(min(…), …) or label_replace(count(…), …)
+```
+
+Tests: `unit:top-rest`, `itest:top-rest`.
 
 ## LogQL planning
 

@@ -131,7 +131,7 @@ its selector then, and the form says so.
 **Which lines a top keeps** (`RankMenu`, SRF-079). The server chooses one set over the whole range, by `rank` in the address, so the choice changes what is drawn. One menu in the header of the chart says it and changes it. Where the server ranks
 at each step all the same, the choice would change nothing: there are only words, with the reason as their hint. Boards keep their note and *Rank series by*.
 
-**More series than are shown** (T07-043). The page asks for `MOST_LINES` series of each query (`PromPage.tsx`); nothing else knows the number, and every word about it takes it from the answer (`planned.top.k`). To show another number, or to let people choose it, change what is given to `useRuns` as `most`.
+**More series than are shown** (T07-043). How many series of each query are asked for is chosen over the chart (`charts/ShownMenu`, `shown` in the address; `boards/shown.ts`): `USUAL_ON_PAGE`, 50, until somebody chooses, and `MAX_SERIES`, 500, for All. `shownOnPage` leaves kinds without a choice at the usual. Every word about the number takes it from the answer (`planned.top`). With `rest` (T07-044) the answer has what the others add up to, kept apart as `RunOutcome.other` (`restApart`) until a chart of parts takes it (`withOther`), or the three sides of a range in place of any series (`vis/madeUp.ts`, `withRanges`). Fewer of the same highest are cut here (`canNarrow`), and so is everything of an answer that was whole. The colours that lines have had stay with the queries (`useKeptColours`).
 
 | Module | What it does |
 |---|---|
@@ -141,7 +141,7 @@ at each step all the same, the choice would change nothing: there are only words
 | `RangeView.most` | No part is held with more than `MOST_HELD` (1,000) series: the server cuts it, the store lets go of the view, and one request has the whole window again. A board's panel of the same query isn't touched by that |
 | `browse/ReadBars.tsx` | After three seconds without an answer to what is asked: how long it takes, that it is read in shorter pieces (`ExploreRun.inParts`), and **Stop**. The log page has the same. A refresh of what shows says nothing. After Stop the run lets go of its view too, as the range store reads on for whatever is retained; `ExploreRun.old` says whether lines of another question stand there since, which are dimmed and told of |
 | `boards/rank.ts`, `topBy` | the statistic: `rank` of the address, `last` for a kind that shows one value a line |
-| `explore/statusText.ts`, `seriesCount` | *60 of 412*, *60 of at least 5,000*, *60 of many* |
+| `explore/statusText.ts`, `seriesCount` | *50 of 412*, *50 of at least 5,000*, *50 of many* |
 | `explore/prom/gather.ts` | the button: whether all of them have a sum, an average, or a sum for each `le`. The highest, lowest or average of some (`max by (…)`) has an average. It is the press of **+ Function** with `again`, so it goes round the whole |
 | `pages/explore/RankMenu.tsx` | says by what it was cut; the menu is only for a top that stands in the text |
 
@@ -180,7 +180,7 @@ The server plans a panel as it plans the page. `panelOf` writes down what differ
 | The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself. Of several queries in several units: an override for each where the kind takes one (`FIELD_KIND_PROPS`), else plain numbers. While one is still being read the button waits; one without an answer must be hidden or taken out first, since its unit isn't known |
 | Several queries | `queries`, those that are shown, with the letters of the page (`refsOf`: from A on when one of them is E or F); four at most. Those on the axis on the right by an override of their query |
 | `line=` | A threshold |
-| The cut to the highest series | `topk(k, …)` round the text, and by what in `rankBy`. The rate that the server adds to a bare counter is written into it, since only a bare one gets it. A text with a top of its own stays as it is: round another one it would be chosen at each moment. The hint says so. Of a source that doesn't give all series a board can't choose over the range and does it at each moment: the hint says that too |
+| The cut to the highest series | `vis.shown`, what was chosen (`shownOnPanel`). For a kind without that, and of a source that doesn't give all series: `topk(k, …)` round the text, and by what in `rankBy`. The rate that the server adds to a bare counter is written into it, since only a bare one gets it. A text with a top of its own stays as it is: round another one it would be chosen at each moment. The hint says so. Of a source that doesn't give all series a board can't choose over the range and does it at each moment: the hint says that too |
 | `rank` | `rankBy`; `step` for a kind that shows one value a line, where the page runs a top as written |
 | The table and its order | a legend table on the right, below where it doesn't fit |
 | Short names | `legendFormat`, only where the lines have no label but those they are grouped by |

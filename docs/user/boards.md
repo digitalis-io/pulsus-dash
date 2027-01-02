@@ -556,7 +556,7 @@ the **highest** of them, and the column's time covers them all. The tooltip and 
 
 In PromQL, `topk(10, X)` keeps the ten highest series at each step on its own, so over 6 h a chart
 of it shows many pods, each in pieces. Dash instead picks the ten series of `X` that rank highest
-over the whole range and draws each of them in full. The panel header says so: **Top 10 by mean
+over the whole range and draws each of them in full. The [button](#how-many-series-show) in the panel header says so: **Top 10 by mean
 over the range** (or **Bottom 3 per group by last value** for `bottomk by (…)`).
 
 Choose how to rank in the panel editor, under the query: **Rank series by**
@@ -595,6 +595,25 @@ and the note says why:
 On a refresh the set is chosen again for the new window; when it changes, the old lines fade out
 as the new ones come in, and a series that stays keeps its colour. Alert rules and their backtests
 always evaluate `topk` per step, as PromQL does.
+
+### How many series show
+
+A panel of several series has a small button at the end of its header that says how many of them show, such as **All 412**. With ten series
+or fewer it comes with the panel's other tools, when you point at the panel. Press it to choose:
+
+- **Top 10**, **20**, **50** or **100**: the highest over the whole time range, by their average. Bar charts, bar gauges, tables and pies go by
+  the value that they show. Each series keeps its colour. Where the values are stacked, in bars, stacked lines and a pie's parts, the
+  others are one last part, **Other (402)**, and the total stays right.
+- **All**: a chart draws 500 at most, and the button then says **500 of 1,200**.
+- **Range**, on lines that aren't stacked: a band from the highest to the lowest value of all series at each moment, with their average as the
+  strong line in it. The card, the legend and the table have those three.
+
+It happens at once: nothing is asked of the data source. It is your own view, on this page, until you leave it, as when you isolate a series in
+the legend; the board stays as it is. What everybody sees at first is **Series shown at first** in the [panel editor](#the-panel-editor).
+
+With several queries, each has a top or a band of its own. Where a query [chooses a top itself](#top-k-over-the-range) the button says
+which, and **All that the query gives** is what it has without a choice of yours. Bars in groups, a table with several queries or with a
+row for each time, stats, gauges, heatmaps, state timelines, maps and logs always show what they have.
 
 ### LogQL panels
 

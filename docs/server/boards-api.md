@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v45
+## Board spec v47
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 46. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 47. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -84,7 +84,7 @@ field-colour version (#888), adds a `colour` to the field configuration of a lin
 field-mappings version (#423), adds value `mappings` to the field configuration of every kind that takes one ([value mappings](#value-mappings-v43)); version 44, the field-thresholds
 version (#422), adds a field's own `thresholds`, and thresholds in percent ([thresholds of a field's own](#thresholds-of-a-fields-own-and-in-percent-v44)); version 45, the colour-by-value
 version (#422), adds the `colour` by value of a bar gauge, and a `colour` for all of its bars ([colours](#a-colour-of-its-own-v42)); version 46, the text version (#888),
-adds the variable kind `text` and its `pattern` ([board variables](#board-variables-v9)).
+adds the variable kind `text` and its `pattern` ([board variables](#board-variables-v9)); version 47, the shown version, adds a data panel's `vis.shown`.
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -131,6 +131,7 @@ Each version is otherwise the same as the one before (see
 | `panels[].vis.legend` | object, optional | `mode` `table`, `list` (v11) or `hidden`; absent means `table`. A `list` may set `placement` and `value` ([below](#list-legends-v11)). Refused on a widget |
 | `panels[].vis.unit` | object, optional (v8) | the panel's unit, `PanelUnit`: `id` required, `suffix` with `custom` only ([below](#panel-units-v8)). Valid on every data kind; refused on a widget |
 | `panels[].vis.legendFormat` | string, optional (v10) | the series name template, such as `{{instance}} select`: 1 to 256 code points ([below](#legend-names-v10)). Valid on every data kind; refused on a widget |
+| `panels[].vis.shown` | string, optional (v47) | how many of its series the panel shows at first (VIZ-153): `top10`, `top20`, `top50`, `top100` or `range`; absent: all. Any other value is `board.shown.invalid`. Valid on every data kind, where a kind without such a choice shows all; refused on a widget (`board.json.unknownKey`) |
 | `panels[].vis.options` | object, optional | the kind's options, every key optional (below). `{}` is valid on every kind; `null` is refused |
 
 #### `vis.options` (v3)
@@ -1257,6 +1258,7 @@ Only a spec with a clean shape goes on to the rules:
 | `legend.mode` not `table`, `list` or `hidden` | `…/vis/legend/mode` | `board.legend.mode.invalid` |
 | a list legend's `placement` or `value` against the [list legend rules](#list-legends-v11) (v11) | `…/vis/legend/placement`, `…/vis/legend/value` | `board.json.unknownKey`, `board.legend.placement.invalid`, `board.legend.value.invalid` |
 | a `unit` against the [unit rules](#panel-units-v8) (v8) | `…/vis/unit`, `…/vis/unit/id`, `…/vis/unit/suffix` | `board.json.unknownKey`, `board.unit.id.invalid`, `board.unit.suffix.invalid` |
+| `shown` that isn't `top10`, `top20`, `top50`, `top100` or `range` (v47), or any on a widget | `…/vis/shown` | `board.shown.invalid`, `board.json.unknownKey` |
 | a `legendFormat` against the [legend name rules](#legend-names-v10) (v10) | `…/vis/legendFormat` | `board.json.unknownKey`, `board.legendFormat.invalid` |
 | an option value outside its values (an enum, a `categoryBy` that is neither `""` nor a label name, a `min` or `max` over 1e15 in size, `orientation` `auto` off stat, `textMode` `value` with `layout` `grid`) | `…/vis/options/<key>` | `board.options.<key>.invalid` |
 | both bounds set and `min` ≥ `max` (only when `min` itself is valid) | `…/vis/options/max` | `board.options.max.invalid` |
@@ -1357,19 +1359,21 @@ head (T11-006). A save of an identical spec is a no-op: no version, no audit eve
 and `changed: false` in the response. Versions are never updated or deleted.
 
 Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 46 is the current
-version; a version 1 to 45 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 46 decode unchanged; a one-query panel keeps its `query`). Every write stores version 46. The spec itself needs no SQL migration
+version; a version 1 to 46 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 47 decode unchanged; a one-query panel keeps its `query`). Every write stores version 47. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v45 row | Reads a v46 row | Writes |
+| Server | Reads a v1 to v46 row | Reads a v47 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 46 |
-| the previous release (v45), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 45 |
+| this release | unchanged | parsed | `schema_version` 47 |
+| the previous release (v46), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 46 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v46 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+v47 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a panel's `shown` sent to the previous release (`POST`, or `PUT` over a board it can read) is 400, `board.json.unknownKey` at `/panels/<i>/vis/shown`, so
+nothing is written, and the editor keeps the last good spec. The v46 → v45 upgrade behaved the same way: a spec
 with a text variable sent to the previous release (`POST`, or `PUT` over a
 board it can read) is 400, `board.json.unknownKey` at its `pattern`, else `board.variable.kind.invalid` at its `kind`, so nothing is written, and the editor
 keeps the last good spec. The v45 → v44 upgrade behaved the same way for a bar gauge's `defaults.colour`, and for the mode `value` in an override (`board.fields.colour.invalid` at `…/colour/mode`). The v44 → v43 upgrade behaved the same way for a threshold `mode` or a field's `thresholds`. The v43 → v42 upgrade behaved the same way for a field's `mappings`. The v42 → v41 upgrade behaved the same way for a field's `colour`, at `/panels/<i>/vis/fields/overrides/<n>/set/colour` (or `…/defaults/colour`). The

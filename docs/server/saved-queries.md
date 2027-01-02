@@ -68,7 +68,7 @@ What the address of the page says, in named fields. Unknown members, `null`, a m
 | `lang` | `promql`, `logql` or `traceql`. It never changes: another one is `savedQueries.lang.fixed` |
 | `queries` | One to six, each with `ref` (`A` to `F`, ascending) and `text`; for PromQL also `rate` (absent: true) and `hidden` (absent: false). LogQL and TraceQL have one, `A` |
 | `filters` | The filters over the query, `{name, value}`, at most 20 and each name once; bounds as on the query routes. Refused for TraceQL, whose page has none |
-| `chart` | PromQL only: `vis` (`line`, `bars`, `heatmap`, `stat`, `barchart`, `pie`, `stateTimeline`), `rankBy` (`mean`, `max`, `p95`, `last`, `step`), `compare` (an earlier time such as `1d` or `1h30m`, 1 s to 5 years, at most 64 characters), `limit` (a number) |
+| `chart` | PromQL only: `vis` (`line`, `bars`, `heatmap`, `stat`, `barchart`, `pie`, `stateTimeline`), `rankBy` (`mean`, `max`, `p95`, `last`, `step`), `shown` (`top10`, `top20`, `top50`, `top100`, `all`, `range`), `compare` (an earlier time such as `1d` or `1h30m`, 1 s to 5 years, at most 64 characters), `limit` (a number) |
 | `lines` | LogQL only: `order` (`newest`, `oldest`), `dedupe` (`exact`, `numbers`, `signature`), `view` (`patterns`), `baseline` (`prev`, `1d`) |
 | `traces` | TraceQL only: `by`, what the rows of the list are told apart by, in the form in which TraceQL writes it: `name`, `kind`, `status`, or `resource`, `span`, `event` or `instrumentation`, a dot and a key of at most 1,024 bytes, in quotes if need be |
 

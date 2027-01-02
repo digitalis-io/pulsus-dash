@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.54-rc · 2027-01-02 |
+| **Version** | 1.55-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -127,6 +127,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [VIZ-027](../product/05-visualisation-catalogue.md#viz-027--coverage-meter-on-every-viewport) | §4.6, §4.11, §4.12, T07-024 | `itest:coverage-labels`: each fallback (R2, R5, R6, R9, Postgres pyramids, virtual sources, withheld families) produces a non-empty coverage label; a complete result reports 100 % |
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.10 (plan explain, on-demand PulsusDB explain) | `itest:explain-matches-headers`: for a seeded 7-day query, the explain view's rollup, rows read and server time equal the PulsusDB explain response |
 | [SRF-079](../product/04-surfaces.md#srf-079--stable-top-k-over-the-visible-range) | §4.15, T07-032, §4.14 (sources not ranked) | `unit:stable-topk-detect`, `unit:stable-topk-select`, `itest:stable-topk`, `itest:stable-topk-collide`, `itest:stable-topk-cap`, `itest:stable-topk-decline`, `itest:plan-authority` (ranked and fallback), `bench:stable-topk-select` |
+| [VIZ-153](../product/05-visualisation-catalogue.md#viz-153--a-chart-of-many-series-says-how-many-it-shows) | T07-043, T07-044 | `unit:top-rest`, `itest:top-rest`, `unit:panel-shown`, `unit:panel-shown-menu`, `unit:prom-shown`, `unit:shown-field`, `e2e:series-shown` |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.14 (multi-query expressions), T07-030; §4.16, T07-043 | `itest:planner-expressions`: queries A and B plus `A / B` return three result sets; in v1 (§0) from three physical queries with the expression sent as expanded text (§4.14), including `unit:expr-expand-line-comment`, and from two once T07-030 applies; the expression equals PulsusDB's own `A / B` within float tolerance |
 | [INT-028](../product/03-interaction-model.md#int-028--live-mode) | §4.13 (LIVE head refresh), T07-028 | `itest:planner-live-refresh`: in LIVE, only the head tile is re-fetched each step, by delta; a hidden tab suspends refresh |
 | [INT-030](../product/03-interaction-model.md#int-030--comparison-baseline-ghost) | §4.1 (Context baseline), §4.4 | `itest:planner-baseline`: toggling the baseline ghost plans one extra physical query per series query (shifted range), served from cache when already held |
@@ -1321,6 +1322,20 @@ A histogram sent as its rate, and a heatmap, also one that is drawn by itself, M
 
 Tests: `unit:top-select`, `unit:top-texts`, `unit:cut`, `unit:top-cases`, `itest:top`, `itest:top-many`, `itest:top-each`, `itest:top-own`, `itest:top-buckets`, `itest:top-time`, `unit:prom-top`.
 
+#### T07-044 — What a cut leaves out is still known
+**MUST** — A request that is cut (T07-043) MAY ask what else is given of the series that are left out (`rest`). `sum`: one more series, the
+last and without labels, what they add up to at each step, so that a stack keeps its total. `range`: in place of any series three, with
+the label `range`: the highest, the average and the lowest of all at each step, of however few series. A step that no series has isn't there; a
+moment without a number counts for nothing beside one.
+
+The sum MUST NOT be given where the source gave only a part of all series. A range then MUST be worked out by the source itself, by one query
+round the text, with the number of series beside it. `planned.top` says which of the two the answer has.
+
+What the browser holds whole it MUST cut in the same way, and ask for nothing: every panel of a board, whose queries ask for no cut; on the
+PromQL page an answer that was whole, and fewer of the same highest. An alert MUST NOT take any of it.
+
+Tests: `unit:top-rest`, `itest:top-rest`, `unit:cut`, `unit:made-up`, `unit:panel-shown`, `unit:prom-shown`.
+
 #### T07-039 — What is worked out from a sample of traces says so
 **MUST** — What the source can count, it counts: requests by duration, numbers by attribute. What it can't is worked out from traces that are read: which attribute splits them (200 traces), what tells the selected from the others (200 requests of each), who held them over time (20 a slice), and who calls whom (up to 1,000). Each
 such answer MUST say from how many, and a sample MUST be spread over the time that was asked about. A part that isn't there when the time is over MUST be marked as missing. A finished slice of time MAY be kept, for its tenant and scope alone, from 5 minutes after its end.
@@ -1651,3 +1666,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.52-rc | 2027-01-02 | New T07-043: of too many series the highest, and of how many they are; Satisfies row SRF-030 |
 | 1.53-rc | 2027-01-02 | T07-043: a top for each moment, moments without a number, ranges that grow or are refused, buckets |
 | 1.54-rc | 2027-01-02 | T07-043: the lines of another time beside a whole answer |
+| 1.55-rc | 2027-01-02 | New T07-044: what a cut leaves out as a sum, and the range of all series; Satisfies row VIZ-153 |
