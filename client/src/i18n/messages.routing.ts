@@ -100,6 +100,7 @@ export const routingMessages = {
   'import.routes': 'Routes: {added} added, {removed} removed, {changed} changed',
   'import.order': 'The routes are tried in another order',
   'import.mutes': 'Muting between alerts: {added} added, {removed} removed, {changed} changed',
+  'import.mutesOrder': 'The rules of muting between alerts are in another order',
   'import.root': 'Alerts that match no route will go to {now}. Now: {was}.',
   'import.rootStays': 'Alerts that match no route still go to {now}.',
   'import.rootOther': 'How they are grouped or timed changes.',
