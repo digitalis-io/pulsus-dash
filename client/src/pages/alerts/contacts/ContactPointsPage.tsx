@@ -17,7 +17,7 @@ import { healthMark, markedNames } from '../../../alerts/contacts/week';
 import { useApi } from '../../../app/providers';
 import { preloadRoute } from '../../../app/routeModules';
 import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
-import { t } from '../../../i18n/t';
+import { t } from '../../../i18n/start';
 import { Bar, ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
 import { ButtonLink } from '../../../kit/ButtonLink';

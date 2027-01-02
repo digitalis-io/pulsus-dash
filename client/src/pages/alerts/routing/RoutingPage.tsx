@@ -26,7 +26,7 @@ import { matchersText, onePer, pointOf, whoOf, type Known } from '../../../alert
 import { tr } from '../../../alerts/routing/t';
 import { useAnswer } from '../../../alerts/routing/useAnswer';
 import { useApi } from '../../../app/providers';
-import { t } from '../../../i18n/t';
+import { t } from '../../../i18n/start';
 import { Bar, ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';

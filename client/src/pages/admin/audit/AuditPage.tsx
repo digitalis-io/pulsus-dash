@@ -8,7 +8,7 @@ import type { AuditEntry, AuditFilter, AuditWindow } from '../../../api/audit';
 import { isApiError } from '../../../api/types';
 import { useApi, useSession } from '../../../app/providers';
 import { formatDate, formatMoment } from '../../../i18n/format';
-import { t } from '../../../i18n/t';
+import { t } from '../../../i18n/start';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { EmptyState } from '../../../kit/EmptyState';

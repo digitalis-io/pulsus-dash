@@ -2,7 +2,7 @@
 import type { AuditEntry } from '../../../api/audit';
 import { formatTime } from '../../../i18n/format';
 import { auditReasons, auditRefused } from '../../../i18n/messages.audit';
-import { fill } from '../../../i18n/t';
+import { fill } from '../../../i18n/start';
 import { own, tau, thing } from './words';
 
 const NUMBER = new Intl.NumberFormat('en-GB');

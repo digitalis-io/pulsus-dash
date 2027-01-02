@@ -1,6 +1,6 @@
 /** What the sentences of the audit log are made of (ENT-018). */
 import { auditKept, auditMessages, auditThings } from '../../../i18n/messages.audit';
-import { fill, t, type MessageId } from '../../../i18n/t';
+import { fill, t, type MessageId } from '../../../i18n/start';
 
 export type AuditTextId = keyof typeof auditMessages;
 export const tau = (id: AuditTextId, values?: Readonly<Record<string, string | number>>): string =>

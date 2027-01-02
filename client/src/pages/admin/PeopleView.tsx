@@ -11,7 +11,7 @@ import { useApi, useSession } from '../../app/providers';
 import { invalidateMoved } from '../../boards/queries';
 import { formatDate, formatMoment, formatTime } from '../../i18n/format';
 import { tu } from '../../i18n/messages.users';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';

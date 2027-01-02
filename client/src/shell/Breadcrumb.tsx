@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { t, type MessageId } from '../i18n/t';
+import { t, type MessageId } from '../i18n/start';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
 import styles from './Header.module.css';

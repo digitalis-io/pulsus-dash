@@ -1,7 +1,7 @@
 /** The board tree's strings (#877): `t` over `i18n/messages.boardTree.ts`, and its counts. */
 import { isApiError } from '../../api/types';
 import { boardTreeMessages, type BoardTreeMessageId } from '../../i18n/messages.boardTree';
-import { fill } from '../../i18n/t';
+import { fill } from '../../i18n/start';
 
 export function tt(
   id: BoardTreeMessageId,

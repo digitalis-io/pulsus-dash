@@ -256,7 +256,8 @@ announced and a read-only "Share link" field with the URL appears, focused and s
 The theme preference (`dark`, `light`, `system`) is kept in `localStorage['pulsus-dash.theme']`
 (dark when missing or invalid) and applied as `html[data-theme]`; `system` follows
 `prefers-color-scheme`. `src/theme/stateEncoding.ts` (with its CSS-free half
-`src/theme/stateColours.ts`, which chart and worker code import) is the only TypeScript path to the
+`src/theme/stateColours.ts`, which chart and worker code import; the glyphs and labels of both are in
+`src/theme/stateSigns.ts`) is the only TypeScript path to the
 state colours: each state has a class, a glyph (ok ●, watch ◐, degraded ◉, failing ■, unknown ○) and a
 label, so state is never shown by colour alone. No page uses it yet.
 
@@ -268,9 +269,10 @@ is described in [Visual design](visual-design.md) (#282).
 
 `design/tokens.toml` is the one source of colours (dark and light, designed separately), spacing,
 sizes, radius, borders, type and motion. `npm run tokens` generates `src/styles/tokens.css` (custom
-properties; reduced motion sets durations to `0ms`) and `src/styles/tokens.ts` (`colour`, `space`,
+properties; reduced motion sets durations to `0ms`), `src/styles/tokens.ts` (`colour`, `space`,
 `size`, `radius`, `border`, `font`, `motion`, and the ordered chart arrays `seriesPalette` and
-`sequentialRamp`). Both are committed; CI regenerates and compares. The chart tokens (#58) are
+`sequentialRamp`) and `src/styles/measures.ts` (`space`, `size` and `motion` alone, for the modules of the
+initial JS: [why](code-splitting.md#the-colours)). All are committed; CI regenerates and compares. The chart tokens (#58) are
 `ramp-1`…`ramp-9` (the sequential heatmap ramp, one hue per theme) and `brush` in both themes,
 `size.chart` (240), `chart-stat` (120), `chart-tick` (4), `chart-line` (1.5), `chart-brush-min` (4)
 and `font.size.display` (32). The query syntax tokens (#63) are `syn-keyword`, `syn-func`,
@@ -975,9 +977,10 @@ and refresh changes keep the path, so they never ask); `beforeunload` is registe
 
 ## Text and formatting (T08-027)
 
-Every string is in `src/i18n/messages.en-GB.ts` (the development galleries' own are in
-`src/dev/messages.ts`, which no production build holds); `t(id, values)` fills `{name}` placeholders and an
-unknown id is a type error. `src/i18n/format.ts` is the only place `Intl` formatters are created
+Every string is in `src/i18n/messages.en-GB.ts`, in the catalogue of its own page (`messages.<page>.ts`) or, if the
+start of every page shows it, in `messages.start.ts`: [which one](code-splitting.md#the-words) (the development
+galleries' own are in `src/dev/messages.ts`, which no production build holds); `t(id, values)` fills `{name}`
+placeholders and an unknown id is a type error. `src/i18n/format.ts` is the only place `Intl` formatters are created
 (locale en-GB, 24-hour time): `formatDate` (19 Nov 2026), `formatTime` (12:03:00), `formatRange`,
 `formatRangeShort` (12:03 – 13:03 GMT), `formatZone` (Europe/London (GMT)) and `describeRange`; for
 charts, `formatValue` (`2.84 s`, `1.2k rps`, `1.5 GiB`; rules in [Charts](charts.md#numbers-vl-012-t08-027)),

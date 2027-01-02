@@ -5,7 +5,7 @@ import type { AuditKept } from '../../../api/audit';
 import { useCan } from '../../../app/can';
 import { useApi } from '../../../app/providers';
 import { formatDate, formatHourMinute } from '../../../i18n/format';
-import { t } from '../../../i18n/t';
+import { t } from '../../../i18n/start';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';

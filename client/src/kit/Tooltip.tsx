@@ -4,7 +4,7 @@ import {
   TooltipTriggerStateContext,
 } from 'react-aria-components';
 import { useRef, type ReactElement } from 'react';
-import { motion, space } from '../styles/tokens';
+import { motion, space } from '../styles/measures';
 import styles from './Tooltip.module.css';
 import { cx } from './cx';
 

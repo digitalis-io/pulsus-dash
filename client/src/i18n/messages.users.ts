@@ -1,5 +1,5 @@
 /** The Users page's strings (#60), a catalogue of its own so that they load with it (`tu`). */
-import { fill } from './t';
+import { fill } from './start';
 
 export const usersMessages = {
   'users.title': 'Users',

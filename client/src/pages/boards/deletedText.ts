@@ -2,7 +2,7 @@
 import { isUnanswered, type DeletedBoard } from '../../api/boardHistory';
 import { isApiError } from '../../api/types';
 import { deletedBoardsMessages } from '../../i18n/messages.deletedBoards';
-import { fill } from '../../i18n/t';
+import { fill } from '../../i18n/start';
 import { tt } from '../../shell/tree/text';
 
 export const td = (

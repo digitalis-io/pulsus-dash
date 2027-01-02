@@ -2,7 +2,7 @@
 import type { User, UserEdit } from '../../api/users';
 import { UserChangedError } from '../../api/users';
 import { isApiError, type Role } from '../../api/types';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { tu, type UsersMessageId } from '../../i18n/messages.users';
 import { waitTime } from '../../signin/text';
 

@@ -15,7 +15,7 @@
  */
 import { startTransition, useEffect, useRef, useState, type ComponentType, type JSX } from 'react';
 import { chunkLoader, type ChunkLoader } from '../../app/chunkLoader';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';

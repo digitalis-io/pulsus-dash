@@ -5,7 +5,7 @@ import type { AuditKept } from '../../../api/audit';
 import { isUnanswered } from '../../../api/boardHistory';
 import { ApiError, isApiError } from '../../../api/types';
 import { useApi } from '../../../app/providers';
-import { t } from '../../../i18n/t';
+import { t } from '../../../i18n/start';
 import { cx } from '../../../kit/cx';
 import { LoadFailed } from '../../../kit/LoadFailed';
 import { Select } from '../../../kit/Select';

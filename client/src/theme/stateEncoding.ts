@@ -4,15 +4,15 @@
  * `--state-colour` for marks and fills, `--state-text` for text); chart marks take `colour` (threshold
  * lines, #64 Part B, ADR-0022) and chart text `textColour` (threshold labels and glyphs, #284).
  *
- * The colours, glyphs and labels live in `stateColours.ts`, which has no CSS, so chart code and
- * workers import that; this module adds the DOM class.
+ * The glyphs and labels live in `stateSigns.ts`; this module adds the DOM class. The colours are in
+ * `stateColours.ts`, which has no CSS, so chart code and workers import that, and the initial JS none.
  */
 import styles from './stateEncoding.module.css';
-import { StateColours, type State, type StateColour } from './stateColours';
+import { StateSigns, type State, type StateSign } from './stateSigns';
 
-export type { State } from './stateColours';
+export type { State };
 
-export interface StateStyle extends StateColour {
+export interface StateStyle extends StateSign {
   readonly className: string;
 }
 
@@ -22,7 +22,7 @@ function cls(name: State): string {
   return c;
 }
 
-const style = (s: State): StateStyle => Object.freeze({ ...StateColours[s], className: cls(s) });
+const style = (s: State): StateStyle => Object.freeze({ ...StateSigns[s], className: cls(s) });
 
 export const StateEncoding: Readonly<Record<State, StateStyle>> = Object.freeze({
   ok: style('ok'),

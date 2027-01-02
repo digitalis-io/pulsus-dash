@@ -4,7 +4,7 @@
  */
 import { chunkLoader } from '../../app/chunkLoader';
 import { useChunk } from '../../app/useChunk';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { cx } from '../../kit/cx';
 import { LoadFailed } from '../../kit/LoadFailed';
 import { usePageTitle } from '../../shell/PageTitle';

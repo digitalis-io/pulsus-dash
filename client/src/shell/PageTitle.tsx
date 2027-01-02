@@ -5,7 +5,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 
 interface PageTitleState {
   title: string;

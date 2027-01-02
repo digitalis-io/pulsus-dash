@@ -4,7 +4,7 @@
  * panels with these numbers.
  */
 import type { GridPos, PanelSpec } from '../api/types';
-import { size } from '../styles/tokens';
+import { size } from '../styles/measures';
 import { isWidgetKind } from '../widgets/kinds';
 
 export const COLS = size['board-cols'];
