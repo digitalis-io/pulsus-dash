@@ -38,7 +38,6 @@ func TestAuditCopyState(t *testing.T) {
 		c := e.copier(24 * time.Hour)
 		is("begun", core.AuditCopy{On: true})
 
-		storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_export_cursors SET started_at = started_at - interval '30 minutes'") // what follows is of minutes ago
 		first := now.Add(-10 * time.Minute)
 		e.many(5, first, time.Second)
 		e.until("five lines", e.has(5))
@@ -71,5 +70,38 @@ func TestAuditCopyState(t *testing.T) {
 		e.copier(24 * time.Hour)
 		e.until("the rest", func() bool { return state().Waiting == 0 })
 		is("it went on", core.AuditCopy{On: true, To: next.Add(time.Minute + 999*time.Millisecond), Skipped: 12})
+	})
+}
+
+// itest:audit-copy-state-clocks (ENT-019): which entries were sent goes by where the copy began, and by no clock: begun after an entry of a clock that is ahead it has sent nothing, and the first entry of
+// one that is behind is told.
+func TestAuditCopyStateClocks(t *testing.T) {
+	copyClusters(t, func(t *testing.T, e *copyEnv) {
+		s := New(e.db, e.pol)
+		s.CopyOn = true
+		is := func(what string, want core.AuditCopy) {
+			t.Helper()
+			if got, err := s.AuditCopy(context.Background(), &core.RequestCtx{Org: e.org}); err != nil || got != want {
+				t.Errorf("%s: %+v %v, want %+v", what, got, err, want)
+			}
+		}
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		c := e.copier(24 * time.Hour) // of an empty log
+		is("begun", core.AuditCopy{On: true})
+		c.stop()
+		behind := e.write(0, now.Add(-time.Minute))
+		e.copier(24 * time.Hour)
+		e.until("the line", e.has(1))
+		e.until("the mark", func() bool { return e.cursor("last_at") != "-infinity" })
+		is("an entry of a clock that is behind", core.AuditCopy{On: true, To: behind})
+	})
+	copyClusters(t, func(t *testing.T, e *copyEnv) {
+		s := New(e.db, e.pol)
+		s.CopyOn = true
+		e.write(0, time.Now().Add(2*time.Hour))
+		e.copier(24 * time.Hour)
+		if got, err := s.AuditCopy(context.Background(), &core.RequestCtx{Org: e.org}); err != nil || got != (core.AuditCopy{On: true}) {
+			t.Errorf("begun after an entry of a clock that is ahead: %+v %v", got, err)
+		}
 	})
 }

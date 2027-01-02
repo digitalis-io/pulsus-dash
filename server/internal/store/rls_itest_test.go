@@ -58,7 +58,7 @@ var fixtures = map[string]rlsFixture{
 	"recent_views":         {"org_id", "INSERT INTO recent_views (org_id, user_id, kind, id, viewed_at) SELECT $1, $2, 'board', $2, now() WHERE $3::text IS NOT NULL"},
 	"audit_chain_heads":    {"org_id", "INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, now(), $2, sha256($3::text::bytea))"},
 	"audit_chain_cuts":     {"org_id", "INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT $1, now(), sha256($3::text::bytea) WHERE $2::uuid IS NOT NULL"},
-	"audit_export_cursors": {"org_id", "INSERT INTO audit_export_cursors (org_id, sink, last_at, last_id) SELECT $1, 'pulsusdb', now(), $2 WHERE $3::text IS NOT NULL"},
+	"audit_export_cursors": {"org_id", "INSERT INTO audit_export_cursors (org_id, sink, last_at, last_id, from_at) SELECT $1, 'pulsusdb', now(), $2, now() WHERE $3::text IS NOT NULL"},
 	"annotations":          {"org_id", "INSERT INTO annotations (org_id, id, at, kind, text, author_kind) VALUES ($1, $2, now(), 'deploy', $3, 'local')"},
 	// The alert rule store (#524 Part A).
 	"alert_rules":                  {"org_id", "INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard) SELECT $1, $2, $3, f.id, $2, $3, 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1"},

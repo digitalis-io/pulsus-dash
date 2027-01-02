@@ -25,14 +25,15 @@ type AuditCopyFault string
 
 // The faults.
 const (
-	AuditCopyAway    AuditCopyFault = "away"    // it can't be reached
-	AuditCopySlow    AuditCopyFault = "slow"    // it doesn't answer in time
-	AuditCopyBusy    AuditCopyFault = "busy"    // it says that it has too much to do, or a fault
-	AuditCopyDenied  AuditCopyFault = "denied"  // it refuses the credentials
-	AuditCopyAddress AuditCopyFault = "address" // what answers isn't a PulsusDB that takes log lines
-	AuditCopyRefused AuditCopyFault = "refused" // it refuses the lines
-	AuditCopyMask    AuditCopyFault = "mask"    // an entry can't be masked
-	AuditCopyOther   AuditCopyFault = "other"   // the fault is on this side
+	AuditCopyAway        AuditCopyFault = "away"        // it can't be reached
+	AuditCopyCertificate AuditCopyFault = "certificate" // its certificate isn't trusted
+	AuditCopySlow        AuditCopyFault = "slow"        // it doesn't answer in time
+	AuditCopyBusy        AuditCopyFault = "busy"        // it says that it has too much to do, or a fault
+	AuditCopyDenied      AuditCopyFault = "denied"      // it refuses the credentials
+	AuditCopyAddress     AuditCopyFault = "address"     // what answers isn't a PulsusDB that takes log lines
+	AuditCopyRefused     AuditCopyFault = "refused"     // it refuses the lines
+	AuditCopyMask        AuditCopyFault = "mask"        // an entry can't be masked
+	AuditCopyOther       AuditCopyFault = "other"       // the fault is on this side
 )
 
 // auditCopyFaults are the errors that the copy's sender and pushto give, by how they begin; the first that fits counts.

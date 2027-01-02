@@ -57,6 +57,8 @@ const (
 	LimitsPendingAfter = 10 * time.Minute
 	// AuditCopyAfter is how long the copy of the audit log may wait before audit_copy_behind pages (ENT-019).
 	AuditCopyAfter = time.Hour
+	// AuditCopyStands is how long this server must have seen it stand still besides: what is old may be on its way, as after a start. No wait of the copy's own takes longer.
+	AuditCopyStands = 20 * time.Minute
 )
 
 // The alert states. StateMaybeFiring is a receiver state only: a firing whose job's outcome is
@@ -143,10 +145,12 @@ type OrgInput struct {
 	Copy CopyInput
 }
 
-// CopyInput is since when the copy of the audit log waits (zero: it doesn't), and why ("": nobody knows).
+// CopyInput is since when the copy of the audit log waits (zero: it doesn't), and why ("": nobody knows). Stands is that this server has seen it do so for long enough with its mark at the same entry, and
+// Moved that the mark is another one than at the look before.
 type CopyInput struct {
-	Since time.Time
-	Why   core.AuditCopyFault
+	Since         time.Time
+	Why           core.AuditCopyFault
+	Stands, Moved bool
 }
 
 // LimitsInput is the deployment's rate-limit activation as the snapshot saw it (#633): its state

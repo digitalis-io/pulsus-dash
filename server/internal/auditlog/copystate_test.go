@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -29,6 +31,9 @@ func TestAuditCopyFaults(t *testing.T) {
 		_, _ = w.Write([]byte("x"))
 	}))
 	defer cut.Close()
+	strange := httptest.NewTLSServer(http.NotFoundHandler())
+	strange.Config.ErrorLog = log.New(io.Discard, "", 0)
+	defer strange.Close()
 	broken := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
 	defer broken.Close()
 	send := func(url string, answer pulsusfake.LogsAnswer) error {
@@ -48,14 +53,15 @@ func TestAuditCopyFaults(t *testing.T) {
 	var a pulsusfake.LogsAnswer
 	of := func(status int) error { return send(srv.URL, pulsusfake.LogsAnswer{Status: status}) }
 	for want, errs := range map[core.AuditCopyFault][]error{
-		core.AuditCopyAway:    {send(gone.URL, a), send(cut.URL, a), send(broken.URL, a), send("http://made-up.invalid", a)},
-		core.AuditCopySlow:    {send(srv.URL, pulsusfake.LogsAnswer{Hang: true})},
-		core.AuditCopyBusy:    {of(408), of(429), of(500), of(503)},
-		core.AuditCopyDenied:  {of(401), of(403)},
-		core.AuditCopyAddress: {of(307), of(404), of(405), of(415), send(page.URL, a)},
-		core.AuditCopyRefused: {of(400), of(413), of(422), send(srv.URL, pulsusfake.LogsAnswer{Rejected: 1})},
-		core.AuditCopyMask:    {errCopyMask(time.UnixMicro(1798362000123456))},
-		core.AuditCopyOther:   {errors.New("store: audit copy: ERROR: made up (SQLSTATE 57014)"), fmt.Errorf("auditlog: %w", core.ErrAuditSlow)},
+		core.AuditCopyAway:        {send(gone.URL, a), send(cut.URL, a), send(broken.URL, a), send("http://made-up.invalid", a)},
+		core.AuditCopyCertificate: {send(strange.URL, a)},
+		core.AuditCopySlow:        {send(srv.URL, pulsusfake.LogsAnswer{Hang: true})},
+		core.AuditCopyBusy:        {of(408), of(429), of(500), of(503)},
+		core.AuditCopyDenied:      {of(401), of(403)},
+		core.AuditCopyAddress:     {of(307), of(404), of(405), of(415), send(page.URL, a)},
+		core.AuditCopyRefused:     {of(400), of(413), of(422), send(srv.URL, pulsusfake.LogsAnswer{Rejected: 1})},
+		core.AuditCopyMask:        {errCopyMask(time.UnixMicro(1798362000123456))},
+		core.AuditCopyOther:       {errors.New("store: audit copy: ERROR: made up (SQLSTATE 57014)"), fmt.Errorf("auditlog: %w", core.ErrAuditSlow)},
 	} {
 		for _, err := range errs {
 			if got := core.AuditCopyFaultOf(err.Error()); got != want {

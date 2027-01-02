@@ -52,6 +52,8 @@ type Options struct {
 	HostLimits bool
 	// AuditCopy is audit_copy.enabled: the bootstrap organisation, whose log is copied, is paged audit_copy_behind.
 	AuditCopy bool
+	// AuditCopyStands replaces the constant of that name (0: that).
+	AuditCopyStands time.Duration
 	// Every is the pass interval (0: Every); MinRevisit the skip window of an organisation another
 	// replica checked (0: MinRevisit).
 	Every, MinRevisit time.Duration

@@ -34,11 +34,6 @@ const waiting = { count: 1, since: '2026-11-18T09:12:00Z' };
 
 describe('unit:audit-copy-line-page', () => {
   it.each<[string, AuditCopy, string | RegExp]>([
-    [
-      'off',
-      { on: false },
-      'Entries can be copied to your logs too: see docs/operations/audit-copy.md.',
-    ],
     ['begun', { on: true }, 'Each new entry is copied to PulsusDB. There was none yet.'],
     [
       'all sent',
@@ -51,14 +46,36 @@ describe('unit:audit-copy-line-page', () => {
       /^1 entry waits, of 18 Nov 2026, \d\d:12\. Copied to PulsusDB up to the entry of 18 Nov 2026, \d\d:00\.$/,
     ],
     [
+      'on its way, some skipped',
+      { on: true, copiedTo: at, waiting, skipped: 1 },
+      /^1 entry waits, of 18 Nov 2026, \d\d:12\. None waits up to the entry of 18 Nov 2026, \d\d:00\. 1 entry was never copied/,
+    ],
+    [
       'some skipped',
       { on: true, copiedTo: at, skipped: 1200 },
-      /\d\d:00\. 1,200 entries were never copied: they were too old, or PulsusDB refused them\. Nothing is missing here\. The server’s log says which, and why\.$/,
+      /^No entry waits to be copied to PulsusDB\. The newest is of 18 Nov 2026, \d\d:00\. 1,200 entries were never copied: they were too old, or PulsusDB refused them\. Nothing is missing here\. The server’s log says which, and why\.$/,
     ],
   ])('%s: one quiet line', async (_, c, line) => {
     await open(c);
     expect(await screen.findByText(line)).toBeVisible();
     expect(screen.queryByText(/Not copied/)).toBeNull();
+  });
+
+  it('says nothing at all while the copy is off', async () => {
+    const { copy, answers, user } = await open({ on: true, copiedTo: at });
+    await screen.findByText(/^Everything is copied/);
+    const before = copy.mock.calls.length;
+    answers({ on: false });
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(copy.mock.calls.length).toBeGreaterThan(before);
+      expect(screen.queryByText(/cop(y|ied)/i)).toBeNull();
+    });
+  });
+
+  it('says that the certificate isn’t trusted', async () => {
+    await open({ on: true, failingSince: at, reason: 'certificate' });
+    expect(await screen.findByText(/: its certificate isn’t trusted\.$/)).toBeVisible();
   });
 
   it('says since when it fails, why, what to do and how many wait; and no more of it once it goes on', async () => {

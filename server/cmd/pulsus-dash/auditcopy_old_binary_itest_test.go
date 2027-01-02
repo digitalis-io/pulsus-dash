@@ -75,13 +75,13 @@ func TestAuditCopyBehindOldBinary(t *testing.T) {
 				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"`+rc.URL+`/fb"}}}]}`)); code != 201 {
 				t.Fatalf("the fallback: %d %s", code, b)
 			}
-			storetest.Exec(t, db.SuperURL, "INSERT INTO audit_export_cursors (org_id, sink, last_at, failing_since) VALUES ($1, 'pulsusdb', '-infinity', now() - interval '2 hours')", org)
+			storetest.Exec(t, db.SuperURL, "INSERT INTO audit_export_cursors (org_id, sink, last_at, from_at, failing_since) VALUES ($1, 'pulsusdb', '-infinity', '-infinity', now() - interval '2 hours')", org)
 			app, err := store.Open(itestCtx(t), db.AppURL, 4)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer app.Close()
-			w, err := watchdog.New(watchdog.Options{DB: app, Bootstrap: core.OrgID(uuid.MustParse(org)), DeliveryEnabled: true, AuditCopy: true, MinRevisit: time.Nanosecond, Registerer: prometheus.NewRegistry()})
+			w, err := watchdog.New(watchdog.Options{DB: app, Bootstrap: core.OrgID(uuid.MustParse(org)), DeliveryEnabled: true, AuditCopy: true, AuditCopyStands: time.Nanosecond, MinRevisit: time.Nanosecond, Registerer: prometheus.NewRegistry()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,10 +90,11 @@ func TestAuditCopyBehindOldBinary(t *testing.T) {
 				if err := w.Pass(itestCtx(t)); err != nil {
 					t.Fatal(err)
 				}
-				if got := storetest.QueryString(t, db.SuperURL, "SELECT string_agg(episode || ' ' || state, ', ' ORDER BY episode) FROM pipeline_alerts WHERE kind = 'audit_copy_behind'"); got != want {
+				if got := storetest.QueryString(t, db.SuperURL, "SELECT coalesce(string_agg(episode || ' ' || state, ', ' ORDER BY episode), '') FROM pipeline_alerts WHERE kind = 'audit_copy_behind'"); got != want {
 					t.Errorf("the warning is %q, want %q", got, want)
 				}
 			}
+			ours("") // the first look
 			ours("1 firing")
 			at := storetest.QueryString(t, db.SuperURL, "SELECT checked_at::text FROM pipeline_notify_state")
 			if p := rc.Wait(t, 1, 60*time.Second)[0]; !strings.Contains(string(p.Body), `"pulsus_meta":"audit_copy_behind"`) {
