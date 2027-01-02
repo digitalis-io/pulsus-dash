@@ -28,6 +28,8 @@ export interface Tier {
   readonly goldens: boolean;
   /** Of 255, how far a channel may be off the native renderer's (`compareNative`). Measured: 5 on a GPU, 12 on SwiftShader. */
   readonly rounding: number;
+  /** How many pixels may be off by more: an edge that falls the other way. Measured: 1 on SwiftShader, none on a GPU. */
+  readonly strays: number;
   /** Draws at a screen's pace, so that times are held to their limits; SwiftShader only prints them. */
   readonly isPaced: boolean;
   /** `<html data-dash-mode>`: the shared-memory engine or the single-thread one (plan #68 C2d2). */
@@ -42,6 +44,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     adapter: /llvmpipe/,
     goldens: true,
     rounding: 0,
+    strays: 0,
     isPaced: true,
     mode: 'mt',
   },
@@ -52,6 +55,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     adapter: /swiftshader/i,
     goldens: false,
     rounding: 16,
+    strays: 4,
     isPaced: false,
     mode: 'mt',
   },
@@ -63,6 +67,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     adapter: REAL_ADAPTER,
     goldens: false,
     rounding: 8,
+    strays: 0,
     isPaced: true,
     mode: 'mt',
   },
@@ -111,7 +116,7 @@ export async function leg(info: TestInfo, body: () => Promise<void>): Promise<vo
  * A browser picture against the native renderer's of the same page. On lavapipe, which both draw on, by
  * mean ꟻLIP ≤ 0.001 and no 8 × 8 tile above 0.05. Another rasteriser rounds its blends otherwise, over
  * whole areas where pixels lie on each other, which a mean adds up (0.022 at most on the GPU measured):
- * there each pixel counts, and none may be off by more than the tier's `rounding` in any channel.
+ * there each pixel counts, and none but the tier's `strays` may be off by more than its `rounding` in any channel.
  */
 export function compareNative(
   tier: Tier,
@@ -122,10 +127,16 @@ export function compareNative(
   const [a, b] = [want, got].map((p) => decodePng(readFileSync(p)));
   if (a === undefined || b === undefined || a.w !== b.w || a.h !== b.h)
     return { code: 1, out: 'another size' };
-  let most = 0;
-  for (let i = 0; i < a.px.length; i++)
-    if (i % 4 !== 3) most = Math.max(most, Math.abs((a.px[i] ?? 0) - (b.px[i] ?? 0)));
-  return { code: most <= tier.rounding ? 0 : 1, out: `largest channel difference ${String(most)}` };
+  let [most, strays] = [0, 0];
+  for (let i = 0; i < a.px.length; i += 4) {
+    const d = Math.max(...[0, 1, 2].map((c) => Math.abs((a.px[i + c] ?? 0) - (b.px[i + c] ?? 0))));
+    most = Math.max(most, d);
+    if (d > tier.rounding) strays++;
+  }
+  return {
+    code: strays <= tier.strays ? 0 : 1,
+    out: `largest channel difference ${String(most)}, pixels over ${String(tier.rounding)}: ${String(strays)}`,
+  };
 }
 
 /** The page draws on the tier's adapter. */
