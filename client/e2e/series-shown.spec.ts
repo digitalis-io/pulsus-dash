@@ -59,6 +59,8 @@ test.describe('e2e:series-shown on a board (fake)', () => {
     page,
     request,
   }) => {
+    // What is read ahead of the range has come.
+    await page.waitForLoadState('networkidle');
     const before = asked;
     const lines = panel(page, 'Lines');
     await expect(menuOf(lines)).toHaveText('All 30');

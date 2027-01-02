@@ -1263,7 +1263,8 @@ isolation keeps it. The PromQL page sets `single` on its lines, bars and heatmap
   labels, and the copy hint. The labels come from the frame's data, not from the row's name: `facts` holds, once per
   `FrameData`, each key's labels and the names whose values differ. Those come first (`pod`, `container`, `namespace`,
   `instance`, then by name), then the shared ones in `text-muted`; `id`, `image`, `name` and `uid` over 40 characters, or
-  a path, last. Values lose their middle over 72 characters, those four over 40, and take two rows at most. The values window
+  a path, last. Values lose their middle over 72 characters, those four over 40, and never their end, which may be all that tells two
+  pods apart: they wrap, and where the card has no room for all rows, whole labels are left out (`fitLabels`). The values window
   (**C**) has the same order (`DetailLabel.key`). The head is what stands round the label set in the row's name (the query's letter, `1d earlier`) and
   the metric when metrics differ or there is a letter; a legend's own name stays as it is.
 - **Pairs.** `TooltipSpec.pairs` (key to key, both ways) names a line's own line of another time; its value is a row.

@@ -3,6 +3,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { RangeRequest } from '../../../api/types';
 import { StubApi } from '../../../api/StubApi';
+import type { RangeResult } from '../../../data/decode';
 import { ready, url } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import { renderApp } from '../../../test/renderApp';
@@ -18,13 +19,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function open(address: string) {
+async function open(
+  address: string,
+  given: (a: RangeResult, r: RangeRequest) => RangeResult = (a) => a,
+) {
   const api = new StubApi();
   const asked: RangeRequest[] = [];
   const real = api.queryRange.bind(api);
-  vi.spyOn(api, 'queryRange').mockImplementation((t, r, signal) => {
+  vi.spyOn(api, 'queryRange').mockImplementation(async (t, r, signal) => {
     asked.push(r);
-    return real(t, r, signal);
+    return given(await real(t, r, signal), r);
   });
   const app = renderApp(address, { api });
   await ready();
@@ -118,4 +122,29 @@ it('a heatmap and a stat have no such choice', async () => {
     expect(p.asked.at(-1)?.top?.k).toBe(50);
   });
   expect(screen.queryByRole('button', { name: /^Series shown/ })).toBeNull();
+});
+
+it('a top of the query is the same button: how many of it show, and by what it is chosen', async () => {
+  const p = await open(url('topk(3, stub_metric)'), (a, r) => ({
+    ...a,
+    planned: {
+      ...a.planned,
+      rank: { applied: true, op: 'topk', k: 3, grouped: false, by: r.rank ?? 'mean' },
+    },
+  }));
+  const button = await menu('Top 3 by average');
+  expect(screen.queryByRole('button', { name: /^Lines kept/ })).toBeNull();
+  await p.user.click(button);
+  const all = (await screen.findAllByRole('menuitemradio')).map((x) => x.textContent);
+  expect(all.slice(4, 8)).toEqual([
+    'All that the query gives',
+    'Range',
+    'by average',
+    'by highest value',
+  ]);
+  await p.user.click(screen.getByRole('menuitemradio', { name: 'by highest value' }));
+  await menu('Top 3 by highest value');
+  await p.user.click(await menu('Top 3 by highest value'));
+  await p.user.click(await screen.findByRole('menuitemradio', { name: 'Range' }));
+  await menu('Range of 3');
 });

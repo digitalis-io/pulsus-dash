@@ -106,6 +106,7 @@ import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
 import { FieldActions } from '../logs/FieldActions';
 import { QueryStatus, statusView } from '../QueryStatus';
+import { rankChoice } from '../RankMenu';
 import { ResultCard } from '../ResultCard';
 import { MetricTiles } from './MetricTiles';
 import { EarlierNote, type Beside } from './PageLines';
@@ -687,6 +688,14 @@ function PromView(): JSX.Element {
   const counts = seriesCounts(outcomes);
   // Without a choice made, more than so many are cut, and of fewer all show.
   const choices = choicesOf(vis);
+  const mainText = queries[main]?.text ?? '';
+  const ownTop = rankChoice({
+    kind: params.vis,
+    text: mainText,
+    value: params.rank,
+    planned: shown?.text === mainText ? shown.planned.rank : undefined,
+    onChange: onRank,
+  });
   const shownMenu = choices.length > 0 && counts.n > 1 && (
     <ShownMenu
       value={params.shown !== undefined || counts.isCut ? howMany : 'all'}
@@ -696,6 +705,7 @@ function PromView(): JSX.Element {
       each={outcomes.length > 1}
       by={cutOf(drawnQueries[at])?.by ?? topBy(params.vis, params.rank)}
       choices={choices}
+      {...(ownTop ?? {})}
       onChange={onShown}
     />
   );

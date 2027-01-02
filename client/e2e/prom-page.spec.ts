@@ -177,6 +177,53 @@ test.describe('e2e:prom-page', () => {
       expect(seen).toBeGreaterThan(4);
     });
 
+  for (const [width, height] of [
+    [1440, 900],
+    [360, 640],
+  ] as const)
+    test(`pods that differ in their last letter only are told apart in the tooltip, ${String(width)} × ${String(height)}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, PAGE('demo', 'stub_labels'));
+      const frame = ready(page);
+      await expect(frame).toBeVisible();
+      await frame.evaluate((el) => {
+        el.scrollIntoView({ block: 'center' });
+      });
+      const box = await frame.boundingBox();
+      if (box === null) throw new Error('no chart');
+      const pod = page.locator('[data-chart-tooltip] [data-label-row="own"]:not([hidden])').first();
+      /** The value where all rows that it needs are drawn, as a copy of it has them; else that it was cut. */
+      const visible = () =>
+        pod
+          .locator('span')
+          .last()
+          .evaluate((cell) => {
+            const { width, height } = cell.getBoundingClientRect();
+            const copy = document.createElement('div');
+            copy.textContent = cell.textContent;
+            copy.style.cssText = `position: absolute; overflow-wrap: anywhere; width: ${String(width)}px`;
+            copy.style.font = getComputedStyle(cell).font;
+            cell.parentElement?.append(copy);
+            const needs = copy.getBoundingClientRect().height;
+            copy.remove();
+            return Math.abs(height - needs) < 1 ? cell.textContent : 'cut';
+          });
+      const whole = new Set<string>();
+      const seen = new Set<string>();
+      for (let fy = 0.05; fy < 0.95; fy += 0.05) {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height * fy);
+        await page.waitForTimeout(100);
+        if (!(await pod.isVisible())) continue;
+        whole.add((await pod.locator('span').last().textContent()) ?? '');
+        seen.add(await visible());
+      }
+      expect(whole.size).toBeGreaterThan(1);
+      expect([...seen].sort()).toEqual([...whole].sort());
+      for (const text of seen) expect(text).toMatch(/^payments-[^…]*-x2k9\d$/);
+    });
+
   test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({
     page,
   }) => {

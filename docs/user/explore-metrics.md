@@ -224,7 +224,7 @@ in `_total` are rated and a warning says so under **Warnings**.
 
 `topk(k, …)` and `bottomk(k, …)` pick one set of series over the whole time range, as on boards
 ([Top-k over the range](boards.md#top-k-over-the-range)), when the chart is Auto, a line, bars, a
-heatmap or a state timeline. The menu over the chart says which are kept, such as **Top 5 by average**. Choose **by highest value**, **by 95th percentile** or
+heatmap or a state timeline. The button over the chart says which are kept, such as **Top 5 by average**; its menu has [how many show](#how-many-series-show) too. Choose **by highest value**, **by 95th percentile** or
 **by latest value** to keep others, or **chosen anew at each moment** for what the language itself does: many more lines then come and go. The address keeps the choice (`&rank=max`).
 **Top at each moment** without a menu means that they can't be kept for this query; point at it for the reason. Pointing at the number of series shows what was sent to the data source. A stat, bar chart or pie runs the
 query as written.

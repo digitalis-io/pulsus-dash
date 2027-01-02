@@ -3,7 +3,7 @@
  * is shown, and of how many.
  */
 import type { JSX } from 'react';
-import { MenuTrigger } from 'react-aria-components';
+import { MenuTrigger, type Selection } from 'react-aria-components';
 import type { RankStat } from '../boards/rank';
 import { mostOf, SHOWN, type Shown } from '../boards/shown';
 import { tp } from '../boards/t';
@@ -11,7 +11,7 @@ import { MAX_SERIES } from '../engine/canvas2d/limits';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';
-import { Menu, MenuItem } from '../kit/Menu';
+import { Menu, MenuItem, MenuSection } from '../kit/Menu';
 import { Popover } from '../kit/Popover';
 import styles from './ShownMenu.module.css';
 
@@ -33,6 +33,13 @@ export interface ShownMenuProps {
   readonly title?: string;
   /** What the query itself chooses, in words: what `all` is then. Empty or absent: it gives all there are. */
   readonly note?: string;
+  /** By what that choice of the query is made, where that can be changed: in the same menu. */
+  readonly ranks?: {
+    readonly title: string;
+    readonly value: string;
+    readonly options: readonly { readonly id: string; readonly label: string }[];
+    readonly onChange: (id: string) => void;
+  };
   readonly onChange: (v: Shown) => void;
 }
 
@@ -45,7 +52,7 @@ export function shownNumber(p: Pick<ShownMenuProps, 'n' | 'drawn' | 'atLeast'>):
   return p.n <= p.drawn ? tp('shown.many') : tp('shown.atLeast', { n: all });
 }
 
-type Said = Omit<ShownMenuProps, 'onChange' | 'title' | 'choices' | 'note'>;
+type Said = Omit<ShownMenuProps, 'onChange' | 'title' | 'choices' | 'note' | 'ranks'>;
 
 /** "Top 50 of 412" and "by average"; "All 30", "500 of 1,200", "Range of 412" and nothing more. */
 export function shownWords(p: Said): readonly [what: string, by: string] {
@@ -64,7 +71,7 @@ export function shownWords(p: Said): readonly [what: string, by: string] {
 }
 
 export function ShownMenu(p: ShownMenuProps): JSX.Element {
-  const { note = '' } = p;
+  const { note = '', ranks } = p;
   const isOwn = note !== '' && p.value === 'all';
   const [what, by] = isOwn ? ['', note] : shownWords(p);
   const words = [what, by].filter((x) => x !== '').join(' ');
@@ -72,6 +79,19 @@ export function ShownMenu(p: ShownMenuProps): JSX.Element {
     p.title === undefined
       ? tp('shown.name', { words })
       : tp('shown.name.of', { words, title: p.title });
+  const choice = {
+    selectionMode: 'single',
+    selectedKeys: [p.value],
+    onSelectionChange: (keys: Selection) => {
+      const v = SHOWN.find((x) => keys !== 'all' && keys.has(x));
+      if (v !== undefined && v !== p.value) p.onChange(v);
+    },
+  } as const;
+  const items = (p.choices ?? SHOWN).map((v) => (
+    <MenuItem key={v} id={v}>
+      {tp(v === 'all' && note !== '' ? 'shown.item.all.query' : `shown.item.${v}`)}
+    </MenuItem>
+  ));
   return (
     <MenuTrigger>
       <Button
@@ -92,21 +112,32 @@ export function ShownMenu(p: ShownMenuProps): JSX.Element {
         <Icon name="chevron-down" />
       </Button>
       <Popover placement="bottom end">
-        <Menu
-          aria-label={tp('shown.title')}
-          selectionMode="single"
-          selectedKeys={[p.value]}
-          onAction={(id) => {
-            const v = SHOWN.find((x) => x === id);
-            if (v !== undefined && v !== p.value) p.onChange(v);
-          }}
-        >
-          {(p.choices ?? SHOWN).map((v) => (
-            <MenuItem key={v} id={v}>
-              {tp(v === 'all' && note !== '' ? 'shown.item.all.query' : `shown.item.${v}`)}
-            </MenuItem>
-          ))}
-        </Menu>
+        {ranks === undefined ? (
+          <Menu aria-label={tp('shown.title')} {...choice}>
+            {items}
+          </Menu>
+        ) : (
+          <Menu aria-label={tp('shown.title')}>
+            <MenuSection title={tp('shown.title')} {...choice}>
+              {items}
+            </MenuSection>
+            <MenuSection
+              title={ranks.title}
+              selectionMode="single"
+              selectedKeys={[ranks.value]}
+              onSelectionChange={(keys) => {
+                const o = ranks.options.find((x) => keys !== 'all' && keys.has(x.id));
+                if (o !== undefined && o.id !== ranks.value) ranks.onChange(o.id);
+              }}
+            >
+              {ranks.options.map((o) => (
+                <MenuItem key={o.id} id={o.id}>
+                  {o.label}
+                </MenuItem>
+              ))}
+            </MenuSection>
+          </Menu>
+        )}
       </Popover>
     </MenuTrigger>
   );

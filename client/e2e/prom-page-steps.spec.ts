@@ -167,12 +167,12 @@ test.describe('e2e:prom-page-steps', () => {
 
   test('which lines a top keeps is one small menu in the header of the chart', async ({ page }) => {
     await open(page, PAGE('demo', `topk(3, rate(http_requests_total${W}))`));
-    const menu = page.getByRole('button', { name: /^Lines kept: / });
+    const menu = page.getByRole('button', { name: /^Series shown: / });
     await expect(menu).toBeVisible();
     const kind = page.getByRole('button', { name: /^Kind of chart/ });
     expect((await menu.boundingBox())?.height).toBe((await kind.boundingBox())?.height);
     await page.setViewportSize({ width: 390, height: 844 });
-    const words = menu.locator('b');
+    const words = menu.locator('span').first();
     await expect.poll(() => words.evaluate((x) => x.scrollWidth - x.clientWidth)).toBeLessThan(2);
     await page.setViewportSize({ width: 1440, height: 900 });
     await menu.click();

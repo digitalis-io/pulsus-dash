@@ -6,6 +6,7 @@
 import type { JSX } from 'react';
 import { Focusable, MenuTrigger } from 'react-aria-components';
 import { mayRank, RANK_BY, rankedKind, type PlannedRank, type RankBy } from '../../boards/rank';
+import type { ShownMenuProps } from '../../charts/ShownMenu';
 import type { PlannedTop } from '../../data/decode';
 import { count, tq } from '../../i18n/messages.promPage';
 import { Button } from '../../kit/Button';
@@ -57,6 +58,30 @@ function wordsOf(p: RankMenuProps): string {
   });
 }
 
+/**
+ * Of a text that chooses a top itself: the words for it and what can be chosen, for the menu of how many series show; null:
+ * there is none, or the server can't rank it.
+ */
+export function rankChoice(p: Omit<RankMenuProps, 'top' | 'isSaid'>): {
+  readonly note: string;
+  readonly ranks: NonNullable<ShownMenuProps['ranks']>;
+} | null {
+  if (!rankedKind(p.kind) || !mayRank(p.text)) return null;
+  if (p.value !== 'step' && p.planned?.applied === false) return null;
+  return {
+    note: wordsOf(p),
+    ranks: {
+      title: tq('rank.title'),
+      value: p.value,
+      options: RANK_BY.map((by) => ({ id: by, label: tq(`rank.by.${by}`) })),
+      onChange: (id) => {
+        const by = RANK_BY.find((x) => x === id);
+        if (by !== undefined) p.onChange(by);
+      },
+    },
+  };
+}
+
 export function RankMenu(given: RankMenuProps): JSX.Element | null {
   const isOwn = rankedKind(given.kind) && mayRank(given.text);
   const { top } = given;
@@ -93,13 +118,14 @@ export function RankMenu(given: RankMenuProps): JSX.Element | null {
     );
   }
   const words = wordsOf(p);
+  const isSaid = given.isSaid === true;
   if (!isOwn)
-    return given.isSaid === true ? null : (
+    return isSaid ? null : (
       <span className={cx(styles['outcome'])} data-rank-note="">
         {words}
       </span>
     );
-  const menu = (
+  const menu = isSaid ? null : (
     <MenuTrigger>
       <Button
         variant="ghost"
