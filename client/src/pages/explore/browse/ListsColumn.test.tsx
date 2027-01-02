@@ -1,10 +1,13 @@
 /** `unit:lists-width` (SRF-093): the lists of the query pages are as wide as somebody makes them, one width for all pages. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { ListsColumn } from './ListsColumn';
 import { ListSection } from './ListSection';
 import { forgetListsWidth, LISTS_KEY, LISTS_USUAL, widthOfLists } from './listsWidth';
 
+/** The width of the page, where it says one. */
+let page = 0;
 let isNarrow = false;
 vi.mock('../../../explore/query/useNarrow', () => ({ useNarrow: () => isNarrow }));
 
@@ -19,10 +22,12 @@ beforeEach(() => {
   localStorage.clear();
   forgetListsWidth();
   isNarrow = false;
+  page = 0;
+  installResizeObserver();
   whole = {};
   HTMLElement.prototype.setPointerCapture = vi.fn();
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
-    return isName(this) ? 100 : 0;
+    return isName(this) ? 100 : this.hasAttribute('data-page') ? page : 0;
   });
   vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
     return isName(this) ? 100 + cutOf(this) : 0;
@@ -33,6 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   delete (HTMLElement.prototype as Partial<HTMLElement>).setPointerCapture;
 });
 
@@ -140,6 +146,26 @@ describe('unit:lists-width', () => {
     whole = { long: 500 };
     await redraw();
     expect(width()).toBe(424);
+  });
+
+  it('the edge ends at half of the page, its keys begin there, and the width that was kept stays', () => {
+    page = 900;
+    localStorage.setItem(LISTS_KEY, '{"own":600,"fit":null}');
+    forgetListsWidth();
+    render(
+      <div data-page="">
+        <ListsColumn label="Fields">
+          <i />
+        </ListsColumn>
+      </div>,
+    );
+    expect(edge()).toHaveAttribute('aria-valuemax', '450');
+    expect(width()).toBe(450);
+    expect(kept()).toEqual({ own: 600, fit: null });
+    fireEvent.keyDown(edge(), { key: 'ArrowLeft' });
+    expect(width()).toBe(442);
+    fireEvent.keyDown(edge(), { key: 'End' });
+    expect(kept()).toEqual({ own: 450, fit: null });
   });
 
   it('in the sheet of a narrow window there is no button', () => {

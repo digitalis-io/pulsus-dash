@@ -3,7 +3,7 @@
  * button in the first head, a double click on the edge or Enter show every name whole. While they are whole, the column gets
  * wider for longer names that come into sight, and never narrower by itself. The results keep half of the page.
  */
-import { useEffect, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { t } from '../../../i18n/t';
 import { cx } from '../../../kit/cx';
 import { WidthEdge } from '../../../kit/WidthEdge';
@@ -26,10 +26,29 @@ export function ListsColumn(p: {
   const lists = useRef<HTMLElement>(null);
   const isWhole = width.fit !== null;
   const shown = shownWidth(width);
+  /** Half of the page, which the style holds them to: the edge says so, and its keys begin there. */
+  const [half, setHalf] = useState(WIDTH_MAX);
+  const most = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, half));
+  const held = (px: number) => clampWidth(Math.min(px, most));
 
   useLayoutEffect(() => {
     lists.current?.style.setProperty('--lists-width', String(shown));
   }, [shown]);
+
+  useLayoutEffect(() => {
+    const page = lists.current?.parentElement;
+    if (page == null) return undefined;
+    const measure = (): void => {
+      // Nothing is laid out yet, or ever: then there is no such limit.
+      if (page.clientWidth > 0) setHalf(Math.floor(page.clientWidth / 2));
+    };
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(page);
+    return () => {
+      sizes.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     const el = lists.current;
@@ -57,15 +76,15 @@ export function ListsColumn(p: {
       <WidthEdge
         isBeside
         label={t('explore.listsWidth')}
-        value={shown}
+        value={Math.min(shown, most)}
         min={WIDTH_MIN}
-        max={WIDTH_MAX}
+        max={most}
         of={(e) => e.closest('aside')}
         onSwitch={() => {
           switchNames(lists.current);
         }}
         onDrag={(px) => {
-          setListsWidth({ own: clampWidth(px), fit: null }, false);
+          setListsWidth({ own: held(px), fit: null }, false);
         }}
         onDrop={(px) => {
           // Where the last move left it: the pointer itself is a little beside the edge.
@@ -73,7 +92,7 @@ export function ListsColumn(p: {
         }}
         onCancel={forgetListsWidth}
         onKey={(px) => {
-          setListsWidth({ own: clampWidth(px), fit: null });
+          setListsWidth({ own: held(px), fit: null });
         }}
       />
     </aside>

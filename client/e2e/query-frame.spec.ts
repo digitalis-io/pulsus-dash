@@ -127,11 +127,17 @@ test.describe('e2e:query-frame', () => {
     await page.keyboard.press('Home');
     await expect.poll(wide).toBe(180);
     await page.keyboard.press('End');
-    await expect.poll(wide).toBe(640);
-    // In less room the results keep half of it, and where the lists are a sheet there is no edge.
+    // The results keep half of it. The keys go on from there, not from a width that doesn't show.
+    const half = async () =>
+      Math.floor(((await page.locator('[data-query]').boundingBox())?.width ?? 0) / 2);
+    const widest = await half();
+    expect(widest).toBeLessThan(640);
+    await expect.poll(wide).toBe(widest);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(wide).toBe(widest - 8);
+    // Where the lists are a sheet there is no edge.
     await page.setViewportSize({ width: 1100, height: 900 });
-    const half = (await page.locator('[data-query]').boundingBox())?.width ?? 0;
-    await expect.poll(wide).toBe(Math.round(half / 2));
+    await expect.poll(async () => Math.abs((await wide()) - (await half()))).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width: 900, height: 900 });
     await expect(edge).toHaveCount(0);
     await page.locator('[data-fields-button]').click();
