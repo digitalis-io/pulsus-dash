@@ -58,17 +58,22 @@ export function WidthEdge(p: WidthEdgeProps): JSX.Element {
         const g = grab.current;
         if (g === null) return;
         const px = widthAt(e.currentTarget, e.clientX + g.off);
-        if (g.to === null && Math.round(px) === p.value) return;
+        // Beyond a bound nothing changes, and no drag begins.
+        const held = Math.round(Math.min(p.max, Math.max(p.min, px)));
+        if (g.to === null && held === p.value) return;
+        e.currentTarget.setAttribute('data-dragging', '');
         g.to = px;
         p.onDrag(px);
       }}
       onPointerUp={(e) => {
         const g = grab.current;
         grab.current = null;
+        e.currentTarget.removeAttribute('data-dragging');
         if (g !== null) p.onDrop(g.to === null ? null : widthAt(e.currentTarget, e.clientX));
       }}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
         grab.current = null;
+        e.currentTarget.removeAttribute('data-dragging');
         p.onCancel();
       }}
       onKeyDown={(e) => {

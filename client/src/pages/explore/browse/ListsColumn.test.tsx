@@ -1,10 +1,10 @@
 /** `unit:lists-width` (SRF-093): the lists of the query pages are as wide as somebody makes them, one width for all pages. */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { ListsColumn } from './ListsColumn';
 import { ListSection } from './ListSection';
-import { forgetListsWidth, LISTS_KEY, LISTS_USUAL, widthOfLists } from './listsWidth';
+import { LISTS_KEY, LISTS_USUAL, setListsWidth, widthOfLists } from './listsWidth';
 
 /** The width of the page, where it says one. */
 let page = 0;
@@ -19,8 +19,8 @@ const cutOf = (e: Element) => Math.max(0, (whole[e.textContent] ?? 0) - columnOf
 const isName = (e: Element) => e.hasAttribute('data-name');
 
 beforeEach(() => {
+  setListsWidth({ own: LISTS_USUAL, fit: null });
   localStorage.clear();
-  forgetListsWidth();
   isNarrow = false;
   page = 0;
   installResizeObserver();
@@ -78,13 +78,17 @@ describe('unit:lists-width', () => {
     fireEvent.keyDown(edge(), { key: 'ArrowRight' });
     expect(width()).toBe(344);
     cleanup();
-    // Another page, and the same after a reload.
+    // Another page.
     draw('Metrics');
     expect(width()).toBe(344);
-    cleanup();
-    forgetListsWidth();
-    draw('Fields');
-    expect(width()).toBe(344);
+  });
+
+  it('is there again when the page is opened anew', async () => {
+    localStorage.setItem(LISTS_KEY, '{"own":444,"fit":null}');
+    vi.resetModules();
+    const { useListsWidth } = await import('./listsWidth');
+    const { result } = renderHook(() => useListsWidth());
+    expect(result.current).toEqual({ own: 444, fit: null });
   });
 
   it('dragged, it is kept where the edge was let go, and a drag that is taken away leaves nothing', () => {
@@ -175,8 +179,7 @@ describe('unit:lists-width', () => {
 
   it('the edge ends at half of the page, its keys begin there, and the width that was kept stays', () => {
     page = 900;
-    localStorage.setItem(LISTS_KEY, '{"own":600,"fit":null}');
-    forgetListsWidth();
+    setListsWidth({ own: 600, fit: null });
     render(
       <div data-page="">
         <ListsColumn label="Fields">

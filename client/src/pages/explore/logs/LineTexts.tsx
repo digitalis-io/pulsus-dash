@@ -15,7 +15,6 @@ import {
   type JSX,
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import type { Diagnostic } from '../../../editor/lang/types';
 import type { Edit } from '../../../editor/lang/logql/edit';
@@ -46,6 +45,7 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { Select, type SelectOption } from '../../../kit/Select';
 import { Tip, useTip } from '../browse/Tip';
+import { useAfterPress } from './afterPress';
 import { LineChips } from './LineChips';
 import styles from './LineTexts.module.css';
 
@@ -160,58 +160,18 @@ function faultsIn(ask: LineAsk, row: LineRow | null, isChanged: boolean) {
   return { faults, fault, isEmpty, isBare };
 }
 
-/**
- * Runs what leaving a row does, but while the pointer is down on a chip only once that press is done: another chip would move
- * the one that is pressed away from under it. Presses elsewhere, such as *Save*, need what was typed at once.
- */
-function useAfterPress(chips: RefObject<HTMLElement | null>): (run: () => void) => void {
-  const isDown = useRef(false);
-  useEffect(() => {
-    const down = (e: PointerEvent) => {
-      isDown.current = chips.current?.contains(e.target as Node) === true;
-    };
-    const up = () => {
-      isDown.current = false;
-    };
-    addEventListener('pointerdown', down, true);
-    addEventListener('pointerup', up, true);
-    addEventListener('pointercancel', up, true);
-    return () => {
-      removeEventListener('pointerdown', down, true);
-      removeEventListener('pointerup', up, true);
-      removeEventListener('pointercancel', up, true);
-    };
-  }, [chips]);
-  return (run) => {
-    if (!isDown.current) {
-      run();
-      return;
-    }
-    const ends = new AbortController();
-    const end = () => {
-      ends.abort();
-      // After the click, which comes of the same press.
-      setTimeout(run, 0);
-    };
-    addEventListener('pointerup', end, { signal: ends.signal });
-    addEventListener('pointercancel', end, { signal: ends.signal });
-  };
-}
-
-/** The row that a press on a chip opened, or a choice in the empty row. */
+/** The row that stands in place of the empty one: a press on its chip opened it, or a choice in the empty row. */
 interface Opened {
   readonly id: number;
   /** It was written in the empty row: the focus goes on to the next one. */
   readonly isNew: boolean;
-  /** Its focus is gone: it is there only as long as it can't be folded. */
-  readonly left: boolean;
 }
 
-/** What gets the focus as soon as it is there: a field of a row, the empty row, or a part of a chip. */
-type Want =
-  | 'blank'
-  | { readonly id: number; readonly k: number }
-  | { readonly chip: number; readonly part: 'words' | 'remove' };
+/** Where the focus goes with the next drawing: to a field of a row, the row to write in, or a part of a chip. */
+type Wish =
+  | { readonly to: 'next' }
+  | { readonly to: 'field'; readonly id: number; readonly k: number }
+  | { readonly to: 'words' | 'remove'; readonly id: number };
 
 export function LineTexts(p: LineTextsProps): JSX.Element {
   const { draft, onEdit } = p;
@@ -240,6 +200,8 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
   const items = no === null ? now.items : now.items.filter((i) => !isBlank(i));
   const answer = answerOf(items, p.diagnostics);
   const [opened, setOpened] = useState<Opened | null>(null);
+  /** The row that has the focus, or gets it now. It stays, whatever an answer says of it meanwhile. */
+  const [held, setHeld] = useState<number | null>(null);
   /** It can't be folded: it isn't run as it stands, something in it is wrong, or the source refused it. */
   const isStuck = ({ id, row, draft: typed }: LineItem) =>
     row !== null &&
@@ -247,45 +209,21 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
       answer?.id === id ||
       (row.ask !== null && faultsIn(row.ask, row, row.changed).fault !== null));
   // The one row that is open anyway: what was typed in the empty one is kept until it is back.
-  const isInPlace = (i: LineItem) => i.id === opened?.id && (!opened.left || i.draft !== null);
-  const inPlace = items.find(isInPlace) ?? items.find((i) => i.row === null);
-  const shown = items.filter((i) => i === inPlace || isStuck(i));
+  const inPlace =
+    items.find((i) => i.id === opened?.id && (i.id === held || i.draft !== null)) ??
+    items.find((i) => i.row === null);
+  const shown = items.filter(
+    (i) => i === inPlace || isStuck(i) || (i.row !== null && i.id === held),
+  );
   const root = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLDivElement>(null);
-  const want = useRef<Want | null>(null);
+  const [wish, setWish] = useState<Wish | null>(null);
   /** What a row asked that couldn't be run. */
   const waits = useRef<{ readonly ask: LineAsk; readonly visit: string } | null>(null);
-  /** A row that is going: nothing of it runs any more. */
-  const going = useRef<number | null>(null);
   const { tip, on } = useTip();
 
-  const find = (id: number) => root.current?.querySelector(`[data-line="${String(id)}"]`);
-  useLayoutEffect(() => {
-    if (want.current === null) return;
-    const w = want.current;
-    let to: HTMLElement | null | undefined;
-    if (w === 'blank') to = root.current?.querySelector<HTMLElement>('[data-blank] input');
-    else if ('chip' in w) {
-      const parts = row.current?.querySelectorAll<HTMLElement>(
-        `[data-text-chip="${String(w.chip)}"] button`,
-      );
-      to = parts?.[w.part === 'words' ? 0 : 1];
-    } else {
-      const one = find(w.id);
-      to = one?.querySelectorAll('input')[w.k] ?? one?.querySelector('button');
-    }
-    if (to == null) return;
-    want.current = null;
-    to.focus();
-    // To write on behind what is there.
-    if (to instanceof HTMLInputElement) to.setSelectionRange(to.value.length, to.value.length);
-  });
-
-  // The empty row stays in sight where the rows scroll.
-  const blank = shown.find(isBlank)?.id ?? null;
-  useLayoutEffect(() => {
-    if (blank !== null) show(root.current, `[data-line="${String(blank)}"]`);
-  }, [blank, shown.length]);
+  const hasFocus = (id: number) =>
+    document.activeElement?.closest<HTMLElement>('[data-line]')?.dataset['line'] === String(id);
 
   const setDraft = (id: number, a: LineAsk | null) => {
     setState((s) => ({
@@ -298,7 +236,7 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
   const commit = (i: LineItem, a: LineAsk): boolean => {
     const ran = i.row?.ask ?? null;
     const asks = ready(a, ran, i.row?.changed ?? isNewChanged);
-    if (asks === null || going.current === i.id) return false;
+    if (asks === null) return false;
     const meaning = meaningOfAsk(asks);
     if (patterns.has(meaning) !== (asks.kind === 'pattern')) {
       const next = new Set(patterns);
@@ -311,61 +249,115 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
     if (isDone && meaning === i.row?.meaning) setDraft(i.id, null);
     return isDone;
   };
+
+  // What happens to a row, all in one place. A row is left (`leave`) whenever the focus goes, so each of the others first
+  // settles what it is about: what was typed has run or is gone before the focus moves, and `leave` finds nothing to do.
   const isNewOne = (i: LineItem) => i.row === null || (i.id === opened?.id && opened.isNew);
-  const toBlank = () => {
-    if (no === null) want.current = 'blank';
-    else p.onLeave();
+  const open = (i: LineItem) => {
+    setOpened({ id: i.id, isNew: false });
+    setHeld(i.id);
+    setWish({ to: 'field', id: i.id, k: 0 });
   };
-  /** Folds a row; the focus goes to its chip, or to the next empty row if it was written in that. */
+  /** The focus goes to its chip, or to the next empty row if it was written in that. */
   const fold = (i: LineItem) => {
     setOpened(null);
-    if (isNewOne(i)) toBlank();
-    else want.current = { chip: i.id, part: 'words' };
+    setHeld(null);
+    setWish(isNewOne(i) ? { to: 'next' } : { to: 'words', id: i.id });
   };
-  // What was asked before there was a query to ask it in, unless it has been changed since.
-  const later = useRef<() => void>(() => undefined);
-  useEffect(() => {
-    later.current = () => {
-      const w = waits.current;
-      waits.current = null;
-      if (w === null || w.visit !== p.visit()) return;
-      const i = items.find((x) => x.draft === w.ask);
-      if (i !== undefined) commit(i, w.ask);
-    };
-  });
-  useEffect(() => {
-    later.current();
-  }, [p.place]);
-
-  /** What was typed in a row runs as it is left, and it folds if nothing is wrong. */
-  const leave = useRef<(id: number) => void>(() => undefined);
-  useEffect(() => {
-    leave.current = (id) => {
-      const i = items.find((x) => x.id === id);
-      if (i === undefined || find(id)?.contains(document.activeElement) === true) return;
-      if (i.draft !== null) commit(i, i.draft);
-      setOpened((o) => (o?.id === id ? { ...o, left: true } : o));
-    };
-  });
-  const afterPress = useAfterPress(row);
-
-  /** `next`: what has the focus then; null leaves it. */
-  const remove = (i: LineItem, next: (() => void) | null) => {
-    going.current = i.id;
+  const enter = (i: LineItem, a: LineAsk) => {
+    if (i.draft === null ? i.row !== null && !isStuck(i) : commit(i, a)) fold(i);
+  };
+  /** Another choice runs at once, and the row stays for the next one. */
+  const choose = (i: LineItem, a: LineAsk) => {
+    setOpened({ id: i.id, isNew: isNewOne(i) });
+    setDraft(i.id, a);
+    commit(i, a);
+  };
+  /** `next`: where the focus goes; null leaves it. */
+  const remove = (i: LineItem, next: Wish | null) => {
     if (i.row === null) {
       setState((s) => ({ ...s, items: s.items.filter((x) => x.id !== i.id) }));
     } else {
       setState((s) => ({ ...s, gone: i.id }));
       if (!onEdit({ do: 'remove', at: i.row })) {
         setState(({ rows: of, items: all, next: id }) => ({ rows: of, items: all, next: id }));
-        going.current = null;
         return;
       }
     }
-    // Leaving it runs nothing any more.
-    next?.();
-    going.current = null;
+    if (next !== null) setWish(next);
   };
+  /** Escape: what was typed is gone, and nothing runs. */
+  const discard = (i: LineItem) => {
+    if (i.row === null) {
+      remove(i, { to: 'next' });
+      return;
+    }
+    setDraft(i.id, null);
+    fold(i);
+  };
+  /** The focus is gone from it: what was typed runs, and it folds if nothing is wrong. */
+  const leave = (id: number) => {
+    const i = items.find((x) => x.id === id);
+    if (i === undefined || hasFocus(id)) return;
+    if (i.draft !== null) commit(i, i.draft);
+    setHeld((h) => (h === id ? null : h));
+  };
+  /** There is a query now: what was asked before that runs, unless it has been changed since. */
+  const arrive = () => {
+    const w = waits.current;
+    waits.current = null;
+    if (w === null || w.visit !== p.visit()) return;
+    const i = items.find((x) => x.draft === w.ask);
+    if (i !== undefined && commit(i, w.ask) && hasFocus(i.id) && i.id !== opened?.id) fold(i);
+  };
+  // Of this drawing, and before the focus moves in it.
+  const latest = useRef({ leave, arrive });
+  useLayoutEffect(() => {
+    latest.current = { leave, arrive };
+  });
+  useEffect(() => {
+    latest.current.arrive();
+  }, [p.place]);
+  const afterPress = useAfterPress(row);
+
+  const onNowhere = useRef(p.onLeave);
+  useLayoutEffect(() => {
+    onNowhere.current = p.onLeave;
+  });
+  // Once for each wish: one that can't be met is forgotten, and takes the focus from nobody later.
+  useLayoutEffect(() => {
+    if (wish === null) return;
+    const first = (...all: string[]) => {
+      for (const one of all) {
+        const el = root.current?.querySelector<HTMLElement>(one);
+        if (el != null) return el;
+      }
+      return undefined;
+    };
+    let to: HTMLElement | undefined;
+    if (wish.to === 'next') {
+      to = first('[data-line-new]', '[data-line] input', '[data-line] button');
+      if (to === undefined) onNowhere.current();
+    } else if (wish.to === 'field') {
+      const line = `[data-line="${String(wish.id)}"]`;
+      to =
+        root.current?.querySelectorAll<HTMLElement>(`${line} input`)[wish.k] ??
+        first(`${line} button`);
+    } else {
+      to = row.current?.querySelectorAll<HTMLElement>(
+        `[data-text-chip="${String(wish.id)}"] button`,
+      )[wish.to === 'words' ? 0 : 1];
+    }
+    to?.focus();
+    // To write on behind what is there.
+    if (to instanceof HTMLInputElement) to.setSelectionRange(to.value.length, to.value.length);
+  }, [wish]);
+
+  // The empty row stays in sight where the rows scroll.
+  const blank = shown.find(isBlank)?.id ?? null;
+  useLayoutEffect(() => {
+    if (blank !== null) show(root.current, `[data-line="${String(blank)}"]`);
+  }, [blank, shown.length]);
 
   const isAddress = (i: LineItem) => (i.draft ?? i.row?.ask)?.kind === 'address';
   const isOnlyAddress = items.some(isAddress) && items.every((i) => isBlank(i) || isAddress(i));
@@ -388,24 +380,25 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
           {shown.map((i) => {
             const ask = i.draft ?? i.row?.ask ?? null;
             const words = ask === null ? (i.row?.source ?? '') : askWords(ask);
-            const isOpen = i.id === opened?.id;
             const rest = {
               item: i,
               label: tl('line.row', { k: items.indexOf(i) + 1, n: items.length, words }),
               said: answer?.id === i.id ? answer.message : null,
               onRemove: () => {
-                remove(i, toBlank);
+                remove(i, { to: 'next' });
+              },
+              onHold: () => {
+                setHeld(i.id);
               },
               onLeave: () => {
                 afterPress(() => {
-                  leave.current(i.id);
+                  latest.current.leave(i.id);
                 });
               },
               onBack:
-                i.row !== null && (isOpen || i.draft !== null)
+                i.row === null || i.id === opened?.id || i.draft !== null
                   ? () => {
-                      setDraft(i.id, null);
-                      fold(i);
+                      discard(i);
                     }
                   : null,
             };
@@ -428,12 +421,10 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
                   setDraft(i.id, a);
                 }}
                 onChoice={(a) => {
-                  setOpened({ id: i.id, isNew: isNewOne(i), left: false });
-                  setDraft(i.id, a);
-                  commit(i, a);
+                  choose(i, a);
                 }}
                 onEnter={(a) => {
-                  if (i.draft === null ? i.row !== null : commit(i, a)) fold(i);
+                  enter(i, a);
                 }}
                 onCase={(anyCase) => {
                   keepCase(anyCase);
@@ -445,7 +436,7 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
                   }));
                 }}
                 onField={(at) => {
-                  want.current = { id: i.id, k: at };
+                  setWish({ to: 'field', id: i.id, k: at });
                 }}
               />
             );
@@ -463,23 +454,12 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
           items={ofQuery}
           isOpen={(i) => shown.includes(i)}
           hint={addressHint}
-          onOpen={(i) => {
-            if (!isStuck(i)) setOpened({ id: i.id, isNew: false, left: false });
-            want.current = { id: i.id, k: 0 };
-            // One that is there already is no reason to draw anything.
-            setState((s) => ({ ...s }));
-          }}
+          onOpen={open}
           onRemove={(i, byKey) => {
             const next = ofQuery[ofQuery.indexOf(i) + 1];
             remove(
               i,
-              !byKey
-                ? null
-                : next === undefined
-                  ? toBlank
-                  : () => {
-                      want.current = { chip: next.id, part: 'remove' };
-                    },
+              !byKey ? null : next === undefined ? { to: 'next' } : { to: 'remove', id: next.id },
             );
           }}
           onLeave={p.onLeave}
@@ -496,9 +476,11 @@ interface RowProps {
   /** The source's answer about it. */
   readonly said: string | null;
   readonly onRemove: () => void;
+  /** The focus is in it. */
+  readonly onHold: () => void;
   /** The focus is gone from it. */
   readonly onLeave: () => void;
-  /** Brings back what ran and folds it; null where there is neither to do. */
+  /** Escape: throws away what was typed, and folds it; null where there is neither to do. */
   readonly onBack: (() => void) | null;
 }
 
@@ -550,6 +532,7 @@ function HandRow(p: RowProps & { readonly onTurn: () => void }): JSX.Element {
       data-line={p.item.id}
       // A press between its controls stays in it.
       tabIndex={-1}
+      onFocus={p.onHold}
       onBlur={(e) => {
         if (isLeft(e)) p.onLeave();
       }}
@@ -640,7 +623,6 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>, k: number) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') p.onEnter(ask);
-    else if (e.key === 'Escape' && row === null) p.onRemove();
     else if (e.key === 'Backspace' && several && ask.texts[k]?.text === '') {
       p.onField(Math.max(0, k - 1));
       p.onDraft({ ...ask, texts: ask.texts.toSpliced(k, 1) });
@@ -662,6 +644,7 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
       data-not={ask.not ? '' : undefined}
       data-blank={isBlank(p.item) ? '' : undefined}
       tabIndex={-1}
+      onFocus={p.onHold}
       onBlur={(e) => {
         if (isLeft(e)) p.onLeave();
       }}

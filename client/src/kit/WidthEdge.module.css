@@ -25,7 +25,7 @@
 
 .edge:hover::after,
 .edge:focus-visible::after,
-:global([data-resizing]) .edge::after {
+.edge[data-dragging]::after {
   opacity: 1;
 }
 

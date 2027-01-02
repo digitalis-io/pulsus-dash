@@ -31,8 +31,10 @@ import styles from './Sidebar.module.css';
 export function SidebarWidth({ onCollapse }: { onCollapse: () => void }) {
   const [width, setWidth] = useState(() => readSidebarWidth(safeStorage()));
   const place = useRef<HTMLSpanElement>(null);
-  /** The width while the edge is dragged. */
-  const drag = useRef<SidebarWidthState | null>(null);
+  /** The width while the edge is dragged, and the one before. */
+  const drag = useRef<{ readonly to: SidebarWidthState; readonly from: SidebarWidthState } | null>(
+    null,
+  );
   const shown = shownWidth(width);
   const fitting = width.fit !== null;
 
@@ -80,11 +82,11 @@ export function SidebarWidth({ onCollapse }: { onCollapse: () => void }) {
     };
   }, [fitting]);
 
-  const end = (): SidebarWidthState | null => {
-    const to = drag.current;
+  const end = () => {
+    const was = drag.current;
     drag.current = null;
     shell()?.removeAttribute('data-resizing');
-    return to;
+    return was;
   };
 
   return (
@@ -110,22 +112,23 @@ export function SidebarWidth({ onCollapse }: { onCollapse: () => void }) {
         onSwitch={flip}
         onDrag={(px) => {
           if (drag.current === null) shell()?.setAttribute('data-resizing', '');
-          drag.current = { own: clampWidth(px), fit: null };
-          setWidth(drag.current);
+          const to = { own: clampWidth(px), fit: null };
+          drag.current = { to, from: drag.current?.from ?? width };
+          setWidth(to);
         }}
         onDrop={(px) => {
-          const to = end();
-          if (px === null || to === null) return;
+          const was = end();
+          if (px === null || was === null) return;
           if (px < COLLAPSE_BELOW) {
             // The width from before the drag is there again when it expands.
             onCollapse();
             return;
           }
-          writeSidebarWidth(safeStorage(), to);
+          writeSidebarWidth(safeStorage(), was.to);
         }}
         onCancel={() => {
-          end();
-          setWidth(readSidebarWidth(safeStorage()));
+          const was = end();
+          if (was !== null) setWidth(was.from);
         }}
         onKey={(px) => {
           change({ own: clampWidth(px), fit: null });

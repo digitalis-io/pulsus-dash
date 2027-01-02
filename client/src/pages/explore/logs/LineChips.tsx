@@ -33,6 +33,10 @@ export function LineChips(p: LineChipsProps): JSX.Element | null {
       className={cx(styles['chips'])}
       aria-label={tl('line.chips')}
       data-text-chips=""
+      // By the keys nothing is left by a pointer.
+      onKeyDownCapture={() => {
+        left.current = null;
+      }}
       onKeyDown={(e) => {
         chipKeys(
           e,
@@ -83,6 +87,7 @@ export function LineChips(p: LineChipsProps): JSX.Element | null {
               remove={{
                 label: tl('line.remove', { words: said.all }),
                 run: (byKey) => {
+                  left.current = null;
                   p.onRemove(i, byKey);
                 },
               }}
