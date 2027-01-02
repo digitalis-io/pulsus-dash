@@ -13,6 +13,8 @@ const menuOf = (p: Locator | Page): Locator => p.getByRole('button', { name: /^S
 async function choose(page: Page, of: Locator | Page, what: string): Promise<void> {
   await menuOf(of).click();
   await page.getByRole('menuitemradio', { name: what, exact: true }).click();
+  // It fades away: the next one is opened after that.
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
 }
 /** The names in a legend below its chart. */
 const names = (p: Locator): Promise<string[]> =>
@@ -33,9 +35,7 @@ test.describe('e2e:series-shown on a board (fake)', () => {
   test.beforeEach(async ({ page, request }, info) => {
     asked = [];
     page.on('request', (r) => {
-      const body = r.url().includes('/query/promql/range') ? (r.postData() ?? '') : '';
-      // What is read ahead comes some time after the board, whatever is done on it.
-      if (body !== '' && !body.includes('"priority":"low"')) asked.push(body);
+      if (r.url().includes('/query/promql/range')) asked.push(r.postData() ?? '');
     });
     await answerWith(page, () => {
       return { names: PODS, scale: 1 };
@@ -63,6 +63,11 @@ test.describe('e2e:series-shown on a board (fake)', () => {
     page,
     request,
   }) => {
+    // The board reads ahead by itself some seconds after it is there.
+    for (let n = -1; n !== asked.length;) {
+      n = asked.length;
+      await page.waitForTimeout(5000);
+    }
     const before = [...asked];
     const lines = panel(page, 'Lines');
     await expect(menuOf(lines)).toHaveText('All 30');
