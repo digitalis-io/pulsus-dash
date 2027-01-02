@@ -16,6 +16,8 @@ func TestSelectTop(t *testing.T) {
 			ss = append(ss, &pulsusdb.Series{Key: uint64(i + 1), Values: []float64{v, 0}, Present: []bool{true, i != 3}, //nolint:gosec // a small number
 				Labels: []pulsusdb.Label{{Name: "i", Value: string(rune('a' + i))}}})
 		}
+		// One without a value in the range doesn't count.
+		ss = append(ss, &pulsusdb.Series{Key: 5, Values: []float64{99, 99}, Present: []bool{false, false}, Labels: []pulsusdb.Label{{Name: "i", Value: "e"}}})
 		return &seriesStream{ss: ss, comp: pulsusdb.Completeness{Truncated: true}}
 	}
 	for _, c := range []struct {

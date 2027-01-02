@@ -442,7 +442,7 @@ type TopWire struct {
 }
 
 // SelectTop reads s to its end and keeps t's series, in upstream order, with s's completeness; n is
-// the series read. It holds at most K of them, or those of Keep.
+// the series with a value in the range. It holds at most K of them, or those of Keep.
 func SelectTop(s Stream, t Top) (out Stream, n int, err error) {
 	g := &group{top: true}
 	var scratch []float64
@@ -453,6 +453,9 @@ func SelectTop(s Stream, t Top) (out Stream, n int, err error) {
 		}
 		if err != nil {
 			return nil, n, err
+		}
+		if !slices.Contains(ser.Present, true) {
+			continue // nothing of it is in the range
 		}
 		c := candidate{s: ser, pos: n}
 		n++

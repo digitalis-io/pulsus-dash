@@ -97,3 +97,9 @@ for (const theme of ['dark', 'light'] as const)
       mask: [page.getByRole('status').filter({ hasText: /series · step/ })],
     });
   });
+
+test('more series than are shown, on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shown(page, 'dark', 'stub_wide');
+  await expect(page).toHaveScreenshot('top-phone-dark.png');
+});

@@ -208,7 +208,8 @@ test.describe('e2e:explore (fake)', () => {
   test('e2e:explore-truncation', async ({ page, request }, info) => {
     const T = Date.UTC(2026, 2, 1 + idx(info));
     // Per step (#543): the truncated transcript answers the text as written.
-    await open(page, exploreUrl('topk(1000, up)', T, T + HOUR, '&rank=step'));
+    // As a heatmap, which isn't cut to its highest series (T07-043): of any other the source would choose them.
+    await open(page, exploreUrl('topk(1000, up)', T, T + HOUR, '&rank=step&vis=heatmap'));
     const box = page.getByRole('status', { name: 'Query notices' });
     await expect(box).toContainText('Partial data');
     await expect(box).toContainText('results truncated due to limit');
