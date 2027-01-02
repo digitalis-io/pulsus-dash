@@ -5386,7 +5386,7 @@ components:
     AuditOwner:
       type: object
       additionalProperties: false
-      description: 'Whose Personal area a board, folder or saved query is in now. Absent for what is in Shared. Only they can open it'
+      description: 'Whose Personal area a board, folder or saved query is in now, or was in when it was deleted. Absent for what is in Shared, and for a saved query deleted before the log told what is done there. Only they can open it. Where it was when the entry was written is in diff, if anywhere'
       required: [id, name]
       properties:
         id: { type: string, format: uuid }
@@ -5406,7 +5406,7 @@ components:
         resource: { $ref: '#/components/schemas/AuditResource' }
         version: { type: integer, format: int64, description: 'The version of a board that the change made' }
         facts: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What that version changed. Absent when it isn''t known' }
-        values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name (true: it changed) of user.update and service_account.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of a minute or more, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together' }
+        values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name of user.update and service_account.update, where role and name are pairs, what it was and what it is (name is true in entries from before the log told names); until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of a minute or more, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together' }
         hasDiff: { type: boolean, description: 'GET /audit/{id} has the diff' }
         withheld: { type: boolean, description: 'It is about a silence while the redaction policy that masks it can''t be used: no facts, values and diff' }
         requestId: { type: string }

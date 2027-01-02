@@ -1,5 +1,6 @@
 /** An entry of the audit log in words (ENT-018): what was done, and the few things that say most of it. What changed exactly is in `exactly.ts`. */
 import type { AuditEntry } from '../../../api/audit';
+import { LOCAL_USER } from '../../../api/sessionGate';
 import { ApiError } from '../../../api/types';
 import { formatMoment } from '../../../i18n/format';
 import { auditActions } from '../../../i18n/messages.audit';
@@ -42,16 +43,18 @@ export function beside(e: AuditEntry, { now, timeZone }: When): string {
   if (v['everywhere'] === true) out.push(tau('everywhere'));
   if (e.action === 'retention_policy.update') out.push(keptFor(e.resource.id, v['from'], v['to']));
   if (v['format'] === 'csv' || v['format'] === 'jsonl') out.push(tau(v['format']));
-  const { owner } = e.resource;
-  if (owner !== undefined)
-    out.push(tau('personalOf', { name: owner.name || tau('unknown').toLowerCase() }));
   return out.join(', ');
 }
 
-/** In whose Personal area the thing is. */
-export function place(_resource: AuditEntry['resource']): string {
-  return '';
+/** In whose Personal area the thing is, or was when it was deleted; '': in none. The entry may be from when it was somewhere else. */
+export function place({ exists, owner }: AuditEntry['resource']): string {
+  if (owner === undefined) return '';
+  const name = owner.name || tau('unknown').toLowerCase();
+  return tau(exists === false ? 'personalLast' : 'personalNow', { name });
 }
+
+/** With sign-in off everybody is the local principal: `LOCAL_USER` in the session, and this id in the log. */
+const LOCAL_OWNER = '00000000-0000-0000-0000-000000000001';
 
 const PAGES: Readonly<Record<string, (id: string) => string>> = {
   board: (id) => `board/${id}`,
@@ -67,7 +70,8 @@ export function pageOf(
   { kind, id, exists, owner }: AuditEntry['resource'],
   self: string,
 ): string | null {
-  return exists === true && (owner === undefined || owner.id === self)
+  return exists === true &&
+    (owner === undefined || owner.id === (self === LOCAL_USER ? LOCAL_OWNER : self))
     ? (own(PAGES, kind)?.(encodeURIComponent(id)) ?? null)
     : null;
 }

@@ -45,7 +45,7 @@ There are ways in from elsewhere, each called **Show in the audit log**:
 
 ## Personal areas
 
-What people do in their Personal area is here in full, as everything else: the name of the board, folder or query, and what was changed. "In the Personal area of Ada" stands beside it, and only Ada has **Open**: reading here opens nothing.
+What people do in their Personal area is here in full, as everything else: the name of the board, folder or query, and what was changed. "Now in the Personal area of Ada" stands beside it, also beside changes from before Ada took the thing there; open the row to see what was moved where. Of what was deleted there it says "last in". Only Ada has **Open**: reading here opens nothing.
 The product tells people so where it says that only they can open something.
 
 ## When a change isn't shown

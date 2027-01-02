@@ -47,10 +47,12 @@ const nameOf = (path: Path): string =>
   upper(path.map((k, i) => (isTyped(path, i) ? String(k) : word(k))).join(' › '));
 
 const LONG = 200;
-/** So many parts are told, and so many of a list; the exact ones are in the export. */
+/** So many parts are told, and so many of a list, of which the server may have left out `more`; the exact ones are in the export. */
 const MOST = 20;
-function few(all: readonly string[], n = MOST): readonly string[] {
-  return all.length > n ? [...all.slice(0, n), tau('more', { n: all.length - n })] : all;
+function few(all: readonly string[], more = 0): readonly string[] {
+  const told = all.slice(0, MOST);
+  const n = all.length - told.length + more;
+  return n > 0 ? [...told, tau('more', { n })] : told;
 }
 
 /** The members that hold a moment: in milliseconds, in microseconds where it is a number in a text, or as text. */
@@ -208,16 +210,7 @@ function ofObject(d: Readonly<Record<string, unknown>>, of: Of, when: When): str
     // The boards of somebody who left; `more` of them have no title here.
     const titles = (take('list') as readonly { title: string }[]).map((b) => b.title);
     const more = Number(take('more') ?? 0);
-    const all = few(titles);
-    out.push(
-      tau('boards', {
-        n: String(take('boards')),
-        all: (more > 0 && all.length === titles.length
-          ? [...all, tau('more', { n: more })]
-          : all
-        ).join(', '),
-      }),
-    );
+    out.push(tau('boards', { n: String(take('boards')), all: few(titles, more).join(', ') }));
   }
   if (of.action === 'retention_policy.update' && 'from' in rest && 'to' in rest)
     out.push(upper(keptFor(id, take('from'), take('to'))));

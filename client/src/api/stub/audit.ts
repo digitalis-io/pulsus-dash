@@ -226,7 +226,7 @@ function made(self: Person, now: number): readonly StubAuditEntry[] {
       facts: {
         items: [
           { what: 'panel', did: 'added', id: 'p-1', name: 'By team' },
-          { what: 'panel', did: 'added', id: 'p-2', name: 'By month' },
+          { what: 'title', did: 'changed', from: 'Costs', to: 'Salary costs' },
         ],
         more: 0,
       },

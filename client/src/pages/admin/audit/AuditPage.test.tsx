@@ -368,7 +368,7 @@ describe('unit:audit-page: a row', () => {
     expect(within(board).queryByRole('link', { name: 'Open' })).toBeNull();
     // Beside what was changed too: most entries of a board have that.
     const save = row('Changed the board Salary costs');
-    expect(save).toHaveTextContent(/By team.*now in the Personal area of Ben Falk/);
+    expect(save).toHaveTextContent(/By team.*and 1 more.*now in the Personal area of Ben Falk/);
     // From before the log told it.
     const query = row('Changed the query Who signed in late');
     await unfold(user, query);

@@ -25,7 +25,7 @@ export interface TreeRowsContext {
   readonly view: TreeView;
   /** A board's address, with the time Context. */
   readonly href: (uid: string) => string;
-  /** What to know about Personal before trusting it (#879); null once it is private. */
+  /** What to know about Personal before trusting it (#879): that it isn’t private yet, or that the audit log tells of it. */
   readonly notice: string;
   /** Else boards and folders are to look at only, by the user's role (#60). */
   readonly mayWrite: boolean;

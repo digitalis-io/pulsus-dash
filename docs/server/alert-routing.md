@@ -201,8 +201,11 @@ curl -s -X POST -H 'Content-Type: application/json' \
 is parsed and validated, its receivers against the live contact points; a tree equal to the head
 writes nothing; version `head + 1` is inserted (a concurrent insert is a 409); the save is audited
 as `notification_policy.create` (the first) or `notification_policy.update` with
-`{from, to, routes: {added, removed, changed}, inhibitRules: {added, removed, changed}}` (ids
-only, never values); versions below
+`{from, to, routes: {added, removed, changed, reordered}, inhibitRules: {added, removed, changed, reordered}}` (ids
+only, never values). `reordered` has those that stay but have another place among those that stay: of the routes below
+one route, where the first that matches wins, and of the inhibition rules, whose order doesn't decide which alerts are
+held back but which rule is named for it when several would. A rule whose matchers or labels are only written in
+another order is `changed`, as it makes a version too. Versions below
 `min(head − 99, routedVersion)` are pruned. The save never writes the dispatcher's state: the
 dispatcher picks the new version up at its next pass (below).
 

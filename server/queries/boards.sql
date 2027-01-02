@@ -27,7 +27,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), sqlc.narg(message), $8
 -- name: BoardOfUID :one
 -- audience: viewer
 -- The board with the uid, deleted or not, if the viewer may see it.
-SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal
+SELECT b.id, (b.deleted_at IS NOT NULL)::boolean AS deleted
 FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid);
 
