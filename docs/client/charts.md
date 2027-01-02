@@ -1260,16 +1260,21 @@ isolation keeps it. The PromQL page sets `single` on its lines, bars and heatmap
   labels, and the copy hint. The labels come from the frame's data, not from the row's name: `facts` holds, once per
   `FrameData`, each key's labels and the names whose values differ. Those come first (`pod`, `container`, `namespace`,
   `instance`, then by name), then the shared ones in `text-muted`; `id`, `image`, `name` and `uid` over 40 characters, or
-  a path, last. Values lose their middle over 72 characters, those four over 40. `labelsThatFit` lists 3 to 14 by the
-  window's height. The head is what stands round the label set in the row's name (the query's letter, `1d earlier`) and
+  a path, last. Values lose their middle over 72 characters, those four over 40, and take two rows at most. The values window
+  (**C**) has the same order (`DetailLabel.key`). The head is what stands round the label set in the row's name (the query's letter, `1d earlier`) and
   the metric when metrics differ or there is a letter; a legend's own name stays as it is.
 - **Pairs.** `TooltipSpec.pairs` (key to key, both ways) names a line's own line of another time; its value is a row.
 - **Same value.** `sameValue` counts the other unstacked lines with the same drawn value on the same axis.
-- **The place.** `placeBeside` (`readout.ts`, `near: 'window'`): right of the pointer and the crosshair, left of both when
-  there is no room, over or under the pointer when neither side has any; inside the window. A change of side is a cut.
+- **The place and the size.** `placeBeside` (`readout.ts`, `near: 'window'`): right of the pointer and the crosshair, left of
+  both when there is no room, narrower down to 220 px before it goes over or under the pointer and the dot
+  (`TimeHoverEvent.pointY`, 32 px from the one and 12 from the other). `roomFor` says how large it may be there, and
+  `fitLabels` hides the last labels until the card, as drawn, is no higher, and writes how many there are beyond those (14 at
+  most). It works on the page between the card's drawing and its placing: a second render would come after it. A change of side is a cut.
   What follows the pointer glides with `FOLLOW_TAU_MS` (14), so it is in place about 50 ms after the pointer rests.
 - **One dot.** `ChartFrame` calls `setOneDot(true)` in `single`: the crosshair has the dot of the hovered line, else of
-  the nearest row, and from the keyboard of the host's emphasised series (`dotOf`; the engine's `Dots::one`).
+  the nearest row, and from the keyboard of the host's emphasised series (`dotOf`; the engine's `Dots::one`). The same series
+  stands out and is reported to the table (`emphasisKey` with the mode), so the card, the dot, the line and the row are of one.
+  Of bars the row is lit; no segment is drawn otherwise.
 - **Hovered values.** The legend's values (`useHoveredValues`) and the PromQL page's lit row are set in a transition:
   a long table renders after the card, and only for where the pointer is by then.
 - **3D rows.** The engine's 3D hover takes the picked sample's time, and its rows are every drawn

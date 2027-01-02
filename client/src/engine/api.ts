@@ -828,6 +828,8 @@ export interface TimeHoverEvent {
    * segment under the pointer, else the nearest one; of a heatmap, its bucket. 2D pointer hovers only.
    */
   readonly nearest?: string;
+  /** The y of the `lane`'s row, else the `nearest`'s, CSS px: where its dot is (T27-016). 2D line pointer hovers only. */
+  readonly pointY?: number;
 }
 
 /** The hover of a geomap (ADR-0027): no time and no rows; `item` is the mark. */

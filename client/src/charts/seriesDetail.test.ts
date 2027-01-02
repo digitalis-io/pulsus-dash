@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { seriesName } from '../data/frames';
 import type { FrameData, HoverRow } from '../engine/api';
-import { cutMiddle, labelsThatFit, otherTime, seriesDetail } from './seriesDetail';
+import { cutMiddle, otherTime, seriesDetail } from './seriesDetail';
 
 type Labels = Readonly<Record<string, string>>;
 const dataOf = (...all: Labels[]): FrameData => ({
@@ -75,13 +75,6 @@ describe('unit:tooltip-single seriesDetail', () => {
     const data = dataOf(a);
     expect(otherTime(data, row('0', `${seriesName(a)} · 1d earlier`))).toBe('1d earlier');
     expect(otherTime(data, row('0', seriesName(a)))).toBe('now');
-  });
-
-  it('room for 14 labels at most and 3 at least', () => {
-    expect(labelsThatFit(900, 0)).toBe(14);
-    expect(labelsThatFit(260, 0)).toBe(10);
-    expect(labelsThatFit(260, 2)).toBe(8);
-    expect(labelsThatFit(100, 0)).toBe(3);
   });
 
   it('cutMiddle keeps both ends, and whole characters', () => {

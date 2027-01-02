@@ -44,7 +44,7 @@ use std::sync::atomic::Ordering;
 
 use dash_gpu::Tier;
 use dash_marks::boxes::{BoxData, BoxDraw, BoxPipelines, BoxRenderer};
-use dash_marks::line::{Pending, Renderer, RendererOptions, RendererPipelines, Sync};
+use dash_marks::line::{Parts, Pending, Renderer, RendererOptions, RendererPipelines, Sync};
 use dash_marks::{DrawList, DrawnEvent};
 use dash_protocol::{Status, caps, off};
 use dash_scene::Theme;
@@ -96,8 +96,8 @@ struct FrameGpu {
 /// What a frame draws: a chart, or a scene of boxes (ADR-0100).
 enum Picture<'a> {
     List(&'a DrawList),
-    /// Under a pointer on T2: the layer build, what stays and what moves.
-    Kept(u64, &'a dash_scene::Kept),
+    /// Under a pointer on T2: the layer build, what stays and what moves, and the whole.
+    Kept(u64, &'a dash_scene::Kept, &'a DrawList),
     Boxes(&'a BoxDraw),
 }
 
@@ -1196,6 +1196,7 @@ impl Engine {
         out.append(&mut self.queued);
         let mut presented = false;
         self.frames.set_now(now_ms);
+        self.frames.set_keeps(self.gpu.shared.is_some());
         for id in std::mem::take(&mut self.dirty) {
             if self.failed.contains(&id) || !self.gpus.contains_key(&id) {
                 continue;
@@ -1229,12 +1230,9 @@ impl Engine {
             let Some(p) = self.frames.submit(id) else {
                 continue;
             };
-            let kept = self
-                .frames
-                .take_kept(id)
-                .filter(|_| self.gpu.shared.is_some());
+            let kept = self.frames.take_kept(id);
             let picture = match kept.as_ref() {
-                Some((build, k)) => Picture::Kept(*build, k),
+                Some((build, k)) => Picture::Kept(*build, k, &list),
                 None => Picture::List(&list),
             };
             match self.draw(id, &picture) {
@@ -1515,8 +1513,13 @@ fn paint(
                 |r| r.set_text(Some(text.clone())),
             );
             let d = match what {
-                Picture::Kept(build, k) => {
-                    r.render_kept(ctx, (*build, k.variant), &k.under, &k.over, target)
+                Picture::Kept(build, k, whole) => {
+                    let parts = Parts {
+                        under: &k.under,
+                        over: &k.over,
+                        whole,
+                    };
+                    r.render_kept(ctx, (*build, k.variant), &parts, target)
                 }
                 Picture::List(list) => r.render(ctx, list, target),
                 Picture::Boxes(_) => None,

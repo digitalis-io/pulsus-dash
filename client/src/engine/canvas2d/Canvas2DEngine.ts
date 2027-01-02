@@ -1299,8 +1299,9 @@ class Canvas2DFrame implements ChartFrame {
     }
   }
 
-  /** The emphasised series (#535): the pointer's hovered line, else the host's. */
+  /** The emphasised series (#535): the pointer's hovered line (with one dot the nearest too), else the host's. */
   private emphasisOf(hover: HoverEvent | null): string | null {
+    if (this.oneDot) return dotOf(hover, this.hostEmphasis) ?? this.hostEmphasis;
     const lane = hover !== null && 'lane' in hover ? hover.lane : undefined;
     return lane ?? this.hostEmphasis;
   }

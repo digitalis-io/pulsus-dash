@@ -245,7 +245,7 @@ The chart and the table show at most 60 series of each query, the highest. The h
 Point at a line, a bar or a cell of a heatmap: the card beside the pointer is about that one alone. It has
 
 - the **value**, with the line's colour, and the time;
-- the **labels**, one in a row: first those that tell this line from the others on the chart, `pod`, `container`, `namespace` and `instance` before the rest, then, paler, those that all lines share. A long `id`, `image`, `name` or `uid` comes last, without its middle. Up to 14 are listed; under them it says how many more there are. **All labels** over the table has them all;
+- the **labels**, one in a row: first those that tell this line from the others on the chart, `pod`, `container`, `namespace` and `instance` before the rest, then, paler, those that all lines share. A long `id`, `image`, `name` or `uid` comes last, without its middle. Up to 14 are listed, fewer where the window has no room for them; under them it says how many more there are. **All labels** over the table has them all;
 - the query's letter and its metric, when there are several;
 - its value at the earlier time, when [the same lines of then](#beside-yesterday-or-a-limit) are drawn;
 - **+2 more with this value**, when other lines lie on this one just there. The table, or **↑** and **↓** on the chart, take you to each of them.

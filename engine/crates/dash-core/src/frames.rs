@@ -432,6 +432,8 @@ struct Frame {
     one_dot: bool,
     /// Which layer build `layer` is, and the list built last in its two parts under a pointer.
     layer_build: u64,
+    /// The layer build of the list before.
+    built_before: Option<u64>,
     kept: Option<dash_scene::Kept>,
     zone: Arc<dash_axes::ZoneTable>,
     marks: Arc<[EventMark]>,
@@ -486,6 +488,7 @@ impl Frame {
             emphasis: None,
             one_dot: false,
             layer_build: 0,
+            built_before: None,
             kept: None,
             zone: Arc::default(),
             marks: Arc::from([]),
@@ -529,6 +532,8 @@ pub struct Frames {
     events: Vec<String>,
     /// `build_frame` calls (the layer builds).
     layer_builds: u64,
+    /// The renderer keeps pictures under a pointer (T2).
+    keeps: bool,
     /// The worker's clock at the current tick (the crossfade, ADR-0039).
     now_ms: f64,
 }
@@ -543,6 +548,7 @@ impl Default for Frames {
             reported: BTreeMap::new(),
             events: Vec::new(),
             layer_builds: 0,
+            keeps: false,
             now_ms: 0.0,
         }
     }
@@ -1145,6 +1151,11 @@ impl Frames {
         }
     }
 
+    /// Whether lists under a pointer are split for a picture to be kept ([`Self::take_kept`]): on T2.
+    pub fn set_keeps(&mut self, keeps: bool) {
+        self.keeps = keeps;
+    }
+
     /// The list built last in its two parts, and the layer build they are of: under a pointer in 2D.
     pub fn take_kept(&mut self, id: u32) -> Option<(u64, dash_scene::Kept)> {
         let f = self.frames.get_mut(&id)?;
@@ -1412,7 +1423,11 @@ impl Frames {
         let emphasis = f
             .last_hover
             .as_ref()
-            .and_then(|h| h.lane.clone())
+            .and_then(|h| {
+                // With one dot the series the card is about, which may be a little way off.
+                let near = h.nearest.as_ref().filter(|_| f.one_dot);
+                h.lane.as_ref().or(near).cloned()
+            })
             .or_else(|| f.emphasis.clone());
         if let Some(p) = f.pick.as_deref()
             && !three_d
@@ -1423,7 +1438,9 @@ impl Frames {
                 .and_then(|k| u64::from_str_radix(k, 16).ok());
             // Under a pointer that moves the lines are the same picture in every frame.
             let pointed = f.last_hover.is_some() || f.overlay.box_x.is_some();
-            f.kept = if pointed && !f.layer_dirty {
+            // A layer that changes from tick to tick (a glide, a pan) is no picture to keep.
+            let rests = f.built_before == Some(f.layer_build) && !f.layer_dirty;
+            f.kept = if self.keeps && pointed && rests {
                 dash_scene::keep_2d(&list, key, f.theme)
             } else {
                 None
@@ -1504,6 +1521,7 @@ impl Frames {
                 });
             }
         }
+        f.built_before = Some(f.layer_build);
         Some((list, changed, hover))
     }
 }

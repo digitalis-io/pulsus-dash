@@ -487,15 +487,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* One series (Single): its value first, then its labels in two columns. No wider than the chart. */
+/* One series (Single): its value first, then its labels in two columns, as wide as there is room beside the pointer. */
 .detail {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   max-width: min(
     calc(var(--size-sidebar-expanded) * 1.75),
-    max(var(--chart-width, 100vw) - var(--space-4), var(--size-sidebar-expanded)),
-    100vw - var(--space-8)
+    var(--card-room, 100vw - var(--space-8))
   );
 }
 
@@ -543,6 +542,18 @@
 
 .labels > div {
   display: contents;
+}
+
+.labels > div[hidden] {
+  display: none;
+}
+
+/* Two rows a value at most, also in a narrow card. */
+.labels span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .labels span {

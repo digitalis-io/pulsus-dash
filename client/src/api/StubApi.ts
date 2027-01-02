@@ -416,6 +416,23 @@ function stubWide(timestamps: Float64Array): SeriesFrame[] {
     return { key: keyHash(labels), labels, timestamps, values };
   });
 }
+/** What a text with `stub_labels` answers: series with many labels, long ones among them. */
+function stubLabels(timestamps: Float64Array): SeriesFrame[] {
+  return stubSeries(timestamps).map((s, j) => {
+    const long = (k: number): string =>
+      `value-${String(k)}-of-a-long-label-`.repeat(3).slice(0, 62);
+    const labels: Record<string, string> = {
+      __name__: 'stub_labels',
+      pod: `checkout-7d9f8b6c5-x2k9${String(j)}`,
+      namespace: 'shop',
+      id: `/runtime.slice/${'0123456789abcdef'.repeat(4)}.scope`,
+      ...Object.fromEntries(
+        Array.from({ length: 30 }, (_, k) => [`label_${String(k).padStart(2, '0')}`, long(k)]),
+      ),
+    };
+    return { ...s, labels, key: keyHash(labels) };
+  });
+}
 const isWide = (query: string): boolean =>
   /\bstub_wide\b/.test(query) && !/\b(?:sum|avg)\s*\(/.test(query);
 
@@ -992,7 +1009,9 @@ export class StubApi implements Api {
           ? stubBuckets(timestamps)
           : isWide(planned.query)
             ? stubWide(timestamps)
-            : stubSeries(timestamps, planned.query),
+            : /\bstub_labels\b/.test(planned.query)
+              ? stubLabels(timestamps)
+              : stubSeries(timestamps, planned.query),
         req.filters,
       );
       const c = completeness(warn);

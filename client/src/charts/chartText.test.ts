@@ -114,6 +114,11 @@ describe('emphasisKey (#535)', () => {
   it("the pointer's line, the keyboard's selected row of the sorted rows, else none", () => {
     expect(emphasisKey(at('pointer', 'a'), 0)).toBe('a');
     expect(emphasisKey(at('pointer'), 0)).toBeNull();
+    // In Single also the nearest, which the card is about.
+    const near = { ...at('pointer'), nearest: 'b' } as TimeHoverEvent;
+    expect(emphasisKey(near, 0)).toBeNull();
+    expect(emphasisKey(near, 0, 'desc', 'single')).toBe('b');
+    expect(emphasisKey({ ...near, lane: 'a' }, 0, 'desc', 'single')).toBe('a');
     // Sorted by value: b (3) first.
     expect(emphasisKey(at('keyboard'), 0)).toBe('b');
     expect(emphasisKey(at('keyboard'), 1)).toBe('a');

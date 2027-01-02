@@ -142,14 +142,14 @@ test.describe('e2e:panel-tooltip (Canvas 2D board)', () => {
       await expect.poll(() => rowNames(frame)).toEqual(legend);
     });
 
-    // Single: the hovered line's row; off every line the nearest row, unemphasised.
+    // Single: the hovered line's row; off every line the nearest row, which stands out as well.
     await test.step('single', async () => {
       let frame = await hover('Single', 30);
       await expect.poll(() => rowNames(frame)).toEqual(['b']);
       await expect(frame).toHaveAttribute('data-emphasis', /^[0-9a-f]{16}$/);
       frame = await hover('Single', 30, 12);
       await expect.poll(() => rowNames(frame)).toEqual(['b']);
-      await expect(frame).not.toHaveAttribute('data-emphasis');
+      await expect(frame).toHaveAttribute('data-emphasis', /^[0-9a-f]{16}$/);
       frame = await hover('Single', 10);
       await expect.poll(() => rowNames(frame)).toEqual(['a']);
     });
