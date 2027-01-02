@@ -367,7 +367,16 @@ func TestPersonalAudit(t *testing.T) {
 			evs, prevs, hashes := auditRows(t, e, e.org)
 			var got []string
 			for i, ev := range evs {
-				got = append(got, ev.Action+" "+ev.ResourceID+" "+strings.ReplaceAll(string(ev.Diff), " ", ""))
+				diff := ""
+				if ev.Diff != nil {
+					var v any
+					if err := json.Unmarshal(ev.Diff, &v); err != nil {
+						t.Fatal(err)
+					}
+					sorted, _ := json.Marshal(v)
+					diff = strings.ReplaceAll(string(sorted), " ", "")
+				}
+				got = append(got, ev.Action+" "+ev.ResourceID+" "+diff)
 				var prev []byte
 				if i > 0 {
 					prev = hashes[i-1]
