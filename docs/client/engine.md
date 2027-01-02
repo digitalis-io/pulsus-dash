@@ -887,7 +887,8 @@ the labels' boxes, so ChartFrame's keyboard-reachable label buttons sit over the
 
 Every chart canvas carries `data-engine`: `canvas2d`, `wasm-webgpu` or `wasm-webgl2` (in either
 engine mode). With the engine, `<html>` carries `data-dash-status` (0 booting, 1 WebGPU, 2 WebGL2,
-4 failed), `data-dash-mode` (`mt` or `st`) and `data-dash-adapter`.
+4 failed), `data-dash-mode` (`mt` or `st`) and `data-dash-adapter` (on WebGPU the
+vendor and architecture that the browser gives).
 
 ### The single-thread engine (Part C2d2)
 
@@ -1753,14 +1754,13 @@ hooks (`null`). The worker's lines come from `dash-core`
 `recovery::lines`, which take a category only. An uncaptured GPU error logs `pulsus engine: gpu
 error: oom | validation | internal`.
 
-**Software adapters (#611).** On the host's headless Chromium with a software adapter (ANGLE on
-SwiftShader, or Dawn's SwiftShader adapter), presenting any WebGPU canvas loses the device (the
-GPU process has no shared-image backing for a WebGPU swap buffer); a 20-line page with one WebGPU
-canvas does the same (the browser's message: "A valid external Instance reference no longer
-exists."). The engine then reports `fatal` (`device-lost:unknown`) at its first frame. With the same browser on the host's GPU
-(`--enable-features=Vulkan --use-angle=vulkan`) the engine stays on WebGPU. The engine web image's
-Dawn SwiftShader adapter shows the same loss, which is why its WebGPU leg is report-only
-(`make engine-gpu-smoke`).
+**Software adapters (#611).** Headless Chromium whose GPU process doesn't run on Vulkan has no shared
+image behind a WebGPU canvas: presenting any loses the device (the browser's message: "A valid external
+Instance reference no longer exists."), and the engine reports `fatal` (`device-lost:unknown`) at its first
+frame. With `--enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader` beside
+`--use-webgpu-adapter=swiftshader` it draws, and so it does on a real GPU with `--use-vulkan=native
+--use-angle=vulkan`. `--disable-vulkan-surface` leaves a WebGPU canvas blank there, though reading a texture
+back works (`make engine-gpu-smoke`).
 
 ### Debugging
 
@@ -1838,17 +1838,20 @@ probe build is also the one `make engine-bench` serves ([measuring frames](#meas
 `make engine-e2e` runs `client/playwright.engine.config.ts` against the fault build (pinned to
 Canvas 2D, so its engine specs pass `engine=wasm`) and, for the default legs of `e2e:mode-matrix`,
 the unflagged release BFF (port 4176), `vite preview` of an unflagged build with its computed
-manifest (4177) and the dev server (5175), in two Chromium projects of the engine web image:
+manifest (4177) and the dev server (5175), in these Chromium projects of the engine web image:
 
 | Project | Tier | Gated |
 |---|---|---|
 | `lavapipe` | WebGL2 through ANGLE on the pinned Mesa (`&mode=t2`) | everything |
-| `swiftshader` | WebGPU on Dawn's SwiftShader adapter (Dawn lists no lavapipe adapter) | report-only: it cannot render in the image (`onSubmittedWorkDone` and `mapAsync` reject), so `client/e2e/engine-legs.json` makes its failures soft and the run prints `WebGPU leg report-only: <reason>` |
+| `swiftshader` | WebGPU on Dawn's SwiftShader adapter (Dawn lists no lavapipe adapter) | everything but times, which it only prints |
+| `probe-webgpu` | the same, on the probe build | the WebGPU legs of `e2e:no-dom-vis` |
+| `gpu`, `gpu-probe` | WebGPU on the machine's own GPU, only with `make engine-e2e-gpu` | everything |
 
 - `golden:engine-line`: the browser engine's canvas (status 2, llvmpipe, `wasm-webgl2`) against
   the native `dash-golden render` of the same page, theme, CSS size and DPR: equal sizes
   (`round(css × dpr)`), mean ꟻLIP ≤ 0.001, no 8 × 8 tile above 0.05; a 1 % shifted window and the
-  `gap` fault must fail. Since Part C2b also `line-50` dark hovered at the plot's centre and with a
+  `gap` fault must fail. On WebGPU, another rasteriser, no channel of any pixel may be off by more than 8 of
+  255, which its rounding is not (5 at most on the GPU measured). Since Part C2b also `line-50` dark hovered at the plot's centre and with a
   box band over 20–40 % of the plot, against `render --hover x,y` and `--box x0,x`. Since Part
   C2c1 also `line-thresholds` and `line-events`, dark and light (`render --page line-thresholds`
   draws the `layer.json` case).
@@ -1882,7 +1885,7 @@ manifest (4177) and the dev server (5175), in two Chromium projects of the engin
   Since Part C2b the DOM events add hover moves, clicks and arrow keys, so Overlay and Select
   records are decoded and compared too; `INPUT_BAD` must stay 0, and every Select the ring took is
   published or counted in `INPUT_OVERFLOW` (the per-frame cap).
-- `e2e:engine-camera` (`lavapipe` gated, `swiftshader` report-only; the fault build with
+- `e2e:engine-camera` (`lavapipe` and `swiftshader`; the fault build with
   `?probe=1`): #93's camera cases on probe frames, each step settled (< 250 ms inside a gesture,
   asserted, so no wheel-idle commit comes early). E1: 100 seeded wheel steps keep the plot and the
   anchor (< 0.01 px); E2: a sub-minimum preview survives a wider external window (Part A C3);
@@ -2043,8 +2046,7 @@ apart when it decides which series a visible slice holds ([range store](range-st
   `minValueBand`), so the engine's plot rect equals Canvas 2D's.
 - In the browser: line frames only; zoom, pan, axis drags, hover, click select and the box band
   work, and so do threshold lines and event lines without their labels (#69), and the
-  `setSelection` highlight (bars, heatmap and stat highlights come with #69's marks); WebGPU
-  is verified only report-only in the engine image (SwiftShader); one restart per page.
+  `setSelection` highlight (bars, heatmap and stat highlights come with #69's marks); one restart per page.
 - A hover frame redraws the whole GPU frame from the cached layer list (at most one per tick, as a
   pan frame); hover answers come one tick after the Overlay is published. A click picks on the
   presentation on screen, which may lag the newest layout by one completed presentation.

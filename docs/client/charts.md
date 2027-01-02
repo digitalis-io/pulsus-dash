@@ -1136,7 +1136,8 @@ against it. Change the TS rule, rewrite the fixture, and the port must follow. T
 the crosshair, dots and box band as `drawOverlay` does
 ([the engine](engine.md#hover-select-and-the-overlay-part-c2b)); the tooltip stays DOM for both.
 
-The tooltip is a DOM readout card that never covers the plot. It is a manual popover
+The tooltip is a DOM readout card that never covers the plot. A pointer that rests on a chart
+before its first frame gets it once the frame is there, unless it has left. It is a manual popover
 (`popover="manual"`) in the top layer, so no panel, grid or dialog clips it, and it stays a DOM
 descendant of its frame. `placeReadout` (`src/charts/readout.ts`, `unit` tests in
 `readout.test.ts`) places it, in order:

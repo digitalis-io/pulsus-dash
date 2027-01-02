@@ -1116,23 +1116,33 @@ repository at `/w`, git's common directory mounted where a worktree's `.git` fil
 | `make e2e-build-release` | `make build API_MODE=stub VERSION=0.1.0-e2e CLIENT_OUT=dist-release` with no `VITE_ENGINE` and no faults into `client/dist-release` and `build/e2e-release/pulsus-dash` (served by `tools/e2e/serve.sh release PORT`), then `probe-absent.ts client/dist-release`: the unflagged signed-asset build of the default legs (plan #256) | `ci:probe-absent` |
 | `make e2e-build-probe` | after `make engine-wasm-probe`: `VITE_ENGINE_FAULTS=1 VITE_ENGINE_PROBE=1 make build API_MODE=stub CLIENT_OUT=dist-probe` (Vite resolves `virtual:dash-engine` to `gen-probe/`) into `client/dist-probe` and `build/e2e-probe/pulsus-dash`, then `probe-absent.ts --expect-faults --expect-probe client/dist-probe` | `ci:probe-absent` (probe tree) |
 | `make engine-gpu-smoke` | per engine e2e project, the adapter headless Chromium sees and whether it renders | — |
+| `make engine-e2e-gpu` | after `make engine-e2e`: a PostgreSQL 16 as there (project `pulsus-engine-gpu`, port 57536), then in the image with the GPU's render node: `engine-gpu-smoke.ts --gpu`, which fails where WebGPU has no GPU to draw with, and projects `gpu` and `gpu-probe` ([below](#the-engine-in-the-browser-part-c1)) | the WebGPU legs on a real GPU |
 | `make engine-bench` | the frame benches (plan #68 C2d1), report-only: a PostgreSQL 16 as for `make engine-e2e` (compose project `pulsus-engine-bench`, port 57534; `E2E_PG_APP_URL` and `E2E_PG_OWNER_URL` set by the caller skip it), then in the image: the PulsusDB fake, `make e2e-build-probe` and `ENGINE_BENCH=1 playwright test -c playwright.engine.config.ts --project bench`; results in `client/test-results/bench/` ([below](#frame-benches)) | `bench:frame-gallery`, `bench:frame-line-1e8` (report-only) |
 | `make engine-e2e` | a PostgreSQL 16 (the compose `pg16` service in project `pulsus-engine-e2e`, port 57532, taken down on exit; `E2E_PG_APP_URL` and `E2E_PG_OWNER_URL` set by the caller skip it), then in the image: the fault build for the e2e BFFs (`VITE_ENGINE_FAULTS=1 make e2e-build`) and `probe-absent.ts --expect-faults dist`; clean `dist-release-stub` and `dist-release-http` builds, `npm run size` on each, `check-bundle-modules.ts` on both, and `probe-absent.ts` on each; `make e2e-build-probe`; `make e2e-build-release`; `dash-golden` built; `playwright test -c playwright.engine.config.ts` | `ci:probe-absent`, `ci:bundle-size` (engine row), `e2e:mode-matrix`, `golden:engine-line`, `canvas2d parity`, `e2e:engine-recovery`, `e2e:csp-violations` (engine), `e2e:shim-fuzz`, `e2e:engine-camera`, `e2e:engine-hover`, `e2e:engine-layer`, `e2e:engine-selection`, `e2e:selection-sources` (engine leg), `bench:shim-input-cost` (report-only) |
 
 **Projects.** `lavapipe` (gated): `--use-angle=vulkan --enable-features=Vulkan --use-vulkan=native
 --ignore-gpu-blocklist --disable-vulkan-surface`, WebGL2 through ANGLE on lavapipe.
 `swiftshader`: `--enable-unsafe-webgpu --enable-unsafe-swiftshader
---use-webgpu-adapter=swiftshader`, WebGPU on Dawn's CPU adapter (Dawn lists no lavapipe adapter).
-SwiftShader cannot render in the pinned image (`onSubmittedWorkDone` and `mapAsync` reject), so
-`client/e2e/engine-legs.json` (`{"webgpu": "report", "reason": …}`) makes the `swiftshader`
-project's failures soft; the run, `make engine-e2e` and `make engine-gpu-smoke` print
-`WebGPU leg report-only: <reason>`. Remove the file when the leg renders. Real-GPU WebGPU is a
-hardware-runner follow-up. `probe` (plan #68 C2a1): the `lavapipe` flags against the probe build's
+--use-webgpu-adapter=swiftshader --enable-features=Vulkan --use-vulkan=swiftshader
+--use-angle=swiftshader --ignore-gpu-blocklist`, WebGPU on Dawn's CPU adapter (Dawn lists no lavapipe
+adapter), gated but for times, which it prints. `probe-webgpu` runs the WebGPU legs of `e2e:no-dom-vis` with
+them. Should an image's SwiftShader not draw, `client/e2e/engine-legs.json`
+(`{"webgpu": "report", "reason": …}`) makes the `swiftshader` project's failures soft. Each run ends with
+a line that says how many of the tests that passed failed inside and were reported only; give further
+reporters in the configuration, as `--reporter` on the command line takes its place.
+
+**On a real GPU.** `make engine-e2e-gpu`, after `make engine-e2e`, runs the same specs in the same image on
+the machine's own GPU (projects `gpu` and `gpu-probe`, all gated). The container gets
+`ENGINE_GPU_DEVICE` (default `/dev/dri/renderD128`), which the user has to have access to; only the
+browser draws on it, the native renderer stays on lavapipe, and no golden is made from it. Without a GPU
+that WebGPU can draw with it fails and says that nothing was tested.
+
+`probe` (plan #68 C2a1): the `lavapipe` flags against the probe build's
 BFF (`tools/e2e/serve.sh probe 4175`), `e2e/engine-shim-fuzz.spec.ts` and `e2e:engine-hover` H1b
 (plan #68 C2b: it freezes a frame at one presentation, a probe-build hook); the other two projects
 skip the fuzz and H1b, and every other spec and golden runs on the fault build (release wasm).
 `e2e:engine-hover` H1–H6 and `e2e:engine-layer` L1–L5 (plan #68 C2c1: threshold lines and event
-lines on probe frames) run like `e2e:engine-camera`: `lavapipe` gated, `swiftshader` report-only.
+lines on probe frames) run like `e2e:engine-camera`: on `lavapipe` and `swiftshader`.
 So does `e2e:engine-selection` (plan #68 C2c2: the selection on probe frames, with `frame2d`
 Canvas 2D frames for S10 and S1c), except S11, which needs the probe build's `renew()` and runs in
 `probe`. The engine leg of `e2e:selection-sources` (`inspector.spec.ts`) runs on `lavapipe` against
