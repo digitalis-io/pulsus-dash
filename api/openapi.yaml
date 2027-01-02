@@ -1323,14 +1323,14 @@ paths:
       operationId: listAuditEntries
       summary: 'Who changed what, and when'
       tags: [audit]
-      description: 'The entries of the audit log, newest first (ENT-018). All filters hold together. Everybody who may read the log gets the same: of a board, folder or saved query that isn''t in Shared now, or of which nobody can tell, an entry says only that it was changed (withheld). Hand-written handler; excluded from server generation.'
+      description: 'The entries of the audit log, newest first (ENT-018). All filters hold together. Everybody who may read the log gets the same, and all of it: what was done in Personal areas too (ADR-0106). Entries from before that have no diff of what was personal then. Hand-written handler; excluded from server generation.'
       x-permission: audit.read
       parameters:
         - { name: actor, in: query, required: false, description: 'By this user or service account', schema: { type: string, format: uuid } }
         - { name: token, in: query, required: false, description: 'With this access token', schema: { type: string, format: uuid } }
         - { name: change, in: query, required: false, description: 'Of these kinds of change; repeat it for more than one', schema: { type: array, items: { $ref: '#/components/schemas/AuditChange' } } }
         - { name: kind, in: query, required: false, description: 'About these kinds of things; repeat it for more than one', schema: { type: array, items: { $ref: '#/components/schemas/AuditKind' } } }
-        - { name: resource, in: query, required: false, description: 'About one thing, as kind:id with the id of its resource. Of a board, folder, contact point or saved query it is the one in Shared that has the uid now, not an earlier one', schema: { type: string } }
+        - { name: resource, in: query, required: false, description: 'About one thing, as kind:id with the id of its resource. Of a board, folder, contact point or saved query it is the one that has the uid now, in whichever area, not an earlier one', schema: { type: string } }
         - { name: subject, in: query, required: false, description: 'About the board, folder, contact point or saved query with this resource.subject', schema: { type: string, format: uuid } }
         - { name: from, in: query, required: false, description: 'From this time on, in milliseconds since 1970', schema: { type: integer, format: int64, minimum: 0 } }
         - { name: to, in: query, required: false, description: 'Before this time', schema: { type: integer, format: int64, minimum: 0 } }
@@ -5381,7 +5381,16 @@ components:
         id: { type: string, description: 'Its uid at that moment, or its id for a kind without one. Empty for refusals of a user or token that nobody knows, or of several' }
         subject: { type: string, format: uuid, description: 'Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries' }
         name: { type: string, description: 'Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can''t be used' }
-        exists: { type: boolean, description: 'It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren''t looked up' }
+        exists: { type: boolean, description: 'It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren''t looked up, and of an old entry that may be about an earlier thing with the uid' }
+        owner: { $ref: '#/components/schemas/AuditOwner' }
+    AuditOwner:
+      type: object
+      additionalProperties: false
+      description: 'Whose Personal area a board, folder or saved query is in now. Absent for what is in Shared. Only they can open it'
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: 'Their name now, empty if nobody knows it' }
     AuditEntry:
       type: object
       additionalProperties: false
@@ -5399,7 +5408,7 @@ components:
         facts: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What that version changed. Absent when it isn''t known' }
         values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name (true: it changed) of user.update and service_account.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of a minute or more, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together' }
         hasDiff: { type: boolean, description: 'GET /audit/{id} has the diff' }
-        withheld: { type: boolean, description: 'It is about a board, folder or saved query that isn''t in Shared now, or of which nobody can tell, or about a silence while the redaction policy can''t be used: no name, facts, values and diff' }
+        withheld: { type: boolean, description: 'It is about a silence while the redaction policy that masks it can''t be used: no facts, values and diff' }
         requestId: { type: string }
         diff: { x-go-type: json.RawMessage, description: 'Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export' }
     AuditCheckRequest: { type: object, additionalProperties: false, properties: { after: { type: string, description: 'next of the part before; absent: from the oldest entry' }, expect: { type: string, pattern: '^[0-9a-fA-F]{64}$', description: 'A hash that an earlier check gave and somebody kept: expected says which entry has it' } } }

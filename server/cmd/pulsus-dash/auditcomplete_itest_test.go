@@ -62,7 +62,7 @@ var byPeople = []string{"incidents.acked_at", "incidents.acked_by", "incidents.u
 var ownKeys = []string{"secret.set", "secret.create"}
 
 // noDiff is the actions that say all there is to say by themselves.
-var noDiff = []string{"board.delete", "board.undelete", "alert_rule.delete", "contact_point.delete", "user.password_change", "session.open", "token.revoke"}
+var noDiff = []string{"board.delete", "board.undelete", "alert_rule.delete", "contact_point.delete", "user.password_change", "session.open"}
 
 // audit_probe has each row that changes, before and after: its name for people, which is that of what it belongs to and the former one when that changes, its key, for whom the transaction is, and when.
 const auditProbe = `
@@ -120,8 +120,7 @@ type auditStep struct {
 	rows                     string            // the rows that change: + made, ~ changed, - gone, then table:name, as auditEnv.changed has them; with a ? behind it, if it was there to change
 	kind                     string            // the type of a body that isn't JSON
 	file, was, is            string            // the YAML of this path, with is in place of was: dry first, then with the digest of that
-	private                  bool              // in a Personal area: recorded, but not what it says
-	told                     bool              // it is, and says something: that it moves between the areas
+	private                  bool              // in a Personal area, where the role asks for nothing
 	same                     bool              // nothing of what the thing says changes, so the entry may say nothing either
 }
 
@@ -353,7 +352,7 @@ func (e *auditEnv) run(x auditStep, viewer auditCaller) {
 			e.errorf("%s: %s is by %v, want %s %s %s %s %s", name, r[0], r[3:8], who.kind, who.id, who.token, who.address, h.Get("X-Request-Id"))
 		}
 		e.subject(name, r)
-		if want := (!x.private || x.told) && !slices.Contains(noDiff, r[0]); (r[9] == "true") != want && (!x.same || strings.HasPrefix(r[0], "secret.")) {
+		if want := !slices.Contains(noDiff, r[0]); (r[9] == "true") != want && (!x.same || strings.HasPrefix(r[0], "secret.")) {
 			e.errorf("%s: %s has a diff: %s", name, r[0], r[9])
 		}
 	}
@@ -363,11 +362,11 @@ func (e *auditEnv) run(x auditStep, viewer auditCaller) {
 	if !slices.EqualFunc(got, want, entryIs) {
 		e.errorf("%s left\n%q, want\n%q", name, got, want)
 	}
-	e.rows(name, mark, x.rows, e.entries(last, false), x.private && !x.told)
+	e.rows(name, mark, x.rows, e.entries(last, false))
 }
 
 // rows holds what a step or a command changed against the rows that it says and the entries that it left, which are all in one transaction.
-func (e *auditEnv) rows(name, mark, rows string, entries [][]string, private bool) {
+func (e *auditEnv) rows(name, mark, rows string, entries [][]string) {
 	e.t.Helper()
 	silent, got := e.changed(mark)
 	if os.Getenv("DASH_AUDIT_ROWS_OUT") == "1" && len(got)+len(entries) > 0 {
@@ -402,7 +401,7 @@ func (e *auditEnv) rows(name, mark, rows string, entries [][]string, private boo
 	if len(txs) > 1 {
 		e.errorf("%s is in %d transactions, so a part of it can be left: %q and %q", name, len(txs), got, entries)
 	}
-	(&auditDone{e: e, name: name, rows: got, entries: entries, private: private}).told()
+	(&auditDone{e: e, name: name, rows: got, entries: entries}).told()
 }
 
 // subject: of the kinds whose uid can pass on, the entry has the id of the thing that had it then.
@@ -540,7 +539,7 @@ func (e *auditEnv) reading() {
 		if got := e.entries(last, false); len(got) > 0 {
 			e.errorf("%s left the entries %v", route, got)
 		}
-		e.rows(route, mark, "", nil, false)
+		e.rows(route, mark, "", nil)
 	}
 }
 
@@ -555,7 +554,7 @@ func (e *auditEnv) command(name string, want func() []string, rows string, run f
 		if got := e.entries(last, true); err == nil || len(got) > 0 {
 			e.errorf("%s, while no entry can be written: %v, and left the entries %v", name, err, got)
 		}
-		e.rows(name+", while no entry can be written", mark, "", nil, false)
+		e.rows(name+", while no entry can be written", mark, "", nil)
 		storetest.Exec(t, e.db.SuperURL, "DELETE FROM audit_refuse")
 	}
 	mark, last := e.begin(name)
@@ -575,7 +574,7 @@ func (e *auditEnv) command(name string, want func() []string, rows string, run f
 	if !slices.EqualFunc(got, wanted, entryIs) {
 		e.errorf("%s left\n%q, want\n%q", name, got, wanted)
 	}
-	e.rows(name, mark, rows, e.entries(last, true), false)
+	e.rows(name, mark, rows, e.entries(last, true))
 }
 
 // auditCLI is a command that is run, with what it reads, and the entries and rows that it leaves.
@@ -704,7 +703,7 @@ func (e *auditEnv) watched(viewer auditCaller) {
 	e.would("an incident that a request changes without an entry", "~incidents:", "SELECT 1", "DELETE FROM audit_probe WHERE tbl = 'incidents' AND viewer = '00000000-0000-0000-0000-000000000001'", func() {
 		mark, _ := e.begin("an incident by hand")
 		storetest.Exec(e.t, e.db.SuperURL, "DO $$ BEGIN PERFORM set_config('pulsus.viewer', '00000000-0000-0000-0000-000000000001', true); UPDATE incidents SET last_activity_at = last_activity_at + interval '1 second'; END $$")
-		e.rows("an incident by hand", mark, "", nil, false)
+		e.rows("an incident by hand", mark, "", nil)
 	})
 	e.would("a rename that also gives another role", "(display_name,role): no entry tells of role, which was viewer and is editor", fn("NEW.role := 'editor';")+"CREATE TRIGGER audit_mutant BEFORE UPDATE ON users"+on,
 		undo+"; SET LOCAL session_replication_role = replica; UPDATE users SET role = 'viewer' WHERE id = '"+e.vars["account"]+"'", step("five"))
@@ -723,7 +722,7 @@ func (e *auditEnv) watched(viewer auditCaller) {
 			for _, x := range sql {
 				storetest.Exec(e.t, e.db.SuperURL, x)
 			}
-			e.rows("something by hand", mark, "", e.entries(last, false), false)
+			e.rows("something by hand", mark, "", e.entries(last, false))
 		}
 	}
 	e.would("somebody who is changed while the server makes a key", "~users:$account(display_name)", "SELECT 1", "SELECT 1", byHand(entry("secret.set")+renamed))
@@ -739,7 +738,7 @@ func (e *auditEnv) watched(viewer auditCaller) {
 	if got := e.entries(last, false); len(got) > 0 {
 		e.errorf("the server's own key counts as an entry of the step beside it: %v", got)
 	}
-	e.rows("the server's own", mark, "", nil, false)
+	e.rows("the server's own", mark, "", nil)
 }
 
 // entryIs compares an entry with what is wanted, which may end in a star for an id that the server made.
@@ -887,7 +886,7 @@ func auditPeople() []auditStep {
 	}
 }
 
-// auditPersonal is what a person does in their Personal area: recorded, but without what it says. Once the log is to tell that too, only these cases turn round.
+// auditPersonal is what a person does in their Personal area, recorded as what is done in Shared (ADR-0106).
 func auditPersonal() []auditStep {
 	const boards, folders, saved = api + "/boards", api + "/folders", api + "/saved-queries"
 	return []auditStep{
@@ -906,13 +905,13 @@ func auditPersonal() []auditStep {
 		// To Shared and back.
 		{route: "POST " + folders, body: `{"uid":"sf-$w","title":"Moves","parent":"personal"}`, want: []string{"folder.create folder:sf-$w"}, rows: "+folders:sf-$w"},
 		{route: "POST " + boards, body: `{"uid":"sb-$w","spec":` + auditPane + `,"folder":"personal"}`, want: []string{"board.create board:sb-$w 1"}, rows: "+board_versions:sb-$w +boards:sb-$w"},
-		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"root","shares":1}`, told: true, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w(folder_id)"},
-		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"personal","confirm":true}`, told: true, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w(folder_id)"},
-		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"root","shares":0}`, told: true, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w(owner_id,parent_id)"},
-		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"personal","confirm":true}`, told: true, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w(owner_id,parent_id)"},
+		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"root","shares":1}`, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w(folder_id)"},
+		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"personal","confirm":true}`, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w(folder_id)"},
+		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"root","shares":0}`, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w(owner_id,parent_id)"},
+		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"personal","confirm":true}`, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w(owner_id,parent_id)"},
 		{route: "POST " + saved, body: `{"uid":"sq-$w","title":"Moves","area":"personal","spec":` + auditSave + `}`, want: []string{"saved_query.create saved_query:sq-$w"}, rows: "+saved_queries:sq-$w"},
-		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"shared"}`, told: true, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w(owner_id)"},
-		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"personal"}`, told: true, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w(owner_id)"},
+		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"shared"}`, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w(owner_id)"},
+		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"personal"}`, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w(owner_id)"},
 		{route: "POST " + boards, body: `{"uid":"left-$w","spec":` + auditPane + `,"folder":"personal"}`, save: map[string]string{"home": "SELECT id::text FROM folders WHERE owner_id = '$user' AND managed_by = 'system'"}, want: []string{"board.create board:left-$w 1"}, rows: "+board_versions:left-$w +boards:left-$w"},
 	}
 }

@@ -188,11 +188,18 @@ WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NULL AND f.owner_id IS NUL
 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5000;
 
 -- name: AuditSubjectOf :one
--- audience: shared
--- The thing in Shared that has the uid now, deleted or not, for the filter of the audit log: everybody who may read that gets the same.
+-- audience: system
+-- The thing that has the uid now, deleted or not and in whichever area, for the filter of the audit log, which tells everything to whoever may read it (ADR-0106).
 SELECT x.id::uuid AS id FROM (
-  SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
-   WHERE sqlc.arg(kind)::text = 'board' AND b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid)::text AND f.owner_id IS NULL
-  UNION ALL SELECT f.id FROM folders f WHERE sqlc.arg(kind)::text = 'folder' AND f.org_id = sqlc.arg(org_id) AND f.uid = sqlc.arg(uid)::text AND f.owner_id IS NULL
+  SELECT b.id FROM boards b WHERE sqlc.arg(kind)::text = 'board' AND b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid)::text
+  UNION ALL SELECT f.id FROM folders f WHERE sqlc.arg(kind)::text = 'folder' AND f.org_id = sqlc.arg(org_id) AND f.uid = sqlc.arg(uid)::text
   UNION ALL SELECT c.id FROM contact_points c WHERE sqlc.arg(kind)::text = 'contact_point' AND c.org_id = sqlc.arg(org_id) AND c.uid = sqlc.arg(uid)::text
-  UNION ALL SELECT q.id FROM saved_queries q WHERE sqlc.arg(kind)::text = 'saved_query' AND q.org_id = sqlc.arg(org_id) AND q.uid = sqlc.arg(uid)::text AND q.owner_id IS NULL) x;
+  UNION ALL SELECT q.id FROM saved_queries q WHERE sqlc.arg(kind)::text = 'saved_query' AND q.org_id = sqlc.arg(org_id) AND q.uid = sqlc.arg(uid)::text) x;
+
+-- name: LeaverBoards :many
+-- audience: system
+-- The boards that this transaction has just shared into the folder of the path, or deleted in the Personal area of the user if that is '', for the entry of the audit log.
+SELECT b.uid, b.title FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+ WHERE b.org_id = sqlc.arg(org_id) AND CASE WHEN sqlc.arg(path)::text = '' THEN f.owner_id = sqlc.arg(owner)::uuid AND b.deleted_at = now()
+   ELSE b.deleted_at IS NULL AND f.owner_id IS NULL AND starts_with(f.path, sqlc.arg(path)::text) END
+ ORDER BY b.title, b.uid LIMIT sqlc.arg(most);

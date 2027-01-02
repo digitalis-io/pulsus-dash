@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -52,11 +54,11 @@ var auditTables = map[string]auditTable{
 	"retention_policies": {kind: "retention_policy", tells: map[string]string{"rclass": "to"}, rest: "org_id domain converged_at changed_at changed_by floor_min moved_rows purged_rows back_until back_floor"},
 	"silences": {kind: "silence", tells: map[string]string{"scope": "scope", "reason": "reason", "schedule": "schedule", "last_end": "until"}, acts: map[string]string{"ended_at": "silence.end"},
 		rest: "org_id id uid etag alert_keys created_at created_by created_by_kind updated_at updated_by updated_by_kind ended_by ended_by_kind wake_pending"},
-	// A person's name and address aren't in the log on purpose: that they changed is, and the page looks up what they are now.
+	// E-mail addresses aren't in the log on purpose.
 	"users":            {kind: "user", tells: map[string]string{"role": "role", "active": "active", "display_name": "name"}, acts: map[string]string{"email": "user.create"}, rest: "org_id id etag created_at last_sign_in_at"},
 	"user_passwords":   {kind: "user", tells: map[string]string{"temporary_until": "temporary"}, acts: map[string]string{"hash": "user.create user.password_reset user.password_change"}, rest: "org_id user_id version changed_at"},
 	"service_accounts": {kind: "service_account", tells: map[string]string{"role": "role", "active": "active", "name": "name"}, rest: "org_id id etag kind name_key created_at"},
-	"api_tokens": {kind: "token", tells: map[string]string{"role": "role", "expires_at": "expires_at", "user_id": "owner_id", "service_account_id": "owner_id"}, acts: map[string]string{"revoked_at": "token.revoke", "name": "token.create", "secret_hash": "token.create"},
+	"api_tokens": {kind: "token", tells: map[string]string{"role": "role", "name": "name", "expires_at": "expires_at", "user_id": "owner_id", "service_account_id": "owner_id"}, acts: map[string]string{"revoked_at": "token.revoke", "secret_hash": "token.create"},
 		rest: "org_id id kind last4 created_at created_by created_by_kind last_used_at last_used_ip"},
 	"secrets": {kind: "secret", tells: map[string]string{"kind": "kind", "field": "field", "owner_table": "owner_table", "owner_id": "owner_id", "dek_id": "dek_id"}, acts: map[string]string{"ciphertext": "secret.set secret.create secret.replace", "ref": "secret.set secret.create secret.replace"},
 		rest: "org_id id aad nonce last4 created_at rotated_at"},
@@ -78,7 +80,7 @@ var auditFollows = map[string]string{
 var auditCarries = map[string]map[string]string{
 	"folder.delete": {"boards.folder_id": "boards", "folders.parent_id": "folders"},
 	"secret.set":    {"data_keys.kek_ref": ""}, // the first secret makes the key that it is sealed with
-	// How many, and in which folder they are now. The boards have it in their histories.
+	// Which boards, and in which folder they are now.
 	"user.boards_share":  {"boards.shared_version": "", "folders.owner_id": "", "folders.parent_id": "", "folders.title": ""},
 	"user.boards_delete": {"boards.deleted_at": "", "folders.deleted_at": ""},
 	"folder.create":      {"folders.title": "", "folders.parent_id": "", "folders.owner_id": "", "folders.uid": ""}, // the first of somebody makes their Personal area
@@ -90,6 +92,8 @@ var auditAlso = map[string]func(c *auditDone) any{
 	"user.password_reset.temporary": func(c *auditDone) any { return c.now("user_passwords", "temporary_until") != nil },
 	"user.boards_share.boards":      func(c *auditDone) any { return c.count("+board_events") },
 	"user.boards_delete.boards":     func(c *auditDone) any { return c.count("~boards") },
+	"user.boards_share.list":        func(c *auditDone) any { return c.boards("+board_events") },
+	"user.boards_delete.list":       func(c *auditDone) any { return c.boards("~boards") },
 	"user.boards_share.folder":      func(c *auditDone) any { return c.uid("folders", c.e.vars["home"]) },
 	"sign_in.on.sessions":           func(c *auditDone) any { return c.count("-sessions") },
 	"sign_in.off.sessions":          func(c *auditDone) any { return c.count("-sessions") },
@@ -136,7 +140,6 @@ type auditDone struct {
 	name    string
 	rows    []auditRow
 	entries [][]string // as auditEnv.entries
-	private bool
 }
 
 func (c *auditDone) row(table string) auditRow {
@@ -166,12 +169,27 @@ func (c *auditDone) count(what string) any {
 	return n
 }
 
+// boards is the boards of these rows as an entry lists them.
+func (c *auditDone) boards(what string) any {
+	var uids []string
+	for _, r := range c.rows {
+		if r.op+r.table == what {
+			uids = append(uids, r.name)
+		}
+	}
+	out := []any{}
+	for _, r := range storetest.QueryRows(c.e.t, c.e.db.SuperURL, "SELECT uid, title FROM boards WHERE uid = ANY (string_to_array($1, ' ')) ORDER BY title, uid", strings.Join(uids, " ")) {
+		out = append(out, map[string]any{"uid": r[0], "title": r[1]})
+	}
+	return out
+}
+
 // uid is what the log calls a row of the table that has the id.
 func (c *auditDone) uid(table string, id any) any {
 	if id == nil {
 		return nil
 	}
-	return storetest.QueryString(c.e.t, c.e.db.SuperURL, "SELECT coalesce((SELECT CASE WHEN managed_by = 'system' AND owner_id IS NULL THEN 'root' ELSE uid END FROM "+table+" WHERE id = $1::text::uuid), '?')", fmt.Sprint(id))
+	return storetest.QueryString(c.e.t, c.e.db.SuperURL, "SELECT coalesce((SELECT CASE WHEN managed_by IS DISTINCT FROM 'system' THEN uid WHEN owner_id IS NULL THEN 'root' ELSE 'personal' END FROM "+table+" WHERE id = $1::text::uuid), '?')", fmt.Sprint(id))
 }
 
 // area is where a folder is.
@@ -242,6 +260,8 @@ func nothing(v any) bool {
 	return false
 }
 
+var emails = regexp.MustCompile(core.EmailPattern)
+
 // value is a column as diffs have it.
 func (c *auditDone) value(table, column string, v any) any {
 	switch table + "." + column {
@@ -270,6 +290,9 @@ func (c *auditDone) value(table, column string, v any) any {
 				}
 			}
 		}
+	}
+	if text, ok := v.(string); ok {
+		return emails.ReplaceAllLiteralString(text, core.MaskedEmail)
 	}
 	return v
 }
@@ -332,13 +355,11 @@ func (c *auditDone) told() {
 				carried, carries := auditCarries[en[0]][r.table+"."+col]
 				switch {
 				case r.about(en) && slices.Contains(strings.Fields(t.acts[col]), en[0]),
-					r.about(en) && tells && (hasMember(diffs[i], member) || diffs[i] == nil && (c.private || slices.Contains(noDiff, en[0]))),
-					r.about(en) && (member == "folder" || member == "parent") && hasMember(diffs[i], "area"),                                                                           // from one area to the other: not where there, on purpose
-					r.about(en) && r.op == "+" && col == "uid",                                                                                                                         // the entry has it as what it is about
-					r.about(en) && r.op == "+" && member == "area" && diffs[i] != nil,                                                                                                  // only what is in Shared is told
-					r.about(en) && r.op == "+" && slices.Contains([]string{"users.display_name", "users.active", "service_accounts.name", "service_accounts.active"}, r.table+"."+col), // being active goes without saying
-					r.table == "alert_rules" && r.op == "+" && col == "folder_id" && c.value(r.table, col, r.now[col]) == "root",                                                       // only files have another
-					carries && (carried == "" || diffs[i] == nil):
+					r.about(en) && tells && (hasMember(diffs[i], member) || slices.Contains(noDiff, en[0])),
+					r.about(en) && r.op == "+" && col == "uid",                                                                          // the entry has it as what it is about
+					r.about(en) && r.op == "+" && slices.Contains([]string{"users.active", "service_accounts.active"}, r.table+"."+col), // being active goes without saying
+					r.table == "alert_rules" && r.op == "+" && col == "folder_id" && c.value(r.table, col, r.now[col]) == "root",        // only files have another
+					carries && carried == "":
 					ok = true
 				case carries:
 					list, _ := patched(nil, diffs[i], true)[carried].([]any)
@@ -407,9 +428,6 @@ func (c *auditDone) patch(en []string, ops []any, tell func(string, ...any)) {
 			}
 			continue
 		}
-		if op["op"] == "remove" && now["area"] == "personal" {
-			continue // what it says there isn't told
-		}
 		if v, ok := op["value"].(map[string]any); ok && member == "" {
 			what = slices.AppendSeq(what, maps.Keys(v))
 		} else if member != "" {
@@ -453,7 +471,7 @@ func (c *auditDone) about(en []string) (out [][]string) {
 	return out
 }
 
-// object: each member is as the thing is now, or [as it was, as it is], or true for what isn't told further.
+// object: each member is as the thing is now, or [as it was, as it is].
 func (c *auditDone) object(en []string, m map[string]any, tell func(string, ...any)) {
 	was, now := c.things(en)
 	if auditTables["secrets"].kind == strings.Split(en[1], ":")[0] && len(now) == 0 {
@@ -477,9 +495,8 @@ func (c *auditDone) object(en []string, m map[string]any, tell func(string, ...a
 			continue
 		}
 		pair, _ := v.([]any)
-		hidden := k == "name" && v == true && !same(was[k], now[k]) // that it changed is told, and not to what
 		both := len(pair) == 2 && same(pair[0], was[k]) && same(pair[1], now[k])
-		if _, known := now[k]; !known || !hidden && !both && !same(v, now[k]) {
+		if _, known := now[k]; !known || !both && !same(v, now[k]) {
 			tell("the diff of %s says that %s is %v, and it was %v and is %v", en[0], k, v, was[k], now[k])
 		}
 	}

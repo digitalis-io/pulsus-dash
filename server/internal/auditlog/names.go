@@ -19,9 +19,6 @@ type names struct {
 	pol    redact.Policy // nil: none that can be used
 }
 
-// hasArea reports whether things of the kind can be in a Personal area.
-func hasArea(kind string) bool { return kind == "board" || kind == "folder" || kind == "saved_query" }
-
 // alwaysThere reports whether an organisation has the one thing of the kind, whose name is the kind itself.
 func alwaysThere(kind string) bool {
 	switch kind {
@@ -59,7 +56,14 @@ func lookUp(ctx context.Context, tx *store.OrgTx, pol redact.Policy, rows []stor
 		return n, err
 	}
 	for _, t := range things {
-		n.byID[t.ID], n.byUID[[2]string{t.Kind, t.UID}] = t, t
+		n.byID[t.ID] = t
+		if t.Kind != "saved_query" || !t.Deleted { // of a deleted one the uid is free, and may be another's
+			n.byUID[[2]string{t.Kind, t.UID}] = t
+		}
+		if t.Owner != uuid.Nil {
+			owner := t.Owner
+			people = append(people, &owner)
+		}
 	}
 	if n.people, err = tx.UserNames(ctx, people...); err != nil {
 		return n, err
@@ -76,7 +80,7 @@ func lookUp(ctx context.Context, tx *store.OrgTx, pol redact.Policy, rows []stor
 	return n, nil
 }
 
-// of is the thing that the entry is about, and false if it is gone, not for everybody to see, or nobody can tell which it was. An entry without a subject, from before migration 57 or by an
+// of is the thing that the entry is about, and false if it is gone or nobody can tell which it was. An entry without a subject, from before migration 57 or by an
 // older server, goes by the uid, if what has that now was there already; *.uid.free is about the one that has it no longer.
 func (n names) of(v *core.AuditView) (store.AuditThing, bool) {
 	if v.Subject != uuid.Nil {
@@ -91,7 +95,7 @@ func (n names) of(v *core.AuditView) (store.AuditThing, bool) {
 	return t, known && !made.After(v.At) && v.Action != v.ResourceKind+".uid.free"
 }
 
-// name fills in the names of an entry, and decides whether what it is about is withheld.
+// name fills in the names of an entry, and in whose Personal area the thing is now.
 func (n names) name(v *core.AuditView) {
 	if v.Actor.Kind == core.ActorUser || v.Actor.Kind == core.ActorServiceAccount {
 		v.Actor.Name = n.people[v.Actor.ID]
@@ -112,9 +116,17 @@ func (n names) name(v *core.AuditView) {
 		there = true
 	default:
 		t, ok := n.of(v)
-		v.Withheld = hasArea(kind) && !ok
+		if !ok && v.Subject == uuid.Nil && core.AuditKindHasSubject(kind) {
+			return // nobody can tell which it was
+		}
 		if ok {
 			v.Name, there = t.Name, !t.Deleted
+			if t.Owner != uuid.Nil {
+				v.Owner = &core.AuditOwner{ID: t.Owner, Name: n.people[t.Owner]}
+				if t.Owner == core.LocalPrincipalID {
+					v.Owner.Name = core.LocalPrincipal.Name
+				}
+			}
 			if masked(kind) {
 				v.Name = maskName(n.pol, t.Name)
 			}

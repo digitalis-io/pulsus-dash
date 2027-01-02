@@ -302,7 +302,7 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 			return err
 		}
 		if freed != nil {
-			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, freed.id, unless(freed.personal, replaced("/uid", uid, freed.UID))...); err != nil {
+			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, freed.id, replaced("/uid", uid, freed.UID)...); err != nil {
 				return err
 			}
 		}
@@ -310,7 +310,7 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 		if err != nil {
 			return err
 		}
-		ev, err := s.event(rc, "board.create", uid, id, 1, unless(personal, told))
+		ev, err := s.event(rc, "board.create", uid, id, 1, told)
 		if err != nil {
 			return err
 		}
@@ -431,7 +431,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
 			return err
 		}
-		ev, err := s.event(rc, action, uid, at.ID, next, unless(at.Personal, diff))
+		ev, err := s.event(rc, action, uid, at.ID, next, diff)
 		if err != nil {
 			return err
 		}

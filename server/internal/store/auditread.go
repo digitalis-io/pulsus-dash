@@ -67,12 +67,16 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 	return t.auditEntries(ctx, f, uuid.Nil, limit, 0)
 }
 
-// AuditSubjectOf is the id of the thing in Shared that has the uid of r now, deleted or not, or uuid.Nil: there is none, or things of its kind have no id of their own in the log.
+// AuditSubjectOf is the id of the thing that has the uid of r now, deleted or not and in whichever area, or uuid.Nil: there is none, or things of its kind have no id of their own in the log.
 func (t *OrgTx) AuditSubjectOf(ctx context.Context, r core.AuditResource) (uuid.UUID, error) {
 	if !core.AuditKindHasSubject(r.Kind) {
 		return uuid.Nil, nil
 	}
-	id, err := t.q.AuditSubjectOf(ctx, dbgen.AuditSubjectOfParams{Kind: r.Kind, OrgID: pgUUID(t.org), Uid: r.ID})
+	var id pgtype.UUID
+	err := t.asSystem(ctx, func() (err error) {
+		id, err = t.q.AuditSubjectOf(ctx, dbgen.AuditSubjectOfParams{Kind: r.Kind, OrgID: pgUUID(t.org), Uid: r.ID})
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, nil
 	}
@@ -226,17 +230,22 @@ type AuditThing struct {
 	Kind, UID, Name string
 	ID              uuid.UUID
 	Deleted         bool
+	Owner           uuid.UUID // whose Personal area it is in, uuid.Nil in Shared
 }
 
 // AuditThings are those of the ids, the uids and the numbers of incidents that an entry may name; see the statement. It is the same for everybody.
 func (t *OrgTx) AuditThings(ctx context.Context, ids []uuid.UUID, uids []string, incidents []int64) ([]AuditThing, error) {
-	rows, err := t.q.AuditThings(ctx, dbgen.AuditThingsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids), Uids: uids, Incidents: incidents})
+	var rows []dbgen.AuditThingsRow
+	err := t.asSystem(ctx, func() (err error) {
+		rows, err = t.q.AuditThings(ctx, dbgen.AuditThingsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids), Uids: uids, Incidents: incidents})
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("store: audit things: %w", err)
 	}
 	out := make([]AuditThing, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, AuditThing{Kind: r.Kind, UID: r.Uid, Name: r.Name, ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted})
+		out = append(out, AuditThing{Kind: r.Kind, UID: r.Uid, Name: r.Name, ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted, Owner: uuid.UUID(r.OwnerID.Bytes)})
 	}
 	return out, nil
 }
@@ -247,19 +256,52 @@ type BoardVersionKey struct {
 	Version int64
 }
 
-// AuditFacts is what the versions changed as it is stored (spec.DecodeChanges), of those where it may be told to everybody who may see the board.
+// AuditFacts is what the versions changed as it is stored (spec.DecodeChanges), also of those that were written in private.
 func (t *OrgTx) AuditFacts(ctx context.Context, keys []BoardVersionKey) (map[BoardVersionKey][]byte, error) {
 	p := dbgen.AuditFactsParams{OrgID: pgUUID(t.org)}
 	for _, k := range keys {
 		p.Ids, p.Versions = append(p.Ids, pgUUID(k.Board)), append(p.Versions, k.Version)
 	}
-	rows, err := t.q.AuditFacts(ctx, p)
+	var rows []dbgen.AuditFactsRow
+	err := t.asSystem(ctx, func() (err error) {
+		rows, err = t.q.AuditFacts(ctx, p)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("store: audit facts: %w", err)
 	}
 	out := make(map[BoardVersionKey][]byte, len(rows))
 	for _, r := range rows {
 		out[BoardVersionKey{uuid.UUID(r.BoardID.Bytes), r.Version}] = r.Changes
+	}
+	return out, nil
+}
+
+// leaverBoardsMost is how many boards an entry names.
+const leaverBoardsMost = 500
+
+// LeaverBoard is a board that an entry of the audit log names.
+type LeaverBoard struct {
+	UID   string `json:"uid"`
+	Title string `json:"title"`
+}
+
+// LeaverBoards is the boards of the user that this transaction has just shared into the folder, or deleted if that is "": at most 500, by title.
+func (t *OrgTx) LeaverBoards(ctx context.Context, user uuid.UUID, folder string) ([]LeaverBoard, error) {
+	path := ""
+	if folder != "" {
+		path = "/" + folder + "/"
+	}
+	out := []LeaverBoard{}
+	err := t.asSystem(ctx, func() error {
+		rows, err := t.q.LeaverBoards(ctx, dbgen.LeaverBoardsParams{OrgID: pgUUID(t.org), Path: path, Owner: pgUUID(user), Most: leaverBoardsMost})
+		for _, r := range rows {
+			out = append(out, LeaverBoard{r.Uid, r.Title})
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: a leaver's boards: %w", err)
 	}
 	return out, nil
 }

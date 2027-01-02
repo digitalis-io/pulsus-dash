@@ -33,15 +33,6 @@ func areaName(personal bool) string {
 	return "shared"
 }
 
-// unless is the diff of an audit event, none when the event is about a Personal area: that says who did
-// what to which uid and when.
-func unless[T any](personal bool, diff []T) []T {
-	if personal {
-		return nil
-	}
-	return diff
-}
-
 // confirmError is a move that needs a confirmation, with the rules it is about. Which of them the caller
 // may read is asked once the transaction is over (asked): an authoriser may read the database itself.
 type confirmError struct {
@@ -91,7 +82,7 @@ type areaMove struct {
 
 // moveArea is the rest of a folder's move to the other area, once the rows of its folders have their new
 // paths, and so their new owner. It returns the patch of the audit event: the
-// areas and the uids of the boards and rules, no title and no personal folder.
+// areas and the uids of the boards and rules; where the folder went is beside it.
 func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, m areaMove, a answer) ([]map[string]any, error) {
 	personal := m.personal
 	folders, err := tx.SubtreeFolders(ctx, m.path)

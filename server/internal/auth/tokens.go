@@ -341,7 +341,7 @@ func nameKey(name string) string {
 	return norm.NFKC.String(cases.Fold().String(norm.NFKC.String(strings.Join(strings.Fields(name), " "))))
 }
 
-// auditToken appends an event about a service account or a token. diff holds no name and nothing of the token.
+// auditToken appends an event about a service account or a token. diff holds nothing of the token itself.
 func auditToken(ctx context.Context, tx *store.OrgTx, by core.Actor, action, kind string, id uuid.UUID, requestID string, diff map[string]any) error {
 	ev, err := core.NewID()
 	if err != nil {
@@ -451,7 +451,7 @@ func (s *Service) AddServiceAccount(ctx context.Context, by core.Actor, name, ro
 		if a, err = tx.InsertServiceAccount(ctx, a, nameKey(a.Name)); err != nil {
 			return err
 		}
-		return auditToken(ctx, tx, by, "service_account.create", "service_account", a.ID, requestID, map[string]any{"role": role})
+		return auditToken(ctx, tx, by, "service_account.create", "service_account", a.ID, requestID, map[string]any{"name": a.Name, "role": role})
 	})
 	if err != nil {
 		return core.ServiceAccount{}, s.taken(ctx, by, name, err)
@@ -513,7 +513,7 @@ func (s *Service) EditServiceAccount(ctx context.Context, by core.Actor, own *Ow
 			diff := map[string]any{}
 			if name != "" && name != old.Name {
 				out.Name = name
-				diff["name"] = true // not which: the log can't be corrected
+				diff["name"] = []string{old.Name, out.Name}
 			}
 			if e.Role != nil && *e.Role != old.Role {
 				out.Role = *e.Role
@@ -627,7 +627,7 @@ func (s *Service) addToken(ctx context.Context, by core.Actor, own *OwnPassword,
 				return err
 			}
 			if err := auditToken(ctx, tx, by, "token.create", "token", n.ID, requestID,
-				map[string]any{"owner_kind": string(owner), "owner_id": ownerID.String(), "role": n.Role, "expires_at": n.Expires.UTC().Format(time.RFC3339)}); err != nil {
+				map[string]any{"name": n.Name, "owner_kind": string(owner), "owner_id": ownerID.String(), "role": n.Role, "expires_at": n.Expires.UTC().Format(time.RFC3339)}); err != nil {
 				return err
 			}
 			out, err = tokenOf(ctx, tx, n.ID)
@@ -735,7 +735,11 @@ func (s *Service) revokeToken(ctx context.Context, by core.Actor, id uuid.UUID, 
 			return err
 		}
 		if revoked {
-			return auditToken(ctx, tx, by, "token.revoke", "token", id, requestID, map[string]any{})
+			k, err := tokenOf(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			return auditToken(ctx, tx, by, "token.revoke", "token", id, requestID, map[string]any{"name": k.Name})
 		}
 		_, err = tokenOf(ctx, tx, id)
 		return err

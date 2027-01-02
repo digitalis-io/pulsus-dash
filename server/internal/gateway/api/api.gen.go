@@ -8897,7 +8897,7 @@ type AuditEntry struct {
 	// Version The version of a board that the change made
 	Version *int64 `json:"version,omitempty"`
 
-	// Withheld It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell, or about a silence while the redaction policy can't be used: no name, facts, values and diff
+	// Withheld It is about a silence while the redaction policy that masks it can't be used: no facts, values and diff
 	Withheld bool `json:"withheld"`
 }
 
@@ -8924,9 +8924,17 @@ type AuditList struct {
 	More bool `json:"more"`
 }
 
+// AuditOwner Whose Personal area a board, folder or saved query is in now. Absent for what is in Shared. Only they can open it
+type AuditOwner struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Their name now, empty if nobody knows it
+	Name string `json:"name"`
+}
+
 // AuditResource defines model for AuditResource.
 type AuditResource struct {
-	// Exists It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up
+	// Exists It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up, and of an old entry that may be about an earlier thing with the uid
 	Exists *bool `json:"exists,omitempty"`
 
 	// Id Its uid at that moment, or its id for a kind without one. Empty for refusals of a user or token that nobody knows, or of several
@@ -8937,6 +8945,9 @@ type AuditResource struct {
 
 	// Name Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used
 	Name *string `json:"name,omitempty"`
+
+	// Owner Whose Personal area a board, folder or saved query is in now. Absent for what is in Shared. Only they can open it
+	Owner *AuditOwner `json:"owner,omitempty"`
 
 	// Subject Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries
 	Subject *openapi_types.UUID `json:"subject,omitempty"`

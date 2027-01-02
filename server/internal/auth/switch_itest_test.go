@@ -699,9 +699,9 @@ func TestLeaverShareRace(t *testing.T) {
 					t.Fatalf("round %d: %v", round, err)
 				}
 			}
-			// One made in the folder once that is shared is a shared board from the start: its audit event says what it holds.
+			// One made in the folder once that is shared is a shared board from the start: its first version isn't private.
 			if n := storetest.QueryInt(t, tdb.SuperURL, `SELECT count(*) FROM boards b JOIN folders f ON f.id = b.folder_id WHERE f.owner_id IS NULL AND b.shared_version IS NULL
-				AND EXISTS (SELECT 1 FROM audit_events a WHERE a.action = 'board.create' AND a.resource_id = b.uid AND a.diff IS NULL)`); n != 0 {
+				AND EXISTS (SELECT 1 FROM board_versions v WHERE v.board_id = b.id AND v.version = 1 AND v.private)`); n != 0 {
 				t.Fatalf("round %d: %d boards made in Personal are in Shared as if they had always been", round, n)
 			}
 		}

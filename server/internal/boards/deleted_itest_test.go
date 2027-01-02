@@ -376,7 +376,7 @@ func TestBoardUndeletePrivate(t *testing.T) {
 		if p := e.historyAs(t, ben, b, 0, 50); len(p.Events) != 1 || p.Events[0].Kind != "move" {
 			t.Errorf("Ben sees what happened in private: %+v", p.Events)
 		}
-		if got := storetest.QueryString(t, e.db.SuperURL, "SELECT coalesce(diff::text, 'none') FROM audit_events WHERE action = 'board.undelete'"); got != "none" {
+		if got := storetest.QueryString(t, e.db.SuperURL, "SELECT string_agg(o->>'op' || ' ' || (o->>'path'), ', ') FROM audit_events, jsonb_array_elements(diff) o WHERE action = 'board.undelete'"); got != "test /folder, replace /folder" {
 			t.Errorf("the audit log says where: %s", got)
 		}
 	})

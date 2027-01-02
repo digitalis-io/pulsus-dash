@@ -104,10 +104,8 @@ func auditSaid(x api.AuditEntry) string {
 	if x.Resource.Name != nil {
 		s += " " + *x.Resource.Name
 	}
-	for word, is := range map[string]bool{" gone": !*x.Resource.Exists, " withheld": x.Withheld} {
-		if is && (word != " gone" || !x.Withheld) {
-			s += word
-		}
+	if x.Resource.Exists != nil && !*x.Resource.Exists {
+		s += " gone"
 	}
 	return s
 }
@@ -164,9 +162,9 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 	})
 }
 
-// itest:audit-personal (T11-031, ENT-018): what isn't in Shared now has no title or text in the log, of any time, for anybody, also its owner; nor has what was deleted in a
-// Personal area that became shared when its owner left, also for her when she is back. That it was changed, and by whom, is there.
-func TestAuditPersonalStaysPrivate(t *testing.T) {
+// itest:audit-personal (ENT-018, ADR-0106): every name and text of what is done in a Personal area is in the log for each administrator, whoever owns it, with whose area the thing is in now; also of what was
+// deleted there, and of the area of somebody who left.
+func TestAuditPersonalTold(t *testing.T) {
 	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
 		person := func(name string) (core.User, aToken) {
 			t.Helper()
@@ -236,24 +234,35 @@ func TestAuditPersonalStaysPrivate(t *testing.T) {
 		e.may(ada, "DELETE", "/folders/o", "")
 
 		entries, text := e.audit(ada, "")
-		withheld, names := 0, map[string]bool{}
+		said, owners := map[string]bool{}, map[string]string{}
 		for _, x := range entries {
-			if x.Withheld {
-				withheld++
-				if x.Resource.Name != nil || *x.Resource.Exists || x.Facts != nil || x.Values != nil || x.Diff != nil || x.HasDiff || x.Actor.Name == "" {
-					t.Errorf("withheld, and yet: %+v", x)
-				}
-			} else {
-				names[auditSaid(x)] = true
+			said[auditSaid(x)] = true
+			if x.Withheld || x.Actor.Name == "" || !x.HasDiff && x.Action != "board.delete" && x.Action != "session.open" {
+				t.Errorf("not told in full: %+v", x)
+			}
+			if o := x.Resource.Owner; o != nil {
+				owners[x.Resource.Kind+" "+x.Resource.Id] = o.Name
 			}
 		}
-		if strings.Contains(text, "Mark") || withheld != 21 {
-			t.Errorf("%d entries withheld, want 21; %d times a title or text", withheld, strings.Count(text, "Mark"))
-		}
-		for _, s := range []string{"board.create Left to all", "board.create Seen by all gone", "board.delete Seen by all gone", "folder.delete Seen folder gone"} {
-			if !names[s] {
-				t.Errorf("not there: %s, in %v", s, names)
+		for i := range n {
+			if m := fmt.Sprintf("Mark %d", i+1); strings.Count(text, m+`"`)+strings.Count(text, m+`\"`) < 2 {
+				t.Errorf("%s isn't in both an entry and the export", m)
 			}
+		}
+		if got := fmt.Sprint(owners["board "+b], "|", owners["folder f"], "|", owners["saved_query q"], "|", owners["board "+dead], "|", len(owners)); got != "Ada Okafor|Ada Okafor|Ada Okafor||5" {
+			t.Errorf("in whose area: %s", got)
+		}
+		for _, s := range []string{"board.create Left to all", "board.create Mark 11 gone", "board.delete Mark 11 gone", "folder.delete Mark 12 gone", "saved_query.create Mark 8", "folder.create Mark 5",
+			"board.delete Seen by all gone", "folder.delete Seen folder gone", "user.boards_share Lee"} {
+			if !said[s] {
+				t.Errorf("not there: %s, in %v", s, said)
+			}
+		}
+		if _, of := e.audit(adi, "resource=board:"+b); strings.Count(of, `"action":"board.create"`) != 3 || !strings.Contains(of, "Mark 1") { // the list, the entry and the export
+			t.Errorf("by the uid of somebody else's Personal board: %s", of)
+		}
+		if _, of := e.audit(adi, "kind=user"); !strings.Contains(of, `"title":"Left to all"`) {
+			t.Errorf("which boards were shared isn't told: %s", of)
 		}
 		for who, k := range map[string]aToken{"another administrator": adi, "who deleted it": e.own(lee, core.RoleAdmin), "a program": e.program("p", core.RoleAdmin, core.RoleAdmin)} {
 			// The tokens made meanwhile have entries of their own: compared from the newest one that ada saw.
@@ -261,6 +270,116 @@ func TestAuditPersonalStaysPrivate(t *testing.T) {
 				t.Errorf("%s is told something else", who)
 			}
 		}
+	})
+}
+
+// itest:audit-old-personal (ADR-0106): of entries from before, which say nothing of what was personal, the log tells who, when, the name now and, of a board, the facts that were kept; and that there is no more.
+func TestAuditOldPersonalEntries(t *testing.T) {
+	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
+		ada := e.own(e.ada, core.RoleAdmin)
+		e.may(ada, "POST", "/boards", `{"uid":"b","folder":"personal","spec":`+auditSpec("One")+`}`)
+		e.may(ada, "PUT", "/boards/b", `{"spec":`+auditSpec("Two")+`}`, "If-Match", `"1"`)
+		e.may(ada, "POST", "/saved-queries", `{"uid":"q","title":"Mine","area":"personal","spec":{"lang":"promql","queries":[{"ref":"A","text":"up"}]}}`)
+		e.may(ada, "DELETE", "/saved-queries/q", "", "If-Match", `"`+storetest.QueryString(t, e.tdb.SuperURL, "SELECT etag::text FROM saved_queries")+`"`)
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_events SET diff = NULL WHERE resource_kind IN ('board', 'saved_query')")
+		for _, subject := range []bool{true, false} {
+			if !subject { // from before migration 57
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_events SET subject_id = NULL, subject_version = NULL WHERE resource_kind IN ('board', 'saved_query')")
+			}
+			entries, _ := e.audit(ada, "kind=board&kind=saved_query")
+			var got []string
+			for _, x := range entries {
+				got = append(got, auditSaid(x))
+				if x.Withheld || x.HasDiff || x.Diff != nil {
+					t.Errorf("%+v", x)
+				}
+			}
+			want := "saved_query.delete gone, saved_query.create gone, board.update Two, board.create Two"
+			if !subject {
+				want = "saved_query.delete, saved_query.create, board.update Two, board.create Two"
+			}
+			if s := strings.Join(got, ", "); s != want {
+				t.Errorf("with a subject %v: %s, want %s", subject, s, want)
+			}
+			if f := entries[2].Facts; (f != nil) != subject || subject && !strings.Contains(string(*f), "One") {
+				t.Errorf("with a subject %v, the facts: %v", subject, f)
+			}
+		}
+	})
+}
+
+// itest:audit-sign-in-guard (ADR-0089 §14): a server that believes that sign-in is off, while the database has it on, tells nothing of the log and says that one is signed out.
+func TestAuditKeepsSignInGuard(t *testing.T) {
+	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
+		ada := e.own(e.ada, core.RoleAdmin)
+		e.may(ada, "POST", "/boards", auditBoard("personal", "Secret"))
+		entries, _ := e.audit(ada, "")
+		db, err := store.Open(t.Context(), e.tdb.AppURL, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		pol, err := redact.NewLoader(redact.LoaderOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		behind := New(Deps{Logger: slog.New(slog.DiscardHandler), Org: e.org, AuditLog: auditlog.New(db, pol)}) // no sign-in at all: everybody is the local administrator
+		before := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_events")
+		for _, on := range []bool{true, false} {
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = CASE WHEN $1 THEN now() END", on)
+			for _, path := range []string{"GET /audit", "GET /audit/" + entries[0].Id, "GET /audit?resource=user:" + e.ada.ID.String(), "POST /audit/check", "GET /audit/export?format=csv"} {
+				method, p, _ := strings.Cut(path, " ")
+				w := httptest.NewRecorder()
+				behind.ServeHTTP(w, httptest.NewRequest(method, "/api/dash/v1"+p, nil))
+				if on && (w.Code != 401 || !strings.Contains(w.Body.String(), `"reason":"signed_out"`) || strings.Contains(w.Body.String(), "Ada")) || !on && w.Code != 200 {
+					t.Errorf("sign-in %v, %s: %d %s", on, path, w.Code, w.Body)
+				}
+			}
+			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_events"); on && n != before {
+				t.Errorf("%d entries, want %d", n, before)
+			}
+		}
+	})
+}
+
+// itest:audit-only-reads (IA-029, ADR-0106): who reads in the log what somebody has in their Personal area still can't open, find or change any of it, before and after.
+func TestAuditOpensNothingElse(t *testing.T) {
+	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
+		u, err := e.svc.AddUser(context.Background(), asSystem, auth.NewUser{Email: "adi@example.org", Name: "Adi", Role: core.RoleAdmin, Password: vicPass}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ada, adi := e.own(e.ada, core.RoleAdmin), e.own(u, core.RoleAdmin)
+		e.may(ada, "POST", "/folders", `{"uid":"f","title":"Secret f","parent":"personal"}`)
+		e.may(ada, "POST", "/boards", `{"uid":"b","folder":"f","spec":`+auditSpec("Secret b")+`}`)
+		e.may(ada, "PUT", "/boards/b", `{"spec":`+auditSpec("Secret c")+`}`, "If-Match", `"1"`)
+		e.may(ada, "POST", "/boards", `{"uid":"d","folder":"f","spec":`+auditSpec("Secret d")+`}`)
+		e.may(ada, "DELETE", "/boards/d", "", "If-Match", `"1"`)
+		e.may(ada, "POST", "/saved-queries", `{"uid":"q","title":"Secret q","area":"personal","spec":{"lang":"promql","queries":[{"ref":"A","text":"up"}]}}`)
+		closed := func() {
+			t.Helper()
+			for _, x := range [][4]string{{"GET", "/boards/b"}, {"GET", "/boards/b/versions"}, {"GET", "/boards/b/versions/1"}, {"GET", "/boards/b/diff?from=1&to=2"}, {"GET", "/folders/f"}, {"GET", "/saved-queries/q"},
+				{"PUT", "/boards/b", `{"spec":` + auditSpec("Taken") + `}`}, {"DELETE", "/boards/b"}, {"PUT", "/boards/b/folder", `{"folder":"root","shares":2}`}, {"POST", "/deleted-boards/d/restore", `{}`},
+				{"PATCH", "/saved-queries/q", `{"title":"Taken"}`}, {"DELETE", "/folders/f", "", "-"}} {
+				kv := adi.auth()
+				if x[3] == "" {
+					kv = append(kv, "If-Match", `"2"`)
+				}
+				if w := e.ask(x[0], "/api/dash/v1"+x[1], strings.NewReader(x[2]), kv...); w.Code != 404 || strings.Contains(w.Body.String(), "Secret") {
+					t.Errorf("%s %s: %d %s", x[0], x[1], w.Code, w.Body)
+				}
+			}
+			for _, p := range []string{"/boards", "/boards?q=secret", "/board-tree", "/deleted-boards", "/saved-queries?lang=promql"} {
+				if l := e.may(adi, "GET", p, ""); strings.Contains(l, "Secret") {
+					t.Errorf("%s has it: %s", p, l)
+				}
+			}
+		}
+		closed()
+		if _, text := e.audit(adi, ""); !strings.Contains(text, "Secret b") || !strings.Contains(text, "Secret d") || !strings.Contains(text, "Secret f") || !strings.Contains(text, "Secret q") {
+			t.Errorf("the log doesn't tell it: %s", text)
+		}
+		closed()
 	})
 }
 
@@ -314,14 +433,23 @@ func TestAuditReusedUid(t *testing.T) {
 				}
 			}
 		}
-		const named, hidden = "create New, uid.free Old gone, delete Old gone, create Old gone", "create New, uid.free withheld, delete withheld, create withheld"
-		check("with subjects", map[string]string{"board": named, "folder": named, "contact_point": named, "saved_query": "create New, delete withheld, create withheld"})
+		const named, nobody = "create New, uid.free Old gone, delete Old gone, create Old gone", "create New, uid.free, delete, create"
+		check("with subjects", map[string]string{"board": named, "folder": named, "contact_point": named, "saved_query": "create New, delete Old gone, create Old gone"})
 		storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_events SET subject_id = NULL")
-		check("without", map[string]string{"board": hidden, "folder": hidden, "contact_point": "create New, uid.free gone, delete gone, create gone", "saved_query": "create New, delete withheld, create withheld"})
+		check("without", map[string]string{"board": nobody, "folder": nobody, "contact_point": nobody, "saved_query": "create New, delete, create"})
+		// They keep what they say themselves, and the new one may be in a Personal area.
+		e.may(ada, "PUT", "/boards/x/folder", `{"folder":"personal","confirm":true}`)
+		entries, _ := e.audit(ada, "kind=board")
+		if x := entries[len(entries)-1]; x.Resource.Name != nil || x.Resource.Owner != nil || x.Diff == nil || !strings.Contains(string(*x.Diff), "Old") {
+			t.Errorf("the create of the old board: %+v", x)
+		}
+		if x := entries[1]; x.Action != "board.create" || x.Resource.Name == nil || *x.Resource.Name != "New" || x.Resource.Owner == nil || x.Resource.Owner.Name != e.ada.Name {
+			t.Errorf("the create of the new one: %+v", x)
+		}
 	})
 }
 
-// itest:audit-answers (ENT-018, ADR-0104): a save has the facts of the board's history, none after a version in private; the values of a sentence; names of tokens; addresses masked in an entry
+// itest:audit-answers (ENT-018, ADR-0104): a save has the facts of the board's history, after a version in private too; the values of a sentence; names of tokens; addresses masked in an entry
 // from before they were; and nowhere a password or a token.
 func TestAuditAnswers(t *testing.T) {
 	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
@@ -344,7 +472,7 @@ func TestAuditAnswers(t *testing.T) {
 		if len(saves) != 4 || saves[0].Facts == nil || string(*saves[0].Facts) != string(history.Items[0].Changes) || !strings.Contains(string(*saves[0].Facts), "Three") || *saves[0].Version != 3 {
 			t.Errorf("the last save: %+v, want the facts %s", saves[0], history.Items[0].Changes)
 		}
-		if saves[1].Facts != nil || saves[1].Diff == nil || saves[3].Diff != nil {
+		if saves[1].Facts == nil || saves[1].Diff == nil || saves[3].Diff == nil {
 			t.Errorf("the save after a version in private: %+v; the create in private: %+v", saves[1], saves[3])
 		}
 		if k := saves[0].Token; k == nil || k.Id != ada.id || k.Name == nil || *k.Name != "laptop" || saves[0].Actor.Name != "Ada Okafor" {
@@ -357,7 +485,7 @@ func TestAuditAnswers(t *testing.T) {
 		if d := entries[0].Diff; d == nil || !strings.Contains(string(*d), "[redacted-email]") || entries[0].Withheld {
 			t.Errorf("an entry from before the mask: %+v", entries[0])
 		}
-		if v := entries[1]; v.Action != "user.update" || v.Values == nil || string(*v.Values) != `{"name":true,"role":["viewer","editor"]}` || *v.Resource.Name != "Vic M" {
+		if v := entries[1]; v.Action != "user.update" || v.Values == nil || string(*v.Values) != `{"name":["Vic Marsh","Vic M"],"role":["viewer","editor"]}` || *v.Resource.Name != "Vic M" {
 			t.Errorf("a user's role: %+v", v)
 		}
 		if u := entries[1].Resource.Exists; u == nil || !*u {
@@ -499,11 +627,11 @@ func TestAuditExportThing(t *testing.T) {
 			what, kind, uid string
 			make            func(uid, title string)
 			change          func(uid string)
-			told            int // of those after the change, how many aren't withheld; they say a subject
+			told            int // of those after the change, how many have its name: those that say a subject, and of a thing that keeps its uid the others too
 		}{
-			{"moved to Personal", "board", "moved", board, func(uid string) { e.may(ada, "PUT", "/boards/"+uid+"/folder", `{"folder":"personal","confirm":true}`) }, 0},
-			{"deleted", "saved_query", "gone", query, dropQuery, 0},
-			{"its uid taken by another", "saved_query", "taken", query, func(uid string) { dropQuery(uid); query(uid, "New") }, 0},
+			{"moved to Personal", "board", "moved", board, func(uid string) { e.may(ada, "PUT", "/boards/"+uid+"/folder", `{"folder":"personal","confirm":true}`) }, 901},
+			{"deleted", "saved_query", "gone", query, dropQuery, 451},
+			{"its uid taken by another", "saved_query", "taken", query, func(uid string) { dropQuery(uid); query(uid, "New") }, 451},
 			{"its uid taken by another", "board", "taken", board, func(uid string) {
 				e.may(ada, "DELETE", "/boards/"+uid, "", "If-Match", `"1"`)
 				board(uid, "New")
@@ -526,14 +654,14 @@ func TestAuditExportThing(t *testing.T) {
 				}
 				for i, v := range page {
 					switch {
-					case pages == 1 && (v.Withheld || v.Name != "Old"), v.Name == "New", v.Withheld && v.Name != "":
+					case v.Withheld, pages == 1 && v.Name != "Old", v.Name == "New":
 						t.Fatalf("%s %s, page %d: %+v", c.kind, c.what, pages, v)
-					case pages > 1 && !v.Withheld:
+					case pages > 1 && v.Name != "":
 						told++
 					}
 					if i%100 == 0 {
 						one, err := log.AuditEntry(t.Context(), rc, v.At)
-						if err != nil || one.Withheld != v.Withheld || one.Name != v.Name || !reflect.DeepEqual(one.Exists, v.Exists) {
+						if err != nil || one.Name != v.Name || !reflect.DeepEqual(one.Exists, v.Exists) {
 							t.Errorf("%s %s: the export has %+v, the entry %+v, %v", c.kind, c.what, v, one, err)
 						}
 					}
