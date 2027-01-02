@@ -458,7 +458,8 @@ pub fn page_overlay_list(
         {
             dash_scene::emphasise_2d(&mut list, key, theme);
         }
-        list.items.push(overlay_item(p, h.as_ref(), Dots::All, o.box_x, theme));
+        list.items
+            .push(overlay_item(p, h.as_ref(), Dots::All, o.box_x, theme));
     }
     list
 }

@@ -8,7 +8,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameSummary, HoverItem, HoverRow, TimeHoverEvent } from '../api';
 import type { LayerModel, PickModel } from './draw';
-import { hoverAt, nearestRow } from './pick';
+import { hoverAt, NEAREST_PX, nearestRow } from './pick';
+import { dotOf } from './draw';
 import { pickItem } from './select';
 
 const T0 = 1_767_225_600_000;
@@ -70,6 +71,44 @@ const clicked = (m: LayerModel, x: number, y: number): string | null => {
   return item?.kind === 'point' ? item.key : null;
 };
 const keys = (h: TimeHoverEvent): string[] => h.rows.map((r) => r.key);
+
+describe('unit:tooltip-single the one in hand', () => {
+  it('a line farther away than the reach is not near; a click still takes it', () => {
+    const m = model([flat('a', 11, 60_000, 10)], 0, 40);
+    const at = yOn(0, 40)(10);
+    expect(pointer(m, 300, at - NEAREST_PX).nearest).toBe('a');
+    expect(pointer(m, 300, at - NEAREST_PX - 1)).not.toHaveProperty('nearest');
+    expect(clicked(m, 300, at - NEAREST_PX - 1)).toBe('a');
+  });
+
+  it('of stacked bars the segment under the pointer, else the nearest within reach', () => {
+    const line = model([flat('a', 10, 60_000, 10), flat('b', 10, 60_000, 20)], 0, 60);
+    if (line.pick?.kind !== 'line') throw new Error('no line');
+    const { ref, series, y } = line.pick;
+    const pick: PickModel = {
+      kind: 'bars',
+      ref,
+      series,
+      categoryLabel: '',
+      lag: 0,
+      y,
+      drawn: { ts: ref, at: ref, series, lastEnd: undefined },
+    };
+    const m = { ...line, pick };
+    expect(pointer(m, 310, y(5)).nearest).toBe('a');
+    expect(pointer(m, 310, y(25)).nearest).toBe('b');
+    expect(pointer(m, 310, y(33)).nearest).toBe('b');
+    expect(pointer(m, 310, y(55))).not.toHaveProperty('nearest');
+  });
+
+  it('the one dot: the hovered line, else the nearest; of the keyboard the host’s series', () => {
+    const h: TimeHoverEvent = { source: 'pointer', tMs: 1, xCss: 0, yCss: 0, rows: [] };
+    expect(dotOf({ ...h, lane: 'a', nearest: 'b' }, 'c')).toBe('a');
+    expect(dotOf({ ...h, nearest: 'b' }, 'c')).toBe('b');
+    expect(dotOf(h, 'c')).toBeNull();
+    expect(dotOf({ ...h, source: 'keyboard' }, 'c')).toBe('c');
+  });
+});
 
 describe('unit:tooltip-options hoverAt nearest', () => {
   it('hoverAt gives nearest on a line pointer', () => {

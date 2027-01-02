@@ -4,7 +4,15 @@
  * always mounted, so its width is known before the first run. With `vis=barchart` it holds a `CategoryChart` with its
  * meter and table view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4).
  */
-import { useCallback, useMemo, useState, type JSX, type ReactNode, type RefCallback } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useMemo,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
@@ -230,6 +238,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // #535: the chart's emphasised line and the table row under the pointer link both ways.
   const [chartKey, setChartKey] = useState<string | null>(null);
   const [rowKey, setRowKey] = useState<string | null>(null);
+  const onChartKey = useCallback((key: string | null) => {
+    startTransition(() => {
+      setChartKey(key);
+    });
+  }, []);
   // The Inspector's origin (T25 §5): Explore's query is `q`.
   const q = p.q;
   const chartUnit = p.plan?.spec?.unit ?? null;
@@ -445,7 +458,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
                     onHover={onHover}
                     fill
                     emphasis={rowKey}
-                    onEmphasis={setChartKey}
+                    onEmphasis={onChartKey}
                     {...(onInspect === undefined ? {} : { onInspect })}
                     {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
                   />

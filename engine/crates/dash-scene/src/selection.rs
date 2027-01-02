@@ -168,6 +168,115 @@ pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
     }
 }
 
+/// A 2D list under a pointer in two parts: what stays as the pointer moves, for the renderer to keep
+/// as a picture (`Renderer::render_kept`), and what is drawn over it in each frame.
+#[derive(Clone, Debug)]
+pub struct Kept {
+    /// Which picture of the layer `under` is: 0 as it stands, else with every line of a dim layer dimmed.
+    pub variant: u32,
+    pub under: DrawList,
+    pub over: DrawList,
+}
+
+/// What lies over every line whatever its place in the list (`Renderer`): drawn in each frame.
+fn on_top(it: &MarkItem) -> bool {
+    matches!(
+        it,
+        MarkItem::Overlay { .. } | MarkItem::Text { .. } | MarkItem::Planes { .. }
+    )
+}
+
+/// `list` (2D, without a hover) in two parts, the series `key` emphasised as [`emphasise_2d`] does:
+/// dimming all lines of its layer and drawing that one alone over them, whichever it is, gives one
+/// picture to keep for all of them. None for a list that can't be parted so.
+pub fn keep_2d(list: &DrawList, key: Option<u64>, theme: Theme) -> Option<Kept> {
+    let mut under = list.clone();
+    if let Some(key) = key {
+        emphasise_2d(&mut under, key, theme);
+    }
+    let hovered = |it: &MarkItem| match it {
+        MarkItem::Line {
+            emphasis: Some(e), ..
+        } if e.mode == EmphasisMode::Hover => Some(e.layer),
+        _ => None,
+    };
+    let at: Vec<usize> = (0..under.items.len())
+        .filter(|k| hovered(&under.items[*k]).is_some())
+        .collect();
+    let (mut variant, mut lit, mut split) = (0, Vec::new(), under.items.len());
+    if let (Some(first), Some(last)) = (at.first(), at.last()) {
+        let sweep = |k: &usize| matches!(under.items[*k], MarkItem::Sweep);
+        split = match hovered(&under.items[*first]).flatten() {
+            // Lit where its own layer ends.
+            Some(_) => (last + 1..split).find(sweep).unwrap_or(split),
+            None if at.len() == 1 && !(0..split).any(|k| sweep(&k)) => last + 1,
+            None => return None,
+        };
+        variant = 1 + u32::try_from(*first).ok()?;
+        for k in &at {
+            lit.extend(part_lit(&mut under.items[*k]));
+        }
+    }
+    let rest = under.items.split_off(split);
+    let (top, lines): (Vec<_>, Vec<_>) = under.items.drain(..).partition(on_top);
+    under.items = lines;
+    let over = DrawList {
+        items: lit.into_iter().chain(rest).chain(top).collect(),
+        ..under.clone()
+    };
+    Some(Kept {
+        variant,
+        under,
+        over,
+    })
+}
+
+/// The matched series of a hovered Line item as items of their own, wider; `it` then dims them all.
+fn part_lit(it: &mut MarkItem) -> Vec<MarkItem> {
+    let whole = it.clone();
+    let MarkItem::Line {
+        emphasis: Some(e), ..
+    } = it
+    else {
+        return Vec::new();
+    };
+    let lit = (0..e.matched.len())
+        .filter(|s| e.matched[*s])
+        .collect::<Vec<_>>();
+    e.matched.fill(false);
+    lit.into_iter()
+        .filter_map(|s| {
+            let mut one = whole.clone();
+            if let MarkItem::Line {
+                series,
+                colour_slots,
+                lanes,
+                width_css,
+                emphasis,
+                area,
+                dash_start,
+                hover_layer,
+                ..
+            } = &mut one
+            {
+                let k = series.start + u32::try_from(s).ok()?;
+                *series = k..k + 1;
+                *colour_slots = colour_slots.get(s).copied().into_iter().collect();
+                *lanes = None;
+                *width_css *= dash_marks::desc::HOVER_WIDTH_SCALE;
+                *emphasis = None;
+                *area = None;
+                *dash_start = dash_start
+                    .as_ref()
+                    .and_then(|d| d.get(s))
+                    .map(|d| std::sync::Arc::from([*d]));
+                *hover_layer = None;
+            }
+            Some(one)
+        })
+        .collect()
+}
+
 /// Per series of a Line item, whether it is the series `key`.
 fn is_key(chunk: &Chunk, series: &std::ops::Range<u32>, key: u64) -> Vec<bool> {
     (series.start..series.end)

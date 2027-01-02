@@ -115,6 +115,22 @@ describe('unit:hover-emphasis', () => {
     );
   });
 
+  it('moves in one burst are one pick and one draw, where the last of them is', () => {
+    const h = frame();
+    const s = last(h);
+    const before = h.hover.length;
+    const ops = opsAfter(h, () => {
+      for (let t = 5_000; t <= 40_000; t += 1_000)
+        pointer(h.canvas, 'pointermove', xOf(s, t), yOf(s, t < 40_000 ? 30 : 10));
+    });
+    expect(h.hover.length - before).toBe(1);
+    const hv = lastHover(h);
+    expect(hv?.tMs).toBe(40_000);
+    expect(hv !== null && 'lane' in hv ? hv.lane : undefined).toBe(K2);
+    expect(strokesOf(ops.layer, K2).length).toBeGreaterThan(0);
+    expect(strokesOf(ops.layer, K1)).toEqual([]);
+  });
+
   it("the host's key (a legend row) emphasises its line; null clears it", () => {
     const h = frame();
     const on = opsAfter(h, () => {

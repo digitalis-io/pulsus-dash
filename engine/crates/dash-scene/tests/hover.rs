@@ -10,8 +10,8 @@ mod fixture;
 use std::sync::Arc;
 
 use dash_scene::hover::{
-    HoverAt, HoverItem, HoverOut, HoverRowOut, PICK_LINE_PX, PickGroup, PickSnap, Source, hover_at,
-    nearest_line, nearest_row, overlay_item, pick_item, series_name,
+    Dots, HoverAt, HoverItem, HoverOut, HoverRowOut, PICK_LINE_PX, PickGroup, PickSnap, Source,
+    hover_at, nearest_line, nearest_row, overlay_item, pick_item, series_name,
 };
 use dash_scene::{
     Band, Camera, PlotCamera, PlotRect, Range64, Size64, Theme, ValueAxis, ValueRange, Viewport,
@@ -218,9 +218,9 @@ fn hover_parity() {
 }
 
 /// The line-50 frame at 1118×240 on a manual axis 0..5 (dark): its snapshot.
-fn line50_manual() -> Arc<PickSnap> {
+fn line50_manual(max: f64) -> Arc<PickSnap> {
     let (chunk, mut spec) = gallery_line(GalleryLine::Line50, GALLERY_WINDOW);
-    spec.value_range = Some(ValueRange { min: 0.0, max: 5.0 });
+    spec.value_range = Some(ValueRange { min: 0.0, max });
     let spec = VisSpec::Line(spec);
     let v = Viewport {
         id: 1,
@@ -253,7 +253,7 @@ fn line50_manual() -> Arc<PickSnap> {
 #[test]
 fn overlay_item_shapes() {
     use dash_marks::{MarkItem, OverlayShape};
-    let s = line50_manual();
+    let s = line50_manual(5.0);
     let plot = s.axis.plot;
     let xs = plot.x + 0.3 * plot.width;
     let Some(h) = hover_at(
@@ -276,7 +276,8 @@ fn overlay_item_shapes() {
         outside.contains(&9),
         "precondition: row 9 outside, {outside:?}"
     );
-    let MarkItem::Overlay { shapes } = overlay_item(&s, Some(&h), Dots::All, Some((100.0, 40.0)), Theme::Dark)
+    let MarkItem::Overlay { shapes } =
+        overlay_item(&s, Some(&h), Dots::All, Some((100.0, 40.0)), Theme::Dark)
     else {
         panic!("not an overlay item")
     };
@@ -305,6 +306,23 @@ fn overlay_item_shapes() {
         colour: colour(Theme::Dark, ColourRole::Brush),
     });
     assert_eq!(shapes, want);
+    // One dot (T27-016): a row's alone; none without a key.
+    let s = line50_manual(1000.0);
+    let y = plot.y + plot.height / 2.0;
+    let Some(h) = hover_at(&s, HoverAt::Pointer { x: xs, y }) else {
+        panic!("no hover")
+    };
+    let discs = |dots| {
+        let MarkItem::Overlay { shapes } = overlay_item(&s, Some(&h), dots, None, Theme::Dark)
+        else {
+            panic!("not an overlay item")
+        };
+        let of = |s: &&OverlayShape| matches!(s, OverlayShape::Disc { .. });
+        shapes.iter().filter(of).count()
+    };
+    assert_eq!(discs(Dots::All), h.rows.len());
+    assert_eq!(discs(Dots::One(Some(h.rows[3].key.as_str()))), 1);
+    assert_eq!(discs(Dots::One(None)), 0);
     // No hover and no box: nothing.
     let MarkItem::Overlay { shapes } = overlay_item(&s, None, Dots::All, None, Theme::Light) else {
         panic!("not an overlay item")

@@ -132,7 +132,7 @@ import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
 import { BOTTOM, laneBandOf, marksTime } from '../engine/canvas2d/layout';
-import { glideTo } from './glide';
+import { FOLLOW_TAU_MS, glideTo } from './glide';
 import { useReadout } from './readout';
 import {
   noteCut,
@@ -1596,7 +1596,7 @@ function ChartFrameBody({
     const p = summary.plot;
     const half = pill.offsetWidth / 2;
     const x = Math.min(Math.max(hover.xCss, p.x + half), p.x + Math.max(half, p.width - half));
-    glideTo(pill, x - half, p.y + p.height + lanesH + space['0-5']);
+    glideTo(pill, x - half, p.y + p.height + lanesH + space['0-5'], FOLLOW_TAU_MS);
   }, [hover, summary, lanesH]);
 
   // The geomap's tooltip beside the hovered mark, flipped at the edges (CSSOM, T18-004).

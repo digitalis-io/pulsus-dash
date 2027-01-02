@@ -39,7 +39,8 @@ const fitToChart = (el: HTMLElement | null): void => {
 
 export function SeriesDetailCard(p: SeriesDetailCardProps): JSX.Element {
   const { head, labels } = p.detail;
-  const listed = labels.slice(0, p.most);
+  // One more has the room of the line that would count it.
+  const listed = labels.length <= p.most + 1 ? labels : labels.slice(0, p.most);
   const row = p.isLane ? { 'data-lane-row': '' } : { 'data-row': '' };
   return (
     <div className={cx(styles['detail'])} data-detail="" ref={fitToChart}>

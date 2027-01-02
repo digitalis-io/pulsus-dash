@@ -17,7 +17,7 @@ mod fixture;
 use std::sync::Arc;
 
 use common::*;
-use dash_gpu::{GpuContext, Tier};
+use dash_gpu::{GpuContext, HeadlessTarget, Tier};
 use dash_marks::line::{PassKind, Renderer, RendererOptions};
 use dash_marks::{DrawList, MarkItem};
 use dash_scene::{
@@ -737,4 +737,53 @@ fn hover_passes() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A pointer's frames from a kept picture (`Renderer::render_kept`, T27-016): (a) without a hovered
+/// line the frame is the one drawn whole; (b) with one, but for the edge of that line; (c) going from
+/// line to line draws every line once, and no more; (d) a new layer build and a whole render start anew.
+#[test]
+fn kept_pictures() {
+    let ctx = ctx(Tier::T2);
+    let css = (800.0, 240.0);
+    let b = build_frame(&viewport(&s3(), css, Theme::Dark, LINE, keys(&[])));
+    let mut r = Renderer::new(
+        &ctx,
+        wgpu::TextureFormat::Rgba8Unorm,
+        RendererOptions::default(),
+    );
+    let kept = |r: &mut Renderer, build: u64, key: Option<u64>| {
+        let Some(k) = dash_scene::keep_2d(&b.list, key, Theme::Dark) else {
+            panic!("a plain list is parted")
+        };
+        let mut t = HeadlessTarget::new(&ctx, 800, 240);
+        let drawn = r.render_kept(&ctx, (build, k.variant), &k.under, &k.over, &mut t);
+        assert!(drawn.is_some(), "drawn whole");
+        Image {
+            w: 800,
+            px: t.read(&ctx),
+        }
+    };
+    let plain = kept(&mut r, 1, None);
+    assert!(plain.px == fresh(&ctx, &b.list).px, "(a)");
+    let of = |key: u64| {
+        let mut l = b.list.clone();
+        dash_scene::emphasise_2d(&mut l, key, Theme::Dark);
+        fresh(&ctx, &l)
+    };
+    for key in [0xa1, 0xa2, 0xa3, 0xa1] {
+        let (got, want) = (kept(&mut r, 1, Some(key)), of(key));
+        let apart = (0..240 * 800u32)
+            .filter(|i| !near(got.at(i % 800, i / 800), want.at(i % 800, i / 800), 2))
+            .count();
+        // Two edges of a line across the plot.
+        assert!(apart < 2 * 2 * 800, "(b) {key:x}: {apart} px differ");
+        assert!(flip_mean(&want, &got, 240) < 0.01, "(b) {key:x}");
+    }
+    assert_eq!(r.still_draws(), 2, "(c)");
+    kept(&mut r, 2, Some(0xa1));
+    assert_eq!(r.still_draws(), 3, "(d)");
+    render(&ctx, &mut r, &b.list);
+    kept(&mut r, 2, Some(0xa1));
+    assert_eq!(r.still_draws(), 4, "(d)");
 }
