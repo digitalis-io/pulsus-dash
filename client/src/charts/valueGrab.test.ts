@@ -178,4 +178,61 @@ describe('unit:value-grab', () => {
       ].join('\n'),
     );
   });
+
+  const bare = { ...G, title: '', tMs: null };
+
+  it('labels named as the columns are told from them', () => {
+    const labels = (v: string) =>
+      [
+        ['series', 's'],
+        ['value', v],
+        ['shown', 'a\nb'],
+      ] as const;
+    const rows = [row(1, { labels: labels('x'), own: 'B' }), row(2, { labels: labels('y') })];
+    expect(grabText({ ...bare, rows }, 'text')).toBe(
+      [
+        'series (label)  s',
+        'shown (label)   a\\nb',
+        '',
+        'series  value (label)  value  shown',
+        'B       x                  1      s',
+        '        y                  2      s',
+      ].join('\n'),
+    );
+    expect(grabText({ ...bare, rows: rows.slice(0, 1) }, 'text')).toContain('\nvalue (label)   x');
+  });
+
+  it('text in a narrow window: a block for each, also where only names tell them apart', () => {
+    expect(grabText({ ...bare, rows: G.rows }, 'text', 34)).toBe(
+      [
+        'series  monitoring',
+        'value   0.41351234567',
+        'shown   0.414 cores',
+        '',
+        'series  a, "b"',
+        'shown   no value',
+      ].join('\n'),
+    );
+  });
+
+  it('a total is no series: apart from them in JSON and in text', () => {
+    const labels = (pod: string) => [['pod', pod]] as const;
+    const total: GrabRow = { name: 'Stacked total', value: 3, shown: '3 s', isTotal: true };
+    const rows = [row(1, { labels: labels('a') }), row(2, { labels: labels('b') }), total];
+    const read = JSON.parse(grabText({ ...bare, rows }, 'json')) as Record<string, unknown[]>;
+    expect(read['series']).toHaveLength(2);
+    expect(read['totals']).toEqual([{ name: 'Stacked total', value: 3 }]);
+    expect(grabText({ ...bare, rows }, 'text')).toBe(
+      [
+        'pod  value  shown',
+        'a        1      s',
+        'b        2      s',
+        '',
+        'Stacked total  3  3 s',
+      ].join('\n'),
+    );
+    expect(grabText({ ...bare, rows }, 'text', 12)).toMatch(
+      /\n\ntotal {2}Stacked total\nvalue {2}3\nshown {2}3 s$/,
+    );
+  });
 });

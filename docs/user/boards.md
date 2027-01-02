@@ -251,6 +251,10 @@ its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them
   come once, followed by a table of what tells them apart, or by one block for each series if the table would be too wide.
 - **CSV**: a line for each series, with the time in UTC.
 
+A bar of a bar chart and a wedge of a pie come with their name, without labels. The total of a stack is no series: in JSON it stands
+under `totals`, in Text below the series. A label called `series`, `value`, `shown` or `total` is written `value (label)` in Text, for example. In
+a narrow window, as on a phone, Text has a block for each series in place of the table.
+
 The format you choose last is the one chosen next time. With several series in the tooltip every one is there, also those the tooltip has no
 room for. The values are those of the moment you
 pressed the key. It works on every chart with a tooltip, under Query too, and from the keyboard
