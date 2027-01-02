@@ -160,7 +160,9 @@ export function ChangeDialog({
           role="status"
           tabIndex={-1}
           // With the focus it is read by its name, and isn't news besides.
-          {...(isAnswer ? { 'aria-live': 'off', 'aria-labelledby': asked } : {})}
+          {...(isAnswer && question !== null
+            ? { 'aria-live': 'off', 'aria-labelledby': asked }
+            : {})}
           className={cx(question === null ? tree['unseen'] : styles['question'])}
         >
           {question !== null && (
@@ -176,7 +178,8 @@ export function ChangeDialog({
             key={pressed ?? button}
             variant="primary"
             onPress={go}
-            isPending={pressed !== null}
+            // Not `isPending`: that has the button's name read anew, and leaves a note of it behind that is named by a button that is gone.
+            {...(pressed === null ? {} : { 'aria-disabled': true })}
             isDisabled={pressed === null && (disabled || !mayAnswer)}
           >
             {primary}
