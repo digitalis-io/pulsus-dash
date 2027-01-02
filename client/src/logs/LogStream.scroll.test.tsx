@@ -390,19 +390,22 @@ describe('unit:log-scroll-input', () => {
   };
 
   it('a fling has the speed of the finger, however late the page hears of it (T26-063)', () => {
-    // Down, at rest for 300 ms, then 200 px up within 40 ms, and lifted 5 ms on.
-    const path = [1, 2, 3, 4].map((k) => [500 - 50 * k, 300 + 10 * k] as const);
+    // A move each 10 ms: 30 px slowly, then 200 px within 40 ms, and lifted 5 ms on.
+    const path = Array.from(
+      { length: 34 },
+      (_, i) => [499 - i - 49 * Math.max(0, i - 29), 10 * (i + 1)] as const,
+    );
+    const [end = 0] = path.at(-1) ?? [];
     const inTime = flung((t0) => {
       pointer('pointerdown', 500);
-      advance(300);
       for (const [y, t] of path) {
         advance(10);
         pointer('pointermove', y, { at: t0 + t });
       }
       advance(5);
-      pointer('pointerup', 300);
+      pointer('pointerup', end);
     });
-    expect(inTime).toBeGreaterThan(1_000);
+    expect(inTime).toBeGreaterThan(500);
     const near = (gone: number): void => {
       expect(Math.abs(gone / inTime - 1)).toBeLessThan(0.05);
     };
@@ -410,13 +413,12 @@ describe('unit:log-scroll-input', () => {
     near(
       flung((t0) => {
         pointer('pointerdown', 500);
-        advance(300);
         for (const [y, t] of path) {
           advance(10);
           pointer('pointermove', y, { at: t0 + t });
         }
         advance(400);
-        pointer('pointerup', 300, { at: t0 + 345 });
+        pointer('pointerup', end, { at: t0 + 345 });
       }),
     );
     // It hears of everything at once, and of the moves as one.
@@ -424,8 +426,8 @@ describe('unit:log-scroll-input', () => {
       flung((t0) => {
         pointer('pointerdown', 500, { at: t0 });
         advance(900);
-        pointer('pointermove', 300, { at: t0 + 340, of: path.map(([y, t]) => [y, t0 + t]) });
-        pointer('pointerup', 300, { at: t0 + 345 });
+        pointer('pointermove', end, { at: t0 + 340, of: path.map(([y, t]) => [y, t0 + t]) });
+        pointer('pointerup', end, { at: t0 + 345 });
       }),
     );
   });

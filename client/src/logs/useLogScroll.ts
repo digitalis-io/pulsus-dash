@@ -61,8 +61,18 @@ interface Drag {
   readonly inner: HTMLElement | null;
   /** The last move's target: the nested scroller, or null for the list. */
   target: HTMLElement | null;
-  /** t, y pairs of the last `MOMENTUM_WINDOW_MS`. */
+  /**
+   * t, y pairs of the last `MOMENTUM_WINDOW_MS`, t being when the finger was there (`timeStamp`): a busy page hears of it
+   * later, and of several moves at once.
+   */
   readonly samples: number[];
+}
+
+/** The moves that the browser gives as the one `e`: itself where it has no others. */
+function movesOf(e: PointerEvent): readonly PointerEvent[] {
+  // Absent in some browsers outside a secure context.
+  const all = (e as Partial<PointerEvent>).getCoalescedEvents?.call(e) ?? [];
+  return all.length === 0 ? [e] : all;
 }
 
 const ease = (p: number): number => 1 - (1 - p) ** 3;
@@ -273,17 +283,17 @@ class ScrollLoop implements LogScroll {
       lastY: e.clientY,
       inner: nestedOf(e.target, el),
       target: null,
-      samples: [performance.now(), e.clientY],
+      samples: [e.timeStamp, e.clientY],
     };
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
     const d = this.drag;
     if (d === null || e.pointerId !== d.id) return;
-    const now = performance.now();
+    const now = e.timeStamp;
     const dy = d.lastY - e.clientY;
     d.lastY = e.clientY;
-    d.samples.push(now, e.clientY);
+    for (const c of movesOf(e)) d.samples.push(c.timeStamp, c.clientY);
     // The window's samples and the one before it (the velocity's start).
     while (d.samples.length > 4 && (d.samples[2] ?? now) < now - MOMENTUM_WINDOW_MS) {
       d.samples.splice(0, 2);
@@ -305,7 +315,7 @@ class ScrollLoop implements LogScroll {
     const d = this.drag;
     if (d === null || e.pointerId !== d.id) return;
     this.drag = null;
-    const now = performance.now();
+    const now = e.timeStamp;
     // The velocity over the last 100 ms to the lift, from the last sample before them (so moves
     // further apart than the window still count; a finger held still then lifted has none).
     const s = d.samples;

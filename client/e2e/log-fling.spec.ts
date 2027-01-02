@@ -320,20 +320,29 @@ test.describe('e2e:log-fling', () => {
       expect(box.height, 'the scroller holds a 3 000 px drag').toBeGreaterThan(3_100);
       const x = box.x + 40;
       const y0 = box.y + box.height - 20;
+      // The finger's own times, 16 ms apart: on a busy machine the events come later than that.
       const drag = async (step: number, moves: number): Promise<number> => {
+        const began = Date.now() / 1_000;
+        const at = (k: number): number => began + k * 0.016;
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchStart',
+          timestamp: at(0),
           touchPoints: [{ x, y: y0 }],
         });
         for (let k = 1; k <= moves; k += 1) {
           await cdp.send('Input.dispatchTouchEvent', {
             type: 'touchMove',
+            timestamp: at(k),
             touchPoints: [{ x, y: y0 - k * step }],
           });
           await page.waitForTimeout(16);
         }
         const end = await page.evaluate(() => performance.now());
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          timestamp: at(moves + 0.5),
+          touchPoints: [],
+        });
         return end;
       };
       // A slow drag: 60 moves of 50 px.
