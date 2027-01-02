@@ -588,6 +588,11 @@ export async function logqlLoop(s: Script): Promise<void> {
     await press('Escape');
     await expect.poll(() => h.focusName()).toBe('button "Change “contains a”"');
     await s.on('button "Remove “contains a”"');
+    await expect.poll(() => h.focusName()).toBe('textbox "Text to look for"');
+    await h.type('a');
+    await press('Enter');
+    await s.on('button "Change “contains a”"');
+    await s.on('button "Remove this text"');
     await expect.poll(q).toBe('{service_name="stub"} | json | status!="504"');
     await expect(rows).toHaveCount(30);
     // The menu has the first of this name, the lists the second.

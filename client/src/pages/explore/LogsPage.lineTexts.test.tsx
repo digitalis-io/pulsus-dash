@@ -287,7 +287,7 @@ describe('unit:log-line-texts', () => {
     expect(document.body).toHaveFocus();
     await add();
     write('never');
-    await press('Remove “contains never”');
+    await press('Remove this text');
     expect(lines()).toEqual(['doesn’t contain b']);
     expect(queryOf(s)).toBe(`${Q} != "b"`);
     expect(document.activeElement).toHaveAttribute('data-line-new');

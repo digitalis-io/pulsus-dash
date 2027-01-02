@@ -392,7 +392,6 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
             const rest = {
               item: i,
               label: tl('line.row', { k: items.indexOf(i) + 1, n: items.length, words }),
-              words,
               said: answer?.id === i.id ? answer.message : null,
               onRemove: () => {
                 remove(i, toBlank);
@@ -494,7 +493,6 @@ export function LineTexts(p: LineTextsProps): JSX.Element {
 interface RowProps {
   readonly item: LineItem;
   readonly label: string;
-  readonly words: string;
   /** The source's answer about it. */
   readonly said: string | null;
   readonly onRemove: () => void;
@@ -519,11 +517,11 @@ function escape(e: KeyboardEvent<HTMLDivElement>, { onBack }: RowProps): void {
   onBack();
 }
 
-const Remove = ({ words, onRemove }: RowProps): JSX.Element => (
+const Remove = ({ onRemove }: RowProps): JSX.Element => (
   <button
     type="button"
     className={cx(styles['remove'])}
-    aria-label={tl('line.remove', { words })}
+    aria-label={tl('line.remove.row')}
     data-line-remove=""
     onClick={onRemove}
   >

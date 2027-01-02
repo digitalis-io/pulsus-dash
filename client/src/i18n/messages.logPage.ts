@@ -75,6 +75,7 @@ export const logPageMessages = {
   'line.row': '{k} of {n}, {words}',
   'line.new': 'new',
   'line.remove': 'Remove “{words}”',
+  'line.remove.row': 'Remove this text',
   'line.turn': 'not',
   'line.turn.tip': 'Turn into its opposite',
   'line.changed': 'of the changed line',
