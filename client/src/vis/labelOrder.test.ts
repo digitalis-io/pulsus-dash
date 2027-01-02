@@ -140,8 +140,8 @@ describe('unit:label-order', () => {
     const long = { pod: `${POD}0`, id: `${ID}a` };
     // The pod is enough.
     expect(briefs(long, { pod: `${POD}1`, id: `${ID}b` })).toEqual([
-      'pod: payments-che…5-x2k90',
-      'pod: payments-che…5-x2k91',
+      'payments-c…5-x2k90',
+      'payments-c…5-x2k91',
     ]);
     // Two containers of one pod, among others.
     const two = briefs(
@@ -151,6 +151,29 @@ describe('unit:label-order', () => {
     );
     expect(two).toEqual(['payment…2k90, web', 'payment…2k90, db', 'payment…2k91, web']);
     expect(new Set(briefs(...pods.map((id) => ({ id })))).size).toBe(3);
+  });
+
+  it('a narrow row has no name of a label, which would push the end of the value out', () => {
+    const pods = ['0', '1'].map((k) => ({ kubernetes_pod_name: `${POD}${k}`, uid: k }));
+    const r = resultOf(...pods);
+    expect(shortNames(seriesRows(r), r).map((x) => x.brief)).toEqual([
+      'payments-c…5-x2k90',
+      'payments-c…5-x2k91',
+    ]);
+  });
+
+  it('of very long values the first place that differs is kept, with both ends', () => {
+    const at = (a: string, b: string): string =>
+      `select ${'x'.repeat(600)}${a}${'y'.repeat(900)}${b}${'z'.repeat(80)} end`;
+    const queries = [at('one', 'p'), at('two', 'q'), at('two', 'r')];
+    const shown = shownValues(queries.map((query) => ({ query })));
+    const cut = queries.map((v) => shown('query', v));
+    expect(new Set(cut).size).toBe(3);
+    for (const v of cut) {
+      expect(v.length).toBeLessThanOrEqual(72);
+      expect(v).toMatch(/^select x+….*….*z end$/);
+    }
+    expect(cut[0]).toContain('one');
   });
 
   it('the metric is called as on the card', () => {

@@ -224,7 +224,7 @@ test.describe('e2e:prom-page', () => {
       for (const text of seen) expect(text).toMatch(/^payments-[^…]*-x2k9\d$/);
     });
 
-  for (const width of [1440, 600, 360])
+  for (const width of [1440, 600, 360, 320])
     test(`a long pod keeps its end in its row of the table, on one line, ${String(width)} px`, async ({
       page,
     }) => {
