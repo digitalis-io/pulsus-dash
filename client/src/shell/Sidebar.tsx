@@ -1,6 +1,6 @@
 /**
  * The left sidebar (D9, IA-021, VL-017): product mark and tenant switcher, main navigation with the
- * tree of boards (`BoardsNav`, #877), the
+ * tree of boards (`BoardsNav`, #877) and the service map, Query, Alerts, the
  * Starred and Recent board groups, and a footer with Admin (administrators only), the data-source
  * status line (expanded only) and the collapse control. Collapsed, it is a 56 px icon rail with
  * tooltips. On a phone it is the content of a sheet (`PhoneMenu`), always whole.
@@ -25,7 +25,7 @@ import { DataSourceStatus } from './DataSourceStatus';
 import { SidebarBoards } from './SidebarBoards';
 import { SidebarWidth } from './SidebarWidth';
 import { TenantSwitcher } from './TenantSwitcher';
-import { useShellRoute } from './useShellRoute';
+import { isMapPath, useShellRoute } from './useShellRoute';
 import styles from './Sidebar.module.css';
 import { cx } from '../kit/cx';
 
@@ -134,8 +134,7 @@ function NavAnchor({ item, collapsed, showLabel, within = false }: NavLinkProps)
   const { routeId: route, tenant } = useShellRoute();
   const splat = useParams()['*'] ?? '';
   const { search } = useTimeContext();
-  // All pages of traces are one route; the map has an entry of its own.
-  const isMap = route === 'traces' && /^map\/?$/.test(splat);
+  const isMap = route === 'traces' && isMapPath(splat);
   const routeId = isMap ? 'traceMap' : route;
   const current = !within && routeId !== undefined && item.ids.includes(routeId);
   const label = t(item.label);
@@ -216,7 +215,10 @@ function useSelectionIndicator(key: string) {
     // The boards' list leaves room for these (`--tree-height`).
     const entries = root.querySelectorAll('[data-entries] > li').length;
     root.style.setProperty('--entries', String(entries));
-    const scroller = root.querySelector<HTMLElement>('[data-sidebar-groups]');
+    // Both scroll: the whole, or what is below the boards once they have a height of their own.
+    const scrollers = [
+      ...root.querySelectorAll<HTMLElement>('[data-sidebar-groups], [data-sidebar-rest]'),
+    ];
     let frame = 0;
     let placed: { readonly row: HTMLElement; readonly top: number } | null = null;
     const live = (): void => {
@@ -232,7 +234,14 @@ function useSelectionIndicator(key: string) {
         delete root.dataset['indicator'];
         return;
       }
-      const top = row.getBoundingClientRect().top - root.getBoundingClientRect().top;
+      const at = row.getBoundingClientRect();
+      const view = row.closest('[data-sidebar-rest]')?.getBoundingClientRect();
+      // Cut by the edge of what scrolls below the boards: the row draws its own fill, which is cut with it.
+      if (view !== undefined && (at.top < view.top - 1 || at.bottom > view.bottom + 1)) {
+        delete root.dataset['indicator'];
+        return;
+      }
+      const top = at.top - root.getBoundingClientRect().top;
       const moved = placed?.row === row && placed.top !== top;
       // The first placement does not slide in from the top, nor does a row that moved.
       if (root.dataset['indicator'] === undefined || moved) live();
@@ -240,14 +249,13 @@ function useSelectionIndicator(key: string) {
       mark.style.setProperty('--indicator-y', String(top));
     };
     place();
-    scroller?.addEventListener('scroll', place, { passive: true });
+    for (const el of scrollers) el.addEventListener('scroll', place, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     observer?.observe(root);
-    for (const el of scroller === null ? [] : [scroller, ...scroller.children])
-      observer?.observe(el);
+    for (const el of scrollers.flatMap((x) => [x, ...x.children])) observer?.observe(el);
     return () => {
       cancelAnimationFrame(frame);
-      scroller?.removeEventListener('scroll', place);
+      for (const el of scrollers) el.removeEventListener('scroll', place);
       observer?.disconnect();
     };
   }, [key]);
@@ -315,7 +323,7 @@ export function Sidebar({ state, onToggle, sheet = false, hidden = false }: Side
         <span ref={indicatorRef} className={cx(styles['indicator'])} aria-hidden="true" />
         <div className={cx(styles['groups'])} data-sidebar-groups="">
           <ul className={cx(styles['list'])}>
-            <BoardsNav rail={!showLabel} marked={inTree} onMarked={setInTree}>
+            <BoardsNav rail={!showLabel} sheet={sheet} marked={inTree} onMarked={setInTree}>
               <NavAnchor
                 item={BOARDS}
                 collapsed={collapsed}
@@ -324,24 +332,28 @@ export function Sidebar({ state, onToggle, sheet = false, hidden = false }: Side
               />
             </BoardsNav>
           </ul>
-          {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.explore')}</h2>}
-          <ul className={cx(styles['list'])} data-entries="">
-            <NavLink item={METRICS} collapsed={collapsed} showLabel={showLabel} />
-            <NavLink item={LOGS} collapsed={collapsed} showLabel={showLabel} />
-            <NavLink item={TRACES} collapsed={collapsed} showLabel={showLabel} />
-            <NavLink item={MAP} collapsed={collapsed} showLabel={showLabel} />
-          </ul>
-          {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
-          <ul className={cx(styles['list'])} data-entries="">
-            <NavLink item={HISTORY} collapsed={collapsed} showLabel={showLabel} />
-            <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
-            <NavLink item={SILENCES} collapsed={collapsed} showLabel={showLabel} />
-            {routing && <NavLink item={ROUTING} collapsed={collapsed} showLabel={showLabel} />}
-            {contacts && (
-              <NavLink item={CONTACT_POINTS} collapsed={collapsed} showLabel={showLabel} />
-            )}
-          </ul>
-          {showLabel && <SidebarBoards />}
+          <div className={cx(styles['rest'], showLabel && styles['apart'])} data-sidebar-rest="">
+            <ul className={cx(styles['list'])} data-entries="">
+              <NavLink item={MAP} collapsed={collapsed} showLabel={showLabel} />
+            </ul>
+            {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.explore')}</h2>}
+            <ul className={cx(styles['list'])} data-entries="">
+              <NavLink item={METRICS} collapsed={collapsed} showLabel={showLabel} />
+              <NavLink item={LOGS} collapsed={collapsed} showLabel={showLabel} />
+              <NavLink item={TRACES} collapsed={collapsed} showLabel={showLabel} />
+            </ul>
+            {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
+            <ul className={cx(styles['list'])} data-entries="">
+              <NavLink item={HISTORY} collapsed={collapsed} showLabel={showLabel} />
+              <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
+              <NavLink item={SILENCES} collapsed={collapsed} showLabel={showLabel} />
+              {routing && <NavLink item={ROUTING} collapsed={collapsed} showLabel={showLabel} />}
+              {contacts && (
+                <NavLink item={CONTACT_POINTS} collapsed={collapsed} showLabel={showLabel} />
+              )}
+            </ul>
+            {showLabel && <SidebarBoards />}
+          </div>
         </div>
         {isAdmin && (
           <ul className={cx(styles['list'], styles['footerLinks'])}>

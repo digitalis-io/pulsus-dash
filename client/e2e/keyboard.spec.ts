@@ -214,6 +214,8 @@ function writeCoverage(info: TestInfo, id: KeyboardPart, h: KeyboardHarness): vo
 }
 
 const EDGE = 'separator "Sidebar width"';
+const HEIGHT = 'separator "Height of the boards"';
+const boardsEdge = (page: Page) => page.getByRole('separator', { name: 'Height of the boards' });
 const sidebarEdge = (page: Page) => page.getByRole('separator', { name: 'Sidebar width' });
 
 /** L1–L19, L21, L20, L22: the shell, the time controls, every page's chrome and the chart frames. */
@@ -238,10 +240,11 @@ async function shellLoops(s: Script): Promise<void> {
       'button "New board or folder"',
       'button "List of boards"',
       'tree "Boards"',
+      HEIGHT,
+      'link "Service map"',
       'link "PromQL metrics"',
       'link "LogQL logs"',
       'link "TraceQL traces"',
-      'link "Service map"',
       'link "History"',
       'link "Rules"',
       'link "Silences"',
@@ -269,7 +272,8 @@ async function shellLoops(s: Script): Promise<void> {
     for (const [i, name] of want.entries()) {
       await press('Tab');
       // The script names only controls with a value or an action; a window splitter is neither.
-      if (name === EDGE) await expect(sidebarEdge(page)).toBeFocused();
+      if (name === HEIGHT) await expect(boardsEdge(page)).toBeFocused();
+      else if (name === EDGE) await expect(sidebarEdge(page)).toBeFocused();
       else expect(await h.focusName(), `Tab ${String(i + 1)}`).toBe(name);
       if (name === TRIGGER) await expect(timeTrigger(page)).toHaveText(/^Last 1 hour/);
     }
@@ -400,6 +404,28 @@ async function shellLoops(s: Script): Promise<void> {
     await expect.poll(navWidth).toBe(220);
     await press('ArrowLeft');
     await expect.poll(navWidth).toBe(212);
+  });
+
+  await test.step('L3c Height of the boards', async () => {
+    await s.goto('/t/demo/boards');
+    const height = async (): Promise<number> =>
+      (await nav.locator('[data-tree-area]').boundingBox())?.height ?? 0;
+    await nav.getByRole('tree').waitFor();
+    const usual = await height();
+    await s.focus('link "Service map"');
+    await press('Shift+Tab');
+    await expect(boardsEdge(page)).toBeFocused();
+    await press('End');
+    await expect.poll(height).toBeGreaterThan(usual + 100);
+    const most = await height();
+    await press('ArrowUp');
+    await expect.poll(height).toBe(most - 8);
+    await press('ArrowDown');
+    await expect.poll(height).toBe(most);
+    await press('Home');
+    await expect.poll(height).toBe(84);
+    await press('Enter');
+    await expect.poll(height).toBe(usual);
   });
 
   await test.step('L4 Quick ranges', async () => {

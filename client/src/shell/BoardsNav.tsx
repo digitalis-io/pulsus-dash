@@ -23,6 +23,7 @@ import { Popover } from '../kit/Popover';
 import { Tooltip } from '../kit/Tooltip';
 import { safeStorage } from '../theme/theme';
 import { readTreeMemory, writeTreeMemory } from './boardsNavState';
+import { BoardsHeight, useBoardsHeight } from './BoardsHeight';
 import { useBoardTree } from './SidebarBoards';
 import type { TreeAsk } from './tree/asks';
 import type { BoardTreeProps } from './tree/BoardTree';
@@ -34,12 +35,17 @@ import styles from './Sidebar.module.css';
 export const boardTreeLoader = chunkLoader(() => import('./tree/BoardTree'));
 
 /** The tree once its chunk and data are in; until then its space, or a failure with Retry. */
-function Tree(p: Omit<BoardTreeProps, 'tree'>) {
+function Tree({ edge, ...p }: Omit<BoardTreeProps, 'tree'> & { readonly edge?: ReactNode }) {
   const chunk = useChunk(boardTreeLoader);
   const query = useBoardTree(p.tenant);
   if (chunk.kind === 'ready' && query.data !== undefined) {
     const { BoardTree } = chunk.value;
-    return <BoardTree {...p} tree={query.data} />;
+    return (
+      <>
+        <BoardTree {...p} tree={query.data} />
+        {p.shown && edge}
+      </>
+    );
   }
   if (!p.shown) return null;
   const noData = query.isError && query.data === undefined;
@@ -143,12 +149,15 @@ function RailBoards({
 
 export function BoardsNav({
   rail,
+  sheet,
   marked,
   onMarked,
   children,
 }: {
   /** The collapsed menu: a button that opens the tree beside it. */
   rail: boolean;
+  /** The phone's menu: the boards have their usual height there, and no edge. */
+  sheet: boolean;
   /** The current page is a row of the tree. */
   marked: boolean;
   onMarked: (marked: boolean) => void;
@@ -162,6 +171,7 @@ export function BoardsNav({
   const [near, setNear] = useState(part !== null);
   const [ask, setAsk] = useState<TreeAsk | null>(null);
   const row = useRef<HTMLLIElement>(null);
+  const [height, setHeight] = useBoardsHeight(row, rail || sheet);
   const go = useCallback((): void => {
     setNear(true);
   }, []);
@@ -212,6 +222,7 @@ export function BoardsNav({
           onShow={() => {
             show(true);
           }}
+          edge={sheet ? undefined : <BoardsHeight own={height} onOwn={setHeight} />}
           focusBoards={() => {
             row.current?.querySelector('a')?.focus();
           }}

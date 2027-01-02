@@ -10,7 +10,7 @@ Boards are the standard. The query pages are built of the same parts of the kit,
 | `Section` | A section: a tray in its hue with the title strip | Each list, the chart, the results |
 | `Panel.module.css`, `panelCard` | The card of a panel, its header, tools and body | A small chart to start from, a message in place of the results |
 | `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions. With `isWide` only the first line of what is asked stands beside them, if it fits in one; the rest has the whole width |
-| `WidthEdge`, `widths.ts` | The edge of the menu | The edge of the lists |
+| `WidthEdge`, `widths.ts` | The edge of the menu; with `isHeight`, the line under its boards | The edge of the lists |
 | `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own. `hint` has all of it where it is cut; with `isWhole` it wraps and is never cut |
 | `QueryField` | The query's field in the panel editor | The text of the query, and what is said of it below |
 | `SearchField` | The search of a variable's values | The box for words |

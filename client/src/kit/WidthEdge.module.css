@@ -44,6 +44,29 @@
   right: calc((var(--size-board-gap) - var(--space-0-5)) / 2);
 }
 
+/* The lower edge of an area, all of it in the gap under the area. */
+.under {
+  top: auto;
+  bottom: calc(-1 * var(--space-2));
+  left: 0;
+  width: auto;
+  height: var(--space-2);
+  cursor: row-resize;
+}
+
+.under::after {
+  top: calc((var(--space-2) - var(--space-0-5)) / 2);
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: var(--space-0-5);
+}
+
+.under:focus-visible::after {
+  width: auto;
+  height: var(--space-1);
+}
+
 @media (forced-colors: active) {
   .edge::after {
     forced-color-adjust: none;

@@ -2,13 +2,14 @@
  * Ancestors of the page title (IA-016): `Boards` on a board page, its history and the deleted boards, and the folders it is in (`BoardPlace`), `Explore` on Explore pages,
  * `Alerts` on History, Rules, Silences, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
  * editors (#528, #763) and forms, and `Admin` on Users (#60). `Query` on the page that finds
- * traces, and `Traces` on the other pages of traces, linked to it.
+ * traces, and `Traces` on one trace and on two, linked to it. The service map has none: it is an entry of its own.
  */
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { t, type MessageId } from '../i18n/start';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
+import { isMapPath } from './useShellRoute';
 import styles from './Header.module.css';
 import { cx } from '../kit/cx';
 
@@ -34,7 +35,10 @@ export function Breadcrumb({
   folders?: ReactNode;
 }) {
   const { search } = useTimeContext();
-  const isInTraces = useParams()['*'] !== '';
+  const splat = useParams()['*'] ?? '';
+  const isInTraces = splat !== '';
+  // The map has an entry of its own in the menu, and nothing above it.
+  if (routeId === 'traces' && isMapPath(splat)) return null;
   let crumb;
   const editor = ALERT_EDITORS[routeId ?? ''];
   const isBoard = ['board', 'boardHistory', 'deletedBoards'].includes(routeId ?? '');

@@ -49,15 +49,21 @@ widget never reaches anything on this page.
 
 - **Its height.** `--tree-height` in `Sidebar.module.css`: 45 % of the menu, less where the entries of Query and Alerts would leave the view,
   and never under three rows. The sidebar counts those entries (`data-entries`, `--entries`), so a new one needs nothing here.
-  With today's seven the menu itself scrolls in windows lower than 549 px; with ten it would below 633 px. Starred and Recent
+  With today's seven the menu itself scrolls in windows lower than 557 px; with ten it would below 641 px. Starred and Recent
   come after them and may be out of view.
+- **A height of the person's own** (`BoardsHeight.tsx`). The line under the tree is the kit's `WidthEdge` with `isHeight`, in the 8 px gap above the
+  Service map. While there is such a height, `[data-sidebar-groups]` has `data-own` and `--boards-height`: the tree is that high, with few rows too,
+  and `[data-sidebar-rest]`, all entries below it, scrolls by itself. The style holds it between three rows and what leaves the entries below
+  five (`--rest-least`), so a lower window hides neither; the height itself stays as it was chosen, and `null` is the usual one. The edge measures the
+  same bounds for its values. A current entry that `[data-sidebar-rest]` cuts draws its own fill instead of the sliding one.
+  The collapsed rail and the phone's sheet have neither.
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
   Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
   so a folder the user closed stays closed. Its row is then `due`: once it is in the page, scrolled to the middle
   unless it is wholly in view (a row under a faded edge isn't), and forgotten if the user goes elsewhere first. `marked` is the board's row when it shows, `soft` the closed folder
   that hides it. The tree tells `Sidebar` whether it has the current row: then the sliding indicator is off and the
   row draws its own fill, else Boards is current.
-- **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the
+- **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the height the user gave the tree, the
   number of rows (the space kept until the tree is in). `sessionStorage` `pulsus-dash.boardTree.view`: the
   folders opened to show a board, and that board.
 - **After a change** `invalidateBoardFolders` reads the tree again and the rule list's Board filter, and other tabs

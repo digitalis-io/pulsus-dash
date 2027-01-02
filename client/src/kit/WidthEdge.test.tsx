@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 /** A column that begins at 100, and its edge. */
-function draw(width = 300) {
+function draw(width = 300, isHeight = false) {
   const told: unknown[][] = [];
   const tell =
     (what: string) =>
@@ -21,6 +21,7 @@ function draw(width = 300) {
   render(
     <aside>
       <WidthEdge
+        isHeight={isHeight}
         label="Width"
         value={width}
         min={180}
@@ -117,5 +118,25 @@ describe('unit:width-edge', () => {
     expect(told.map(([what]) => what)).toEqual(['switch', 'switch']);
     expect(fireEvent.keyDown(edge, { key: 'Tab' })).toBe(true);
     expect(told).toHaveLength(2);
+  });
+
+  it('as the lower edge of an area it goes up and down, by ↑ and ↓, and the other way does nothing', () => {
+    const { edge, told } = draw(300, true);
+    expect(edge).toHaveAttribute('aria-orientation', 'horizontal');
+    // The area is 500 high, from 0.
+    fireEvent.pointerDown(edge, { button: 0, clientX: 200, clientY: 503 });
+    fireEvent.pointerMove(edge, { clientX: 600, clientY: 303 });
+    expect(told).toEqual([]);
+    fireEvent.pointerMove(edge, { clientX: 200, clientY: 553 });
+    fireEvent.pointerUp(edge, { clientX: 200, clientY: 553 });
+    expect(told).toEqual([
+      ['drag', 550],
+      ['drop', 553],
+    ]);
+    told.length = 0;
+    for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) fireEvent.keyDown(edge, { key });
+    expect(told.map(([, px]) => px)).toEqual([308, 292, 180, 640]);
+    expect(fireEvent.keyDown(edge, { key: 'ArrowRight' })).toBe(true);
+    expect(told).toHaveLength(4);
   });
 });
