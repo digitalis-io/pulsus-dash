@@ -89,7 +89,8 @@ it('on a phone the table has the one number that it is sorted by, Now at first',
     wide(false);
     expect(heads()).toEqual(['Labels', 'Highest']);
     // By the labels it is sorted by no number.
-    await user.click(screen.getByRole('button', { name: 'Labels' }));
+    const table = document.querySelector('[data-row-button]')?.closest('table') as HTMLElement;
+    await user.click(within(table).getByRole('button', { name: 'Labels' }));
     expect(heads()).toEqual(['Labels', 'Now']);
   } finally {
     vi.unstubAllGlobals();
