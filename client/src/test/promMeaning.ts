@@ -424,7 +424,6 @@ export function trueFacts(metrics: Readonly<Record<string, MadeMetric>>, text: s
   };
   return {
     typeOf: (name) => find(name)?.type ?? 'unknown',
-    seriesOf: (name) => (find(name) === undefined ? null : seriesOf(metrics, name).length),
     labelsOf: (name) => {
       const m = find(name);
       if (m === undefined) return null;

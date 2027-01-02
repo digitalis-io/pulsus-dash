@@ -1,6 +1,7 @@
 // unit:add-to-board (SRF-082): what of a query on the page goes into the panel, so that it draws the same.
 import { describe, expect, it } from 'vitest';
 import { checkBoardSpec } from '../../boards/spec';
+import type { PlannedTop } from '../../data/decode';
 import type { SeriesFrame } from '../../data/frames';
 import type { Unit } from '../../i18n/format';
 import { ser } from '../../test/exploreTestKit';
@@ -56,12 +57,14 @@ const series = (...labels: Record<string, string>[]): SeriesFrame[] =>
   labels.map((l, i) => ser(i + 1, l, [1, 2]));
 
 const NONE: Unit = { kind: 'none' };
+const TOP = (by: PlannedTop['by']): PlannedTop => ({ k: 60, by, series: 412, partial: false });
 interface Drawn {
   labels?: Record<string, string>[];
   vis?: 'line' | 'heatmap' | 'barchart' | 'stat' | 'bars';
   unit?: Unit;
   rateApplied?: boolean;
   rateCandidate?: boolean;
+  top?: PlannedTop;
 }
 interface SeenQuery {
   readonly letter: string;
@@ -69,7 +72,11 @@ interface SeenQuery {
   readonly rate: boolean;
   /** Its answer; null: none. */
   readonly drawn: {
-    readonly planned: { readonly rateApplied: boolean; readonly rateCandidate: boolean };
+    readonly planned: {
+      readonly rateApplied: boolean;
+      readonly rateCandidate: boolean;
+      readonly top?: PlannedTop;
+    };
     readonly result: ExploreResult;
     readonly vis: VisKind;
     readonly units: { readonly value: Unit; readonly count: Unit };
@@ -113,7 +120,11 @@ function nowOf(s: Seen): DrawnNow {
 const panel = (s: Seen) => panelOf(nowOf(s), { ...s, line: s.line ?? null });
 
 const drawn = (o: Drawn = {}): Seen['drawn'] => ({
-  planned: { rateApplied: o.rateApplied ?? false, rateCandidate: o.rateCandidate ?? false },
+  planned: {
+    rateApplied: o.rateApplied ?? false,
+    rateCandidate: o.rateCandidate ?? false,
+    ...(o.top === undefined ? {} : { top: o.top }),
+  },
   result: {
     kind: 'series',
     source: 'range',
@@ -192,6 +203,52 @@ describe('unit:add-to-board the panel', () => {
     expect(made('sum(a_total)', bare).query?.text).toBe('sum(a_total)');
     // Drawn as a rate on both.
     expect(made('a_total', { drawn: drawn({ rateApplied: true }) }).query?.text).toBe('a_total');
+  });
+
+  it.each<[string, string, Drawn, Partial<Seen>, object]>([
+    ['its lines', 'x', {}, {}, { text: 'topk(60, x)' }],
+    [
+      'the rate that the server draws',
+      'a_total{x="1"} # why',
+      { rateApplied: true },
+      {},
+      {
+        text: 'topk(60, rate(a_total{x="1",env="p"}[$__rate_interval]))',
+      },
+    ],
+    ['a comment behind it', 'x * 2 # why', {}, {}, { text: 'topk(60, x{env="p"} * 2 # why\n)' }],
+    [
+      'by what it was ranked',
+      'x',
+      { top: TOP('max') },
+      { rank: 'max' },
+      {
+        text: 'topk(60, x)',
+        rankBy: 'max',
+      },
+    ],
+    [
+      'by the latest of a kind that shows that',
+      'x',
+      { vis: 'stat', top: TOP('last') },
+      { vis: 'stat' },
+      {
+        text: 'topk(60, x)',
+        rankBy: 'last',
+      },
+    ],
+    // Round another top it would be chosen at each moment.
+    [
+      'not one that chooses a top itself',
+      'topk by (a) (5, x)',
+      {},
+      {},
+      { text: 'topk by (a) (5, x)' },
+    ],
+  ])('has the cut of the page: %s', (_, text, d, o, want) => {
+    const filters = JSON.stringify(want).includes('env') ? [F('env', 'p')] : [];
+    const p = made(text, { drawn: drawn({ top: TOP('mean'), ...d }), filters, ...o });
+    expect(p.query).toEqual({ lang: 'promql', ...want });
   });
 
   it.each<[string, Unit, boolean, 'line' | 'heatmap']>([

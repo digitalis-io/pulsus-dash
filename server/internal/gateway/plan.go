@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"strconv"
 
@@ -124,6 +125,21 @@ func toAPIPlanned(w promplan.PlannedWire) *api.PlannedQuery {
 	if r := w.Rank; r != nil {
 		p.Rank = toAPIRank(*r)
 	}
+	if t := w.Top; t != nil {
+		p.Top = &api.PlannedTop{K: t.K, By: api.PlannedTopBy(t.By), Series: t.Series}
+		if t.Partial {
+			v := true
+			p.Top.Partial = &v
+		}
+		if t.AsOf != 0 {
+			v := t.AsOf
+			p.Top.AsOf = &v
+		}
+		if t.Chosen != 0 {
+			v := t.Chosen
+			p.Top.Chosen = &v
+		}
+	}
 	return p
 }
 
@@ -180,6 +196,26 @@ func appendPlanned(b []byte, w promplan.PlannedWire) []byte {
 	if r := w.Rank; r != nil {
 		b = appendRank(append(b, `,"rank":`...), *r)
 	}
+	if t := w.Top; t != nil {
+		b = append(b, `,"top":{"k":`...)
+		b = strconv.AppendInt(b, int64(t.K), 10)
+		b = append(b, `,"by":`...)
+		b = appendString(b, t.By)
+		b = append(b, `,"series":`...)
+		b = strconv.AppendInt(b, int64(t.Series), 10)
+		if t.Partial {
+			b = append(b, `,"partial":true`...)
+		}
+		if t.AsOf != 0 {
+			b = append(b, `,"as_of":`...)
+			b = strconv.AppendInt(b, t.AsOf, 10)
+		}
+		if t.Chosen != 0 {
+			b = append(b, `,"chosen":`...)
+			b = strconv.AppendInt(b, int64(t.Chosen), 10)
+		}
+		b = append(b, '}')
+	}
 	return append(b, '}')
 }
 
@@ -217,6 +253,15 @@ func (q *dataRoutes) failurePlanned(ctx context.Context, err error, p promplan.P
 	f := q.failure(ctx, mapPosition(err, p))
 	if f != errCancelled {
 		f.body.Planned = promErrorPlanned(p.Wire())
+		// The next request needn't find out again that the source doesn't give all series (T07-043).
+		if t := p.Top; t != nil && t.Partial {
+			h := map[string]any{}
+			if f.body.Hint != nil {
+				h = maps.Clone(*f.body.Hint)
+			}
+			h["many"] = map[string]any{"series": t.Series}
+			f.body.Hint = &h
+		}
 	}
 	return f
 }

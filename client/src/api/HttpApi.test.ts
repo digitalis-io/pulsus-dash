@@ -153,6 +153,21 @@ describe('HttpApi queries (A.10)', () => {
     );
   });
 
+  it('asks for the highest series, and repeats what was said of them (T07-043)', async () => {
+    const { api: a, requests } = api(() => Promise.resolve(json(200, counterRaw)));
+    const top = { k: 60, by: 'mean' } as const;
+    await a.queryRange('demo', { ...R, top });
+    await a.queryRange('demo', { ...R, top: { ...top, many: { series: 9, asOfMs: 5 } } });
+    await a.queryRange('demo', { ...R, top: { ...top, many: { series: 9, eachMoment: true } } });
+    const sent = await Promise.all(requests.map(async (r) => JSON.parse(await r.text()) as object));
+    const want = { ...top, buckets: false };
+    expect(sent.map((b) => ('top' in b ? b.top : null))).toEqual([
+      want,
+      { ...want, many: { series: 9, as_of: 5 } },
+      { ...want, many: { series: 9, each_moment: true } },
+    ]);
+  });
+
   it('a refused query (429) carries how long the server asks to wait', async () => {
     const { api: a } = api(() =>
       Promise.resolve(

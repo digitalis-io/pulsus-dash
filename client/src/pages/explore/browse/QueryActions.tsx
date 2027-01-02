@@ -19,6 +19,8 @@ export type Act = (() => void) | null;
 
 export interface QueryActionsProps {
   readonly onUndo: Act;
+  /** Takes the focus of a button that goes with its own press. */
+  readonly undoRef?: Ref<HTMLButtonElement>;
   readonly onClear: Act;
   readonly saved?: ReactNode;
   readonly save?: ReactNode;
@@ -98,6 +100,7 @@ export function QueryBar({
           {before}
           <Tooltip label={tw('undo')} placement="bottom end">
             <Button
+              {...(p.undoRef === undefined ? {} : { ref: p.undoRef })}
               variant="ghost"
               className={cx(styles['icon'])}
               aria-label={tw('undo')}

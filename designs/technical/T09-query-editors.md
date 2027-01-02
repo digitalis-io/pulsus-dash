@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.57-rc · 2027-01-01 |
+| **Version** | 1.59-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -546,7 +546,7 @@ values of a label that nobody pressed are examples without numbers.
 
 | Press | Written |
 |---|---|
-| A counter | `rate(x[$__rate_interval])`, set for the person. So is `avg` or `sum` above 60 series, and for a histogram its percentile. These go when the metric goes, and are the person's once changed |
+| A counter | `rate(x[$__rate_interval])`, set for the person, and so is the percentile of a histogram. Many series are never put together by themselves: the highest show (T07-043), and a button beside their number adds all of them up, or takes the average where a sum means nothing, as of the highest of some rates. These steps go when the metric goes, and are the person's once changed |
 | A value | ticked, `x="a"`, then `x=~"a\|b"`; a pattern on the same label stays |
 | Group by | into every aggregation on the way in; without one, an aggregation is put round the innermost piece. `topk`, percentiles and comparisons with a number stay round everything |
 | A function | round the whole query as it stands: `max` of `time() - x` is `max(time() - x)`. Only `rate` and its kind go on the selectors. An aggregation that is there, under a top or a sign with a number, changes its word and keeps its labels |
@@ -1105,3 +1105,5 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.55-rc | 2027-01-01 | T09-022: a trace query is saved too |
 | 1.56-rc | 2027-01-01 | T09-029: patterns are lit too, matched by our own matcher in counted steps |
 | 1.57-rc | 2027-01-01 | T09-029: the texts are chips, one row is open; what is found out of sight isn't shown a second time. §4.12: the width of the lists, the room of what is asked |
+| 1.58-rc | 2027-01-02 | §4.9: many series aren't put together by themselves; the highest show (T07-043) |
+| 1.59-rc | 2027-01-02 | §4.9: what has an average |

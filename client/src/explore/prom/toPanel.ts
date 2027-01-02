@@ -19,6 +19,7 @@ import { isUnitSuffix, UNIT_CATALOGUE, type PanelUnit } from '../../vis/units';
 import { titleOf } from '../saved/promName';
 import type { SortState } from '../seriesRows';
 import { groupsOf, reading } from './asked';
+import { cutOf } from './gather';
 import { isOfSeveral, type DrawnNow, type DrawnQuery } from './nowDrawn';
 
 /** What the page has beside its queries. */
@@ -93,6 +94,23 @@ function asItIs(text: string): string {
   return `${text.slice(0, root.from)}(${text.slice(root.from, root.to)})${text.slice(root.to)}`;
 }
 
+/**
+ * `text` with the cut of its answer as a board keeps it, a top round the whole: it has the same lines then. The rate that the
+ * server draws of a bare counter must stand in it, and a text that chooses a top itself stays as it is (`keepsCut`).
+ */
+function withTop(text: string, k: number, isRated: boolean): string {
+  const { root } = reading(text);
+  const rated =
+    isRated && root?.kind === 'selector'
+      ? `rate(${text.slice(root.from, root.to)}[$__rate_interval])`
+      : text.trim();
+  // A comment would hide the bracket.
+  return `topk(${String(k)}, ${rated}${rated.includes('#') ? '\n' : ''})`;
+}
+
+/** Whether a panel can have the cut of a query's answer. */
+export const keepsCut = (text: string): boolean => !mayRank(text);
+
 /** The stored unit that a board draws as `u`. `isRated`: the server draws the rate, and a board the unit for each second. */
 function storedUnit(u: Unit, isRated: boolean): PanelUnit | undefined {
   // Without a unit a rate would be so many a second; a plain number stays one.
@@ -133,14 +151,21 @@ function queryOn(p: PageNow, q: DrawnQuery, kind: VisParam) {
   const filtered = withFilters(q.text, p.filters);
   if (filtered === null) return null;
   const answer = q.shown;
-  const text = !q.rate && answer?.planned.rateCandidate !== false ? asItIs(filtered) : filtered;
+  const top = keepsCut(q.text) ? cutOf(q) : undefined;
+  const isRated = answer?.planned.rateApplied === true;
+  const text =
+    top !== undefined
+      ? withTop(filtered, top.k, isRated)
+      : !q.rate && answer?.planned.rateCandidate !== false
+        ? asItIs(filtered)
+        : filtered;
   // On the page a kind that shows one value a line runs a top as it is written; on a board it would rank by that value.
-  const rank: RankBy = rankedKind(p.vis) ? p.rank : 'step';
+  const rank: RankBy = top?.by ?? (rankedKind(p.vis) ? p.rank : 'step');
   const isDefault = rankedKind(kind) && rank === 'mean';
   const unit =
     answer === null || q.units === null
       ? undefined
-      : storedUnit(q.units.value, answer.planned.rateApplied && kind !== 'heatmap');
+      : storedUnit(q.units.value, isRated && top === undefined && kind !== 'heatmap');
   return {
     query: {
       lang: 'promql' as const,
@@ -148,7 +173,7 @@ function queryOn(p: PageNow, q: DrawnQuery, kind: VisParam) {
       ...(isDefault || !mayRank(text) ? {} : { rankBy: rank }),
     },
     unit,
-    isRated: answer?.planned.rateApplied === true,
+    isRated: isRated && top === undefined,
     side: q.side,
     legendFormat: kind === 'heatmap' ? undefined : namesOf(reading(q.text), answer?.result),
   };

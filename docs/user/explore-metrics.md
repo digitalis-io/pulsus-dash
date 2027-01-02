@@ -30,8 +30,8 @@ a metric the page shows the first ones that fit as small charts to press, and mo
 **The type** is what the source says. Many sources call everything a gauge that they know nothing about, so a metric without a description or a unit goes by its name:
 `_total` is a counter, `_bucket` a histogram.
 
-**Set for you.** A counter only goes up, so its rate is shown. A histogram is shown as the time that 95 % stay under. More than 60 series are put together. These steps
-say *set for you* over the page, and × takes each out.
+**Set for you.** A counter only goes up, so its rate is shown. A histogram is shown as the time that 95 % stay under. These steps
+say *set for you* over the page, and × takes each out. Nothing is added up by itself: of many series you see [the highest](#more-series-than-are-shown).
 
 **What a click says.** When a click changes more than it was for, the page says so under the query, with **Undo**: a metric without the label you grouped by, for
 example, is no longer grouped by it. Clicks in quick succession are all made, in their order; one that still looks something up ends when you type, press *Clear* or go
@@ -229,6 +229,17 @@ heatmap or a state timeline. The menu over the chart says which are kept, such a
 **Top at each moment** without a menu means that they can't be kept for this query; point at it for the reason. Pointing at the number of series shows what was sent to the data source. A stat, bar chart or pie runs the
 query as written.
 
+### More series than are shown
+
+The chart and the table show at most 60 series of each query, the highest. The heads of both say of how many, such as *60 of 412 series*.
+
+- **Highest** is over the whole time range, so a line doesn't come and go: by average, as the words over the chart say. A stat, bar chart or pie shows the latest value, and goes by that. A query that chooses a top itself is ranked by what its menu says.
+- **Add them all up** beside the number puts all series together, not only those that show. It is **Average of all** where a sum would mean nothing, such as for a gauge, a percentile or the highest of some rates, and **Add them up by le** for the buckets of a histogram. It is a function like any other: **Undo** and × take it back.
+- **At least 5,000 series**: the data source doesn't give all of them, so it chooses the highest itself. They stay the same until the time range has moved on by a quarter. *Top at each moment* says that it can't even do that: lines may come and go then, and there are more than 60 in all. **Run**, or another time range, asks the data source anew.
+- When the data source refuses the query as too broad, the button stands at the error. Of a query with fewer than 1,000 series the page tries shorter pieces of the time range first.
+- A **heatmap**, also one that *Auto* chose, needs all buckets, so nothing is left out. What limits it is what limits one on a board: the data source, and 5 million points.
+- **Create alert** takes the query as it is, with all its series, and says so. A panel that you **Add to a board** gets the same top, `topk(…)` in its query; of a query that chooses a top itself it shows all lines, and the page says so before. If the data source doesn't give all series, a board can't choose the same lines: a panel then has the highest at each moment.
+
 ## The series table
 
 Beside the chart, one row per series shows what tells it from the others, its value now, its average
@@ -245,7 +256,7 @@ in a column of its own, with the values.
 - Choosing a series shows it alone in the chart; the others are dimmed in the table. Choosing it
   again shows all. The choice stays across time changes and refreshes while the result still has
   that series.
-- At most 500 rows are listed ("Showing the first 500 of … series").
+- It lists the series that the chart shows. The head says [of how many](#more-series-than-are-shown).
 
 ## Alerts on the query
 
@@ -372,7 +383,7 @@ notes show under **Notes**. At most five of each are listed.
 |---|---|
 | 128 KB of query text (UTF-8) | Completion pauses and a note says so; Run sends nothing and shows the message |
 | 64 KiB of query **sent** (with any rate applied) | The server refuses it with the same message: "The query to send, with any rate applied, is over 64 KiB, the most the server accepts. Shorten it." |
-| 500 series | The chart and the table show the first 500 |
+| The [most series](#more-series-than-are-shown) of a query | The chart and the table show the highest |
 | 10 000 metric names | Completion and the picker use the first 10 000 names the data source returns |
 | 100 picker options | Keep typing to narrow the list |
 | 6 queries | No other can be added |

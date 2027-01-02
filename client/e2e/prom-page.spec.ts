@@ -272,3 +272,42 @@ test('e2e:prom-page-charts: each chart ends where the others do, and rows keep t
   await rows.first().locator('[data-mini]').hover();
   await expect(page.getByRole('tooltip')).toContainText('series. The chart is');
 });
+
+for (const at of [
+  { name: 'by keys', width: 1440, height: 900, keys: true },
+  { name: 'on a phone', width: 390, height: 844, keys: false },
+])
+  test(`e2e:prom-page-top: 60 of many series, added up ${at.name}, and Undo`, async ({ page }) => {
+    await page.setViewportSize(at);
+    await open(page, PAGE('demo', 'stub_wide'));
+    await expect(ready(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: '60 of 412 series' })).toBeVisible();
+    const button = page.getByRole('button', { name: 'Average of all' });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    // All of it can be pressed: nothing lies over it.
+    await button.click({ trial: true });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+    if (at.keys) {
+      await button.focus();
+      await page.keyboard.press('Enter');
+    } else await button.click();
+    await query(page).toBe('avg(stub_wide)');
+    await expect(button).toHaveCount(0);
+    // The button is gone: the focus is on what takes its press back.
+    const undo = page.getByRole('button', { name: 'Undo' }).first();
+    await expect(undo).toBeFocused();
+    if (at.keys) await page.keyboard.press('Enter');
+    else await undo.click();
+    await query(page).toBe('stub_wide');
+    await expect(button).toBeVisible();
+  });
+
+test('e2e:prom-page-top: what isn’t an amount has an average, by keys', async ({ page }) => {
+  await open(page, PAGE('demo', 'max by (pod) (rate(stub_wide[5m]))'));
+  await expect(ready(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Average of all' }).focus();
+  await page.keyboard.press('Enter');
+  await query(page).toBe('avg(max by (pod) (rate(stub_wide[5m])))');
+});

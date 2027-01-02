@@ -169,7 +169,6 @@ export function factsFor(
       : facets({ metric: s.metric, matchers: othersOf(s, label), label, only });
   return {
     typeOf: (name) => known(name).typeOf(name),
-    seriesOf: (name) => known(name).seriesOf(name),
     labelsOf,
     seriesWith: (at, label, value) => {
       const s = r.selectors[at];

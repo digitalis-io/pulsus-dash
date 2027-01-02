@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.48-rc · 2027-01-01 |
+| **Version** | 1.53-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -31,7 +31,7 @@ fuses or re-prints query text. The only rewrites are the closed list of
 PromQL counter and histogram rate wraps of the exact source bytes, and (from
 [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md), T07-032) the stable top-k unwrap of a ranked
 range query, which sends the exact bytes of the top-k's inner expression. `LogicalKey` hashes the
-planned text and the request's rank. A query is the **v1 IR** of §5.2: an `OpaqueQuery{lang, kind, text}` whose `text` is sent to
+planned text and the request's rank. Where a source doesn't give all series of a text, T07-043 puts a choice of the highest round its exact bytes. A query is the **v1 IR** of §5.2: an `OpaqueQuery{lang, kind, text}` whose `text` is sent to
 PulsusDB byte-for-byte as planned (after substitution by the language module, M-UI1, ADR-0021).
 
 | Planner feature | v1 behaviour (no parse) | From the parser design |
@@ -127,7 +127,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [VIZ-027](../product/05-visualisation-catalogue.md#viz-027--coverage-meter-on-every-viewport) | §4.6, §4.11, §4.12, T07-024 | `itest:coverage-labels`: each fallback (R2, R5, R6, R9, Postgres pyramids, virtual sources, withheld families) produces a non-empty coverage label; a complete result reports 100 % |
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.10 (plan explain, on-demand PulsusDB explain) | `itest:explain-matches-headers`: for a seeded 7-day query, the explain view's rollup, rows read and server time equal the PulsusDB explain response |
 | [SRF-079](../product/04-surfaces.md#srf-079--stable-top-k-over-the-visible-range) | §4.15, T07-032, §4.14 (sources not ranked) | `unit:stable-topk-detect`, `unit:stable-topk-select`, `itest:stable-topk`, `itest:stable-topk-collide`, `itest:stable-topk-cap`, `itest:stable-topk-decline`, `itest:plan-authority` (ranked and fallback), `bench:stable-topk-select` |
-| [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.14 (multi-query expressions), T07-030 | `itest:planner-expressions`: queries A and B plus `A / B` return three result sets; in v1 (§0) from three physical queries with the expression sent as expanded text (§4.14), including `unit:expr-expand-line-comment`, and from two once T07-030 applies; the expression equals PulsusDB's own `A / B` within float tolerance |
+| [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.14 (multi-query expressions), T07-030; §4.16, T07-043 | `itest:planner-expressions`: queries A and B plus `A / B` return three result sets; in v1 (§0) from three physical queries with the expression sent as expanded text (§4.14), including `unit:expr-expand-line-comment`, and from two once T07-030 applies; the expression equals PulsusDB's own `A / B` within float tolerance |
 | [INT-028](../product/03-interaction-model.md#int-028--live-mode) | §4.13 (LIVE head refresh), T07-028 | `itest:planner-live-refresh`: in LIVE, only the head tile is re-fetched each step, by delta; a hidden tab suspends refresh |
 | [INT-030](../product/03-interaction-model.md#int-030--comparison-baseline-ghost) | §4.1 (Context baseline), §4.4 | `itest:planner-baseline`: toggling the baseline ghost plans one extra physical query per series query (shifted range), served from cache when already held |
 | [IA-002](../product/02-information-architecture.md#ia-002--context-is-the-one-state-every-view-reads) | §5.1 (`Context` in every plan) | `itest:planner-context`: changing any Context member re-plans every viewport that reads it and no other |
@@ -1309,6 +1309,18 @@ The choice is kept for 6 hours (10 minutes when the look couldn't see all), by t
 
 Tests: `itest:log-begin`, `itest:logs-opened`.
 
+#### T07-043 — An answer with too many series has its highest, and says of how many
+**MUST** — A range request MAY say how many series it wants at most, and by which statistic of T07-032. The server MUST then give the highest over the whole range, the same at each step, and say how many there were; the query's text MUST NOT change by it, and nothing MUST be added up that
+nobody asked for. All series MUST NOT be sent to the browser for this. An answer that is whole says nothing. A request MAY name the series to keep instead, so that another time is that of the same lines.
+
+Where the source doesn't give all series, the highest MUST NOT be taken from those it gives. It is asked to choose them itself, over the range before one moment, `(X) and topk(k, avg_over_time(((X) <= +Inf)[range:step] @ moment))`, with time of its own; the answer says that there are at least so many, and which moment it was.
+A client MUST ask for the same moment again until its range has moved on by a good part, so that no line comes or goes meanwhile, and a source that is known not to give all series MUST NOT be asked for them at each refresh. That is for as long as the same range moves on; asked by hand, or for another time, it is asked anew. Where it refuses that choice, those of each moment are given and called so: all of them, or those that were chosen the most often, and then of how many. They MUST NOT be cut by an average over the range, and neither a top of the text that is chosen at each moment.
+A moment without a number doesn't count in the average, and a bottom of the text is cut at its own end. An answer that was given whole MUST go on in parts like any other (§4.2), however long its range, and so MUST a range that the source refuses as too much at once; no part of more than 1,000 series goes to the browser.
+
+A histogram sent as its rate, and a heatmap, also one that is drawn by itself, MUST NOT be cut: some of its buckets are no picture of it. Its bounds are those of any range read (§4.2, the limits of the answer).
+
+Tests: `unit:top-select`, `unit:top-texts`, `unit:cut`, `itest:top`, `itest:top-many`, `itest:top-each`, `itest:top-own`, `itest:top-buckets`, `itest:top-time`, `unit:prom-top`.
+
 #### T07-039 — What is worked out from a sample of traces says so
 **MUST** — What the source can count, it counts: requests by duration, numbers by attribute. What it can't is worked out from traces that are read: which attribute splits them (200 traces), what tells the selected from the others (200 requests of each), who held them over time (20 a slice), and who calls whom (up to 1,000). Each
 such answer MUST say from how many, and a sample MUST be spread over the time that was asked about. A part that isn't there when the time is over MUST be marked as missing. A finished slice of time MAY be kept, for its tenant and scope alone, from 5 minutes after its end.
@@ -1636,3 +1648,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.49-rc | 2027-01-01 | T07-041: attributes of traces and their values; T07-039: an answer needn't say that the text `nil` was taken for a missing attribute |
 | 1.50-rc | 2027-01-01 | T07-041: the order of a search through all labels |
 | 1.51-rc | 2027-01-01 | T07-039: a first choice of what splits from fewer traces |
+| 1.52-rc | 2027-01-02 | New T07-043: of too many series the highest, and of how many they are; Satisfies row SRF-030 |
+| 1.53-rc | 2027-01-02 | T07-043: a top for each moment, moments without a number, ranges that grow or are refused, buckets |

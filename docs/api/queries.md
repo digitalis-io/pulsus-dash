@@ -27,6 +27,7 @@ jq '{step, frames: [.frames[] | {labels, points: (.values | length), last: .valu
 
 - **`frames`** has one entry for each series: its `labels`, its `timestamps` and as many `values`. A value is a number, `null`
   where there is none, or one of the texts `"NaN"`, `"+Inf"` and `"-Inf"`.
+- **`top: {k: 20, by: mean}`** gives only the 20 highest series, by `mean`, `max`, `p95` or `last` over the time you ask for. `planned.top` in the answer then says of how many they are; it is absent when there were no more.
 - **`width_px` is about how many points you want** in each series. The name comes from the width of a chart. The server chooses the nearest
   step from a fixed list, 15 seconds to a day, and answers it as `step`. An hour with 60 gives a point each minute.
 - To choose the step yourself add `step_ms`, for example `300000`. It must be one of 15 s, 30 s, 1, 2, 5, 10, 12, 15 or 30 minutes,

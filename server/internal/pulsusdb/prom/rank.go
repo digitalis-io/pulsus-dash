@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/prometheus/prometheus/promql/parser"
@@ -270,6 +271,14 @@ func (s *seriesStream) Next() (*pulsusdb.Series, error) {
 
 func (s *seriesStream) Completeness() pulsusdb.Completeness { return s.comp }
 
+// Held is how many series a selection kept; 0 for a stream that is read from elsewhere.
+func Held(s Stream) int {
+	if h, ok := s.(*seriesStream); ok {
+		return len(h.ss)
+	}
+	return 0
+}
+
 // candidate is one series read, with its statistic and its place upstream.
 type candidate struct {
 	s    *pulsusdb.Series
@@ -368,6 +377,13 @@ func groupKey(ls []pulsusdb.Label, r Rank) string {
 // is truncated: a cut read is never ranked, the caller falls back (§4.1). It holds at most k series
 // per group.
 func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error) {
+	out, tooMany, n, _, err = SelectRankedMost(s, r, 0)
+	return out, tooMany, n, err
+}
+
+// SelectRankedMost is SelectRanked with at most most of the kept series, 0 for all: the best by r's own order, so of a
+// bottomk the lowest. kept is how many there were.
+func SelectRankedMost(s Stream, r Rank, most int) (out Stream, tooMany bool, n, kept int, err error) {
 	top := r.Op != "bottomk"
 	groups := map[string]*group{}
 	var order []string
@@ -378,7 +394,7 @@ func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error)
 			break
 		}
 		if err != nil {
-			return nil, false, n, err
+			return nil, false, n, 0, err
 		}
 		var stat float64
 		stat, scratch = statisticInto(ser, r.By, r.Finite, scratch)
@@ -394,22 +410,212 @@ func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error)
 	}
 	comp := s.Completeness()
 	if comp.Truncated {
-		return nil, true, n, nil
+		return nil, true, n, 0, nil
 	}
-	var kept []candidate
+	var all []candidate
 	for _, key := range order {
-		kept = append(kept, groups[key].c...)
+		all = append(all, groups[key].c...)
 	}
-	sort.Slice(kept, func(i, j int) bool { return kept[i].pos < kept[j].pos })
-	ss := make([]*pulsusdb.Series, len(kept))
-	for i, c := range kept {
+	kept = len(all)
+	if most > 0 && kept > most {
+		sort.Slice(all, func(i, j int) bool { return before(all[i], all[j], top) })
+		all = all[:most]
+	}
+	ss, err := applyWraps(inOrder(all), r.Wraps, r.By, r.Finite)
+	if err != nil {
+		return nil, false, n, kept, err
+	}
+	return &seriesStream{ss: ss, comp: comp}, false, n, kept, nil
+}
+
+// MaxTop is the most series a Top keeps, and the most keys it is given.
+const MaxTop = 1000
+
+// MaxAtEach is the most series of a top that was chosen for each moment: of all moments together there may be many more than
+// of one.
+const MaxAtEach = 500
+
+// Top cuts whatever a text answers to its highest series over the range (T07-043). The text stays as
+// it is written: unlike a Rank, which reads a topk of the text, it is of the request alone.
+type Top struct {
+	K  int
+	By RankBy
+	// Keep, when not nil, are the keys of the series to keep instead: the ones of another range.
+	Keep map[uint64]struct{}
+	// Buckets gives a histogram whole, as it is drawn as one picture: an answer that has nothing but buckets.
+	Buckets bool
+	// Many is set when it is known that the source doesn't give all series.
+	Many *Many
+}
+
+// Many is what is known of a source that doesn't give all series: how many it gave, the moment its
+// choice is of (0: none yet), or that it only chooses for each moment.
+type Many struct {
+	Series     int
+	AsOf       int64
+	EachMoment bool
+}
+
+// TopWire is the wire form of a cut (OpenAPI PlannedTop): Series were there. Partial: there are more,
+// since the source doesn't give all; it chose the highest itself, over the range before AsOf, or
+// without AsOf those of each moment. Chosen: a top for each moment took so many series in all, and these K were in it the
+// most often.
+type TopWire struct {
+	K       int    `json:"k"`
+	By      string `json:"by"`
+	Series  int    `json:"series"`
+	Partial bool   `json:"partial,omitempty"`
+	AsOf    int64  `json:"as_of,omitempty"`
+	Chosen  int    `json:"chosen,omitempty"`
+}
+
+// SelectTop reads s to its end and keeps t's series, in upstream order, with s's completeness; n is
+// the series with a value in the range. A moment without a number (0/0) doesn't count for any of the statistics, an
+// infinity does. It holds at most K of them, or those of Keep, and with Buckets a whole histogram.
+func SelectTop(s Stream, t Top) (out Stream, n int, err error) {
+	var scratch []float64
+	return selectBest(s, t, t.K, func(ser *pulsusdb.Series) float64 {
+		var v float64
+		if t.By == RankMean {
+			return mean(ser, skipNaN)
+		}
+		v, scratch = statisticInto(ser, t.By, false, scratch)
+		return v
+	})
+}
+
+// SelectAtEach is SelectTop of what was chosen for each moment already: an average over moments at which a series wasn't
+// there means nothing, and a cut by it would leave moments without any. All of them are kept, or the MaxAtEach that were
+// there the most often.
+func SelectAtEach(s Stream, t Top) (out Stream, n int, err error) {
+	t.Buckets = false
+	return selectBest(s, t, MaxAtEach, func(ser *pulsusdb.Series) float64 {
+		n := 0
+		for _, there := range ser.Present {
+			if there {
+				n++
+			}
+		}
+		return float64(n)
+	})
+}
+
+func selectBest(s Stream, t Top, k int, of func(*pulsusdb.Series) float64) (out Stream, n int, err error) {
+	g := &group{top: true}
+	// Every series so far, while they are the buckets of a histogram.
+	var buckets []candidate
+	whole, finite := t.Buckets && t.Keep == nil, false
+	for {
+		ser, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, n, err
+		}
+		if !slices.Contains(ser.Present, true) {
+			continue // nothing of it is in the range
+		}
+		c := candidate{s: ser, pos: n}
+		n++
+		if t.Keep != nil {
+			if _, ok := t.Keep[ser.Key]; ok {
+				g.c = append(g.c, c)
+			}
+			continue
+		}
+		c.stat = of(ser)
+		if whole {
+			le, ok := bound(ser)
+			if ok {
+				finite = finite || !math.IsInf(le, 0)
+				buckets = append(buckets, c)
+				continue
+			}
+			whole = false
+			for _, b := range buckets {
+				g.offer(b, k)
+			}
+			buckets = nil
+		}
+		g.offer(c, k)
+	}
+	comp := s.Completeness()
+	if whole && finite && !comp.Truncated {
+		return &seriesStream{ss: inOrder(buckets), comp: comp}, n, nil
+	}
+	for _, b := range buckets {
+		g.offer(b, k)
+	}
+	return &seriesStream{ss: inOrder(g.c), comp: comp}, n, nil
+}
+
+// bound is the upper bound of a bucket; false when the series is none.
+func bound(s *pulsusdb.Series) (float64, bool) {
+	for _, l := range s.Labels {
+		if l.Name == "le" {
+			v, err := strconv.ParseFloat(l.Value, 64)
+			return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, -1)
+		}
+	}
+	return 0, false
+}
+
+// inOrder is the series of cs as they came.
+func inOrder(cs []candidate) []*pulsusdb.Series {
+	sort.Slice(cs, func(i, j int) bool { return cs[i].pos < cs[j].pos })
+	ss := make([]*pulsusdb.Series, len(cs))
+	for i, c := range cs {
 		ss[i] = c.s
 	}
-	ss, err = applyWraps(ss, r.Wraps, r.By, r.Finite)
-	if err != nil {
-		return nil, false, n, err
+	return ss
+}
+
+// HasTop reports whether the text has a topk or bottomk anywhere.
+func (p Planned) HasTop() bool { return readSpine(p.Query).has }
+
+// AtEach reports whether the text is a top that the source chooses for each moment: one that isn't ranked over the range.
+func (p Planned) AtEach() bool {
+	if p.Rank != nil {
+		return false
 	}
-	return &seriesStream{ss: ss, comp: comp}, false, n, nil
+	sp := readSpine(p.Query)
+	return sp.rank != nil || sp.decline == DeclineK
+}
+
+// TopAtEach is p with the source choosing the k highest of each moment; false when that text would
+// be too long to send.
+func (p Planned) TopAtEach(k int) (Planned, bool) {
+	return p.around("topk("+strconv.Itoa(k)+", ", "\n)") // after a comment too
+}
+
+// overTime is the function that works out a statistic over a range.
+var overTime = map[RankBy]string{RankMean: "avg_over_time(", RankMax: "max_over_time(", RankLast: "last_over_time(", RankP95: "quantile_over_time(0.95, "}
+
+// TopAsOf is p with the source choosing t's highest over the rangeMs before asOf: the same series at
+// each step, and for as long as asOf is the same. A moment without a number doesn't count, as in SelectTop: a comparison
+// leaves it out. false when that text would be too long to send.
+func (p Planned) TopAsOf(t Top, asOf, rangeMs, stepMs int64) (Planned, bool) {
+	at := strconv.FormatFloat(float64(asOf)/1000, 'f', 3, 64)
+	return p.around("(", "\n) and topk("+strconv.Itoa(t.K)+", "+overTime[t.By]+"(("+p.Query+
+		"\n) <= +Inf)["+FormatDuration(max(rangeMs, stepMs))+":"+FormatDuration(stepMs)+"] @ "+at+"))")
+}
+
+// around is p with more text round it, which positions of errors aren't about.
+func (p Planned) around(prefix, suffix string) (Planned, bool) {
+	n := len(p.Query)
+	if len(prefix)+n+len(suffix) > MaxSentBytes {
+		return p, false
+	}
+	rw := []segment{{sentFrom: 0, sentLen: len(prefix), kind: segAdded}}
+	for _, s := range p.rw {
+		s.sentFrom += len(prefix)
+		rw = append(rw, s)
+	}
+	p.rw = append(rw, segment{sentFrom: len(prefix) + n, sentLen: len(suffix), kind: segAdded})
+	p.Query = prefix + p.Query + suffix
+	p.Bytes = len(p.Query)
+	return p, true
 }
 
 // statistic is s's statistic by (§3.2): NaN for no value; finite skips NaN and ±Inf (#549).
@@ -453,7 +659,10 @@ func statisticInto(s *pulsusdb.Series, by RankBy, finite bool, scratch []float64
 		}
 		return quantile(0.95, scratch), scratch
 	default:
-		return mean(s, finite), scratch
+		if finite {
+			return mean(s, finiteOnly), scratch
+		}
+		return mean(s, everyValue), scratch
 	}
 }
 
@@ -535,14 +744,23 @@ func kahanSumInc(inc, sum, c float64) (float64, float64) {
 	return t, c
 }
 
+// meanOf is the values that a mean is of.
+type meanOf uint8
+
+const (
+	everyValue meanOf = iota // as avg_over_time has it
+	skipNaN                  // all but NaN (T07-043)
+	finiteOnly               // #549
+)
+
 // mean is avg_over_time of s's present values: a NaN, or +Inf with −Inf, is NaN; else an infinity
 // wins; else a Kahan-compensated sum ÷ n that turns to the incremental mean before it would
-// overflow. NaN for no value. finite (#549): the mean of the finite values only.
-func mean(s *pulsusdb.Series, finite bool) float64 {
+// overflow. NaN for no value. counts says which values are read.
+func mean(s *pulsusdb.Series, counts meanOf) float64 {
 	var posInf, negInf bool
 	count := 0
 	for i, v := range s.Values {
-		if !s.Present[i] || finite && !counted(v, true) {
+		if !s.Present[i] || counts != everyValue && !counted(v, counts == finiteOnly) {
 			continue
 		}
 		count++
@@ -567,7 +785,7 @@ func mean(s *pulsusdb.Series, finite bool) float64 {
 	incremental := false
 	n := 0.0
 	for i, v := range s.Values {
-		if !s.Present[i] || finite && !counted(v, true) {
+		if !s.Present[i] || counts != everyValue && !counted(v, counts == finiteOnly) {
 			continue
 		}
 		n++

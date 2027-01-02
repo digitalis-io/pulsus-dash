@@ -509,8 +509,10 @@ describe('unit:prom-several numbers', () => {
   it('says how many of them there is room for', async () => {
     const many = (n: number) =>
       range(Array.from({ length: n }, (_, i) => ser(i + 1, { job: `j${String(i)}` }, [i, i])));
-    const p = await page(A, '&vis=stat', (q) => ({
-      ...many(q === A ? 450 : 3),
+    // Only a top that is chosen for each moment has so many.
+    const top = 'topk(300, up)';
+    const p = await page(top, '&vis=stat', (q) => ({
+      ...many(q === top ? 450 : 3),
       planned: plannedAs(q),
     }));
     await waitFor(() => {

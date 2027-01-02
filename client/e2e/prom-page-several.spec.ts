@@ -148,21 +148,31 @@ test.describe('e2e:prom-page-several (server)', () => {
   test.use({ baseURL: HTTP_BFF });
 
   test('a query with a day earlier is two reads, and stays two at a refresh', async ({ page }) => {
-    const reads: { query: string; from: number }[] = [];
+    interface Read {
+      readonly query: string;
+      readonly from: number;
+      readonly to: number;
+      readonly step_ms: number;
+    }
+    const reads: Read[] = [];
     page.on('request', (r) => {
-      if (!r.url().includes('/query/promql/range')) return;
-      const body = r.postDataJSON() as { query: string; from: number };
-      reads.push({ query: body.query, from: body.from });
+      if (r.url().includes('/query/promql/range')) reads.push(r.postDataJSON() as Read);
     });
-    const WIN = 'from=2026-01-01T00:00:00.000Z&to=2026-01-01T01:00:00.000Z&refresh=off';
-    await open(page, `/t/demo/query/promql?${WIN}&q=pods_cpu&cmp=1d`);
-    // What is fetched ahead of the time shown is of another time than these two.
+    const [FROM, TO] = ['2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z'];
+    await open(page, `/t/demo/query/promql?from=${FROM}&to=${TO}&refresh=off&q=pods_cpu&cmp=1d`);
     const DAY = 24 * 3_600_000;
-    const pair = () => {
-      const now = reads.find((r) => reads.some((x) => r.from - x.from > DAY / 2))?.from;
-      const then = reads.find((r) => (now ?? 0) - r.from > DAY / 2)?.from;
-      return [now, then].map((from) => reads.filter((r) => r.from === from).length);
-    };
+    // Those of the time shown and of a day before. The store, which reads from the first refresh on, asks for a little more than
+    // the window; what it fetches ahead is beside it, and the first coarse pass has other steps.
+    const pair = () =>
+      [0, DAY].map(
+        (ago) =>
+          reads.filter(
+            (r) =>
+              r.from <= Date.parse(FROM) - ago &&
+              r.to >= Date.parse(TO) - ago &&
+              r.step_ms === reads[0]?.step_ms,
+          ).length,
+      );
     await expect.poll(pair).toEqual([1, 1]);
     await page.waitForTimeout(800);
     expect(pair()).toEqual([1, 1]);

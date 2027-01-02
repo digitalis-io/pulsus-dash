@@ -485,7 +485,7 @@ describe('unit:prom-lists', () => {
     const tiles = (await screen.findByText('1 metric')).closest('section');
     const name = 'node_disk_io_time_seconds_total, counter';
     fireEvent.click(within(tiles as HTMLElement).getByRole('button', { name }));
-    await waitText(p, 'sum(rate(node_disk_io_time_seconds_total{device="sda"}[w]))');
+    await waitText(p, 'rate(node_disk_io_time_seconds_total{device="sda"}[w])');
   });
 
   it('once a draft names a metric, the tiles and their number stay as they were', async () => {

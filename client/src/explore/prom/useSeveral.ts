@@ -9,6 +9,7 @@ import { LETTERS, type PromQuery } from '../../state/promParams';
 import {
   useExploreRun,
   type ExploreRun,
+  type ReadAt,
   type RunInput,
   type RunInputs,
   type RunOutcome,
@@ -152,6 +153,8 @@ export interface EarlierLines {
   readonly series: readonly SeriesFrame[];
   /** The places of the queries whose earlier lines couldn't be read. */
   readonly failed: readonly number[];
+  /** Those of which the source gave only a part: a line that isn't there may have been. */
+  readonly parts: readonly number[];
   /** Of those that have been read for the present that is shown: the places of the queries, and their lines. */
   readonly read: { readonly of: readonly number[]; readonly series: readonly SeriesFrame[] };
   /** All of it has been read, or failed. */
@@ -179,21 +182,21 @@ function useEarlierOf(
   run: ExploreRun | undefined,
   { tenant, filters, fromMs, toMs, agoMs }: EarlierInput,
 ) {
-  const runAt = run?.runAt;
+  const readAt = run?.readAt;
   const own = [tenant, q?.text ?? '', q?.raw === true, agoMs, filters];
   return useQuery({
     // Not under `data`: a refresh has another `runScope`, and would else read it twice.
     queryKey: ['earlier', ...own, run?.runScope ?? null],
-    enabled: agoMs !== null && runAt !== undefined && run?.current === true,
+    enabled: agoMs !== null && readAt !== undefined && run?.current === true,
     retry: false,
     structuralSharing: false,
     gcTime: KEPT_MS,
-    placeholderData: (before: readonly SeriesFrame[] | undefined, of) =>
+    placeholderData: (before: Awaited<ReturnType<ReadAt>> | undefined, of) =>
       own.every((x, k) => of?.queryKey[k + 1] === x) ? before : undefined,
     queryFn: ({ signal }) =>
-      runAt === undefined || agoMs === null
-        ? Promise.resolve(NONE)
-        : runAt({ fromMs: fromMs - agoMs, toMs: toMs - agoMs }, signal),
+      readAt === undefined || agoMs === null
+        ? Promise.resolve({ series: NONE, isPart: false })
+        : readAt({ fromMs: fromMs - agoMs, toMs: toMs - agoMs }, signal),
   });
 }
 
@@ -227,7 +230,7 @@ export function useEarlier(
     () =>
       read.map((r, i) => {
         const letter = isOfSeveral(queries) ? (queries[i]?.letter ?? '') : '';
-        const series = (r?.data ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
+        const series = (r?.data?.series ?? NONE).map((s) => ({ ...s, key: keyOf(letter, s.key) }));
         return { at: i, series, isRead: r?.isSuccess === true && !r.isPlaceholderData };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `read` is new each time; `stamp` says when an answer is
@@ -243,6 +246,7 @@ export function useEarlier(
   return {
     series,
     read: done,
+    parts: read.flatMap((r, i) => (r?.data?.isPart === true ? [i] : [])),
     failed: read.flatMap((r, i) => (r?.isError === true ? [i] : [])),
     settled:
       wanted.some((r) => r !== null) &&

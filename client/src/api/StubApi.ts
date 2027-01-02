@@ -88,6 +88,7 @@ import type {
   LogqlPlannedQuery,
   LogsResult,
   PlannedQuery,
+  PlannedTop,
   PromMetadata,
   PromSeriesSet,
   PromValues,
@@ -404,6 +405,41 @@ function stubSeries(timestamps: Float64Array, query = ''): SeriesFrame[] {
       values: timestamps.map((t) => k * synthLineValue(62, j, t, 100, 40)),
     };
   });
+}
+
+/** What a text with `stub_wide` answers, more series than a page shows at once, unless it puts them together. */
+function stubWide(timestamps: Float64Array): SeriesFrame[] {
+  const k = valueScale();
+  return Array.from({ length: 412 }, (_, j) => {
+    const labels = { __name__: 'stub_wide', pod: `pod-${String(j)}` };
+    const values = timestamps.map((t) => k * (j + synthLineValue(62, j, t, 100, 40)));
+    return { key: keyHash(labels), labels, timestamps, values };
+  });
+}
+const isWide = (query: string): boolean =>
+  /\bstub_wide\b/.test(query) && !/\b(?:sum|avg)\s*\(/.test(query);
+
+/** The highest of `all`, as the server cuts an answer (T07-043), or those asked for by their keys. */
+function cutSeries(
+  all: readonly SeriesFrame[],
+  top: RangeRequest['top'],
+): { readonly series: readonly SeriesFrame[]; readonly top?: PlannedTop } {
+  if (top === undefined) return { series: all };
+  const { k, by, keep } = top;
+  if (keep !== undefined) return { series: all.filter((s) => keep.includes(s.key)) };
+  if (all.length <= k) return { series: all };
+  const of = (s: SeriesFrame): number => {
+    if (by === 'last') return s.values.at(-1) ?? 0;
+    const sorted = s.values.toSorted();
+    if (by !== 'mean')
+      return sorted[Math.floor((by === 'max' ? 1 : 0.95) * (sorted.length - 1))] ?? 0;
+    return sorted.reduce((a, b) => a + b, 0) / sorted.length;
+  };
+  const kept = new Set(all.toSorted((a, b) => of(b) - of(a)).slice(0, k));
+  return {
+    series: all.filter((s) => kept.has(s)),
+    top: { k, by, series: all.length, partial: false },
+  };
 }
 
 /** The `le` bounds of `stubBuckets`. */
@@ -954,14 +990,17 @@ export class StubApi implements Api {
       const series = matching(
         /_bucket\b/.test(planned.query)
           ? stubBuckets(timestamps)
-          : stubSeries(timestamps, planned.query),
+          : isWide(planned.query)
+            ? stubWide(timestamps)
+            : stubSeries(timestamps, planned.query),
         req.filters,
       );
       const c = completeness(warn);
+      const cut = cutSeries(series, req.top);
       return {
-        planned,
+        planned: cut.top === undefined ? planned : { ...planned, top: cut.top },
         ...g,
-        series,
+        series: cut.series,
         completeness: req.query.includes('topk(1000')
           ? { ...c, truncated: true, warnings: [...c.warnings, TRUNCATED_WARNING] }
           : c,
