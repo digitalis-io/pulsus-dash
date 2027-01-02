@@ -1241,7 +1241,7 @@ comparison-layer requests with the same `rank`.
 
 **How many series show** (VIZ-153, T07-044). `boards/shown.ts` has the choices and the kinds they are for; `boards/panelTop.ts` cuts a line's or bars' view, `boards/panelMarks.ts` the
 rows of the kinds with one value of each series and of a table. The view is planned over all series first and cut then, so colours, axes and names stay, and a renderer is given
-the same lists for the same choice. `vis/madeUp.ts` makes the series that no source has: `otherOf` (the colour index 8, `OTHER_COLOUR`) and `rangeOf`, whose band is the stack mode `band` of
+the same lists for the same choice. `resolveShown` is the one place that says what a panel offers and what of it shows, for the head and the editor. `standingsOf` (`vis/style.ts`) says of each series which axis, stack and side of zero it is drawn on: what is left out becomes one part for each of those and each sign (`partsOf`), and a range one band for each query, axis and side. Nothing is ranked unless some are left out. `vis/madeUp.ts` makes the series that no source has: `otherOf` (the colour index 8, `OTHER_COLOUR`) and `rangeOf`, whose band is the stack mode `band` of
 `LineStyle`. Nobody can inspect those (`isMadeUp`). `usePanelShown` keeps what was chosen in the panel's head over the panel's own `vis.shown`, which `ShownField` writes. The
 menu stands at the end of the header (`.headEnd`), and the tools before it; it takes the place of the rank note. The alert window shows all series.
 

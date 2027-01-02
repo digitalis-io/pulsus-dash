@@ -4,7 +4,7 @@
  */
 import type { JSX } from 'react';
 import type { DataPanelSpec } from '../../api/types';
-import { choicesOf, type Shown } from '../../boards/shown';
+import { resolveShown, type Shown } from '../../boards/shown';
 import { tp } from '../../boards/t';
 import { cx } from '../../kit/cx';
 import { Select } from '../../kit/Select';
@@ -25,19 +25,13 @@ export function ShownField(p: {
   readonly onVis: (vis: Vis) => void;
 }): JSX.Element | null {
   const { vis } = p;
-  // Auto draws lines of whatever has several series.
-  const stacked = (vis.options?.stack ?? 'none') !== 'none';
-  const choices = choicesOf(vis.kind === 'auto' ? 'line' : vis.kind).filter(
-    (x) => x !== 'range' || !stacked,
-  );
+  const { choices, shown: value } = resolveShown(vis, vis.shown ?? 'all');
   if (choices.length === 0) return null;
-  const saved = vis.shown ?? 'all';
   return (
     <div className={cx(styles['editorWide'])}>
       <Select
         label={tp('shown.field')}
-        // One that this kind hasn't shows all.
-        value={choices.includes(saved) ? saved : 'all'}
+        value={value}
         options={choices.map((id) => ({ id, label: tp(`shown.item.${id}`) }))}
         onChange={(shown) => {
           p.onVis(withShown(vis, shown));
@@ -45,7 +39,10 @@ export function ShownField(p: {
         isDisabled={p.readOnly}
         {...(p.error === null ? {} : { error: p.error })}
       />
-      <p className={cx(styles['optionsHint'])}>{tp('shown.field.about')}</p>
+      <p className={cx(styles['optionsHint'])}>
+        {tp('shown.field.about')}
+        {vis.kind === 'pie' && ` ${tp('shown.field.pie')}`}
+      </p>
     </div>
   );
 }

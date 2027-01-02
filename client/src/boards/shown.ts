@@ -3,6 +3,7 @@
  * range, all of them, or the range that they span. One choice for the boards and the PromQL page (`charts/ShownMenu`). Pure.
  */
 
+import type { DataPanelSpec } from '../api/types';
 import type { RankStat } from '../data/decode';
 
 /** `all` is the usual on a board, and isn't stored. */
@@ -16,6 +17,8 @@ export const USUAL_ON_PAGE: Shown = 'top50';
 
 /** What the menu says of a panel's series. */
 export interface ShownOf {
+  /** What shows: what was asked for, where the panel has that. */
+  readonly shown: Shown;
   /** How many have a value in the range. */
   readonly n: number;
   /** How many of them are drawn. */
@@ -25,6 +28,8 @@ export interface ShownOf {
   /** By what the highest are the highest; `value`: by what is shown of each. */
   readonly by: RankStat | 'value';
   readonly choices: readonly Shown[];
+  /** The most that the chart draws; absent: the limit of charts over time. */
+  readonly room?: number;
 }
 
 const TOPS = SHOWN.filter((x) => x !== 'range');
@@ -43,6 +48,28 @@ export function choicesOf(kind: string | null): readonly Shown[] {
     default:
       return [];
   }
+}
+
+type Vis = DataPanelSpec['vis'];
+type Stack = NonNullable<Vis['options']>['stack'];
+const stacks = (x: Stack): boolean => x !== undefined && x !== 'none';
+
+/**
+ * What can be chosen for a panel, in its head and in the editor alike, and `asked`, or all where that isn't there. Lines that stand on
+ * each other have no range: it is offered where neither the panel nor an override stacks any, whether or not that one has a line now.
+ */
+export function resolveShown(
+  { kind, options, fields }: Vis,
+  asked: Shown,
+): { readonly choices: readonly Shown[]; readonly shown: Shown } {
+  const isStacked =
+    stacks(options?.stack) ||
+    (fields?.overrides?.some(({ set }) => stacks(set.style?.stack)) ?? false);
+  // Auto draws lines of whatever has several series.
+  const choices = choicesOf(kind === 'auto' ? 'line' : kind).filter(
+    (x) => x !== 'range' || !isStacked,
+  );
+  return { choices, shown: choices.includes(asked) ? asked : 'all' };
 }
 
 /** What the PromQL page shows of a query: what was chosen, where the kind asked for has that, else the usual. */

@@ -15,7 +15,8 @@ import type { ExploreResult, VisKind } from '../../vis/autovis';
 import { framePlan, scalarSeries, type FramePlan } from '../../vis/framePlan';
 import { seriesDisplayName } from '../../vis/legendFormat';
 import { settleColours, type Coloured } from '../../vis/settleColours';
-import { drawnOrder, isSide, rangeStyles } from '../../vis/madeUp';
+import { drawnOrder, isSide, rangeStyles, sideAlone } from '../../vis/madeUp';
+import { styleOf } from '../../vis/style';
 import type { PanelUnits } from '../../vis/units';
 import { seriesRows, shortNames } from '../seriesRows';
 import { reading } from './asked';
@@ -306,12 +307,14 @@ export function withRanges(plan: FramePlan, ranges: readonly (readonly string[])
   const { spec } = plan;
   const styles = ranges.map((keys) => {
     const { colour, axis } = spec.seriesStyle?.[keys[0] ?? ''] ?? {};
-    return rangeStyles(spec, keys, {
+    return rangeStyles(styleOf(spec), keys, {
       ...(colour === undefined ? {} : { colour }),
       ...(axis === undefined ? {} : { axis }),
     });
   });
-  const seriesStyle = Object.assign({}, spec.seriesStyle, ...styles) as Record<string, SeriesStyle>;
+  const all = Object.assign({}, spec.seriesStyle, ...styles) as Record<string, SeriesStyle>;
+  const [one, ...more] = plan.data.series;
+  const seriesStyle = one !== undefined && more.length === 0 ? sideAlone(all, one.key) : all;
   const data = { ...plan.data, series: drawnOrder(plan.data.series, ranges) };
   return { ...plan, spec: { ...spec, seriesStyle }, data };
 }

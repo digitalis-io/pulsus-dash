@@ -231,6 +231,33 @@ export function styleFor(spec: VisSpec, key: string, split: boolean): LineStyle 
   return split && seriesSide(spec, key) === 'right' ? plainOf(panel) : panel;
 }
 
+/** Where a series stands among the others of its chart. */
+export interface Standing {
+  readonly side: 'left' | 'right';
+  /** What it is piled up with there; null: it stands alone. */
+  readonly stack: StackStyle | null;
+  /** It is drawn upside down (T27-005). */
+  readonly isMirrored: boolean;
+}
+
+const IN_BARS: Standing = {
+  side: 'left',
+  stack: { mode: 'normal', group: DEFAULT_STACK_GROUP },
+  isMirrored: false,
+};
+
+/** Where each of a line's or bars' series `keys` stands, by the styles and sides that the renderers draw them with. */
+export function standingsOf(spec: VisSpec, keys: readonly string[]): ReadonlyMap<string, Standing> {
+  const sides = new Set(keys.map((k) => seriesSide(spec, k)));
+  return new Map(
+    keys.map((key) => {
+      if (spec.kind === 'bars') return [key, IN_BARS];
+      const { stack, negateY } = styleFor(spec, key, sides.size > 1);
+      return [key, { side: seriesSide(spec, key), stack, isMirrored: negateY === true }];
+    }),
+  );
+}
+
 /** The members of `s` with every default written out: equal texts draw the same. */
 function styleText(s: LineStyle): string {
   const nulls = nullsOf(s);

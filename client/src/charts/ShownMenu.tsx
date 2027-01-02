@@ -27,6 +27,8 @@ export interface ShownMenuProps {
   readonly atLeast?: boolean;
   /** What the highest are the highest by; absent: their average. */
   readonly by?: RankStat | 'value';
+  /** The most that the chart draws of all; absent: the limit of charts over time. */
+  readonly room?: number;
   /** The kinds of choice that the chart has. */
   readonly choices?: readonly Shown[];
   /** The panel that it is about, where there are others. */
@@ -59,11 +61,11 @@ export function shownWords(p: Said): readonly [what: string, by: string] {
   const n = shownNumber(p);
   if (p.value === 'range') return [tp('shown.range', { n }), ''];
   const most = mostOf(p.value);
+  const room = p.room ?? MAX_SERIES;
   // Fewer than were asked for are all there are.
-  if (p.drawn >= p.n && p.atLeast !== true && p.n <= MAX_SERIES)
-    return [tp('shown.all', { n }), ''];
+  if (p.drawn >= p.n && p.atLeast !== true && p.n <= room) return [tp('shown.all', { n }), ''];
   if (most === null)
-    return [tp('shown.first', { k: COUNT.format(Math.min(p.drawn, MAX_SERIES)), n }), ''];
+    return [tp('shown.first', { k: COUNT.format(Math.min(p.drawn, room)), n }), ''];
   return [
     tp(p.each === true ? 'shown.top.each' : 'shown.top', { k: most, n }),
     tp(`shown.by.${p.by ?? 'mean'}`),
@@ -74,6 +76,8 @@ export function ShownMenu(p: ShownMenuProps): JSX.Element {
   const { note = '', ranks } = p;
   const isOwn = note !== '' && p.value === 'all';
   const [what, by] = isOwn ? ['', note] : shownWords(p);
+  // What is left of it where there is little room.
+  const short = tp(`shown.item.${p.value}`);
   const words = [what, by].filter((x) => x !== '').join(' ');
   const name =
     p.title === undefined
@@ -100,10 +104,22 @@ export function ShownMenu(p: ShownMenuProps): JSX.Element {
         aria-label={name}
         data-shown-menu={p.value}
       >
-        {what !== '' && <span className={cx(styles['words'])}>{what}</span>}
+        <Icon name="layers" className={cx(styles['sign'])} />
+        {what !== '' && (
+          <span className={cx(styles['words'])}>
+            {what.startsWith(short) ? (
+              <>
+                {short}
+                <span className={cx(styles['rest'])}>{what.slice(short.length)}</span>
+              </>
+            ) : (
+              what
+            )}
+          </span>
+        )}
         {by !== '' && (
           <span
-            className={cx(styles['by'])}
+            className={cx(styles[isOwn ? 'note' : 'by'])}
             {...(isOwn ? { title: note, 'data-rank-note': '' } : {})}
           >
             {by}

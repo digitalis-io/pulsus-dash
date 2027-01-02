@@ -273,6 +273,7 @@ export const panelMessages = {
   // How many of a chart's series are shown (VIZ-153).
   'shown.field': 'Series shown at first',
   'shown.field.about': 'Whoever looks can choose otherwise in the panel’s head.',
+  'shown.field.pie': 'A pie that is drawn as one shows all its parts.',
   'field.board.shown.invalid': 'Choose Top 10, 20, 50 or 100, All or Range.',
   'shown.title': 'Series shown',
   'shown.name': 'Series shown: {words}',
@@ -303,5 +304,7 @@ export const panelMessages = {
   'range.axis.left': 'left axis',
   'range.axis.right': 'right axis',
   'range.axis.hidden': 'hidden axis',
+  'shown.mirrored': 'mirrored',
+  'shown.negative': 'negative',
   'range.of': '{n} series',
 } as const;

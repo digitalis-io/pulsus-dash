@@ -51,10 +51,17 @@ export interface Ranked {
   readonly stat: number;
 }
 
-/** All of `series`, the highest first. */
-export function ranked(series: readonly SeriesFrame[], by: RankStat): readonly Ranked[] {
+/** Whether `s` has a value at any time. */
+export const hasValue = (s: SeriesFrame): boolean => s.values.some((v) => !Number.isNaN(v));
+
+/** All of `series`, the highest first. `by`: a statistic of the server, or what is shown of a series. */
+export function ranked(
+  series: readonly SeriesFrame[],
+  by: RankStat | ((s: SeriesFrame) => number),
+): readonly Ranked[] {
+  const of = typeof by === 'function' ? by : (s: SeriesFrame) => statOf(s, by);
   return series
-    .map((s) => ({ s, stat: statOf(s, by) }))
+    .map((s) => ({ s, stat: of(s) }))
     .sort(
       (a, b) =>
         Number(Number.isNaN(a.stat)) - Number(Number.isNaN(b.stat)) ||

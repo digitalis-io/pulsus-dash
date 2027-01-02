@@ -32,6 +32,7 @@ import {
 import { barchartModel, type BarchartModel } from '../vis/barchart';
 import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
+import { sideAlone } from '../vis/madeUp';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { noDataDetail, noDataOf, type NoDataReason } from '../vis/noData';
 import { statPlan, type StatPlan } from '../vis/stat';
@@ -538,7 +539,7 @@ function sameStyle(spec: VisSpec, from: VisSpec, key: string, all: readonly stri
   const styles =
     plain && owned
       ? { ...from.seriesStyle, [key]: { ...entry, own: plainOf(from.style) } }
-      : from.seriesStyle;
+      : sideAlone(from.seriesStyle, key);
   const dir = from.thresholdDirection;
   const by = from.colourBy;
   return {

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2027-01-02 |
+| **Version** | 1.35-rc · 2027-01-02 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -376,8 +376,10 @@ and says what shows and of how many.
 - **The highest** are so over the whole time range, by their average, or by the value that the chart has of each where it has one; so
   no line comes and goes. Each query has its own. A line, bar or row MUST keep its colour, whatever goes or comes beside it.
 - **A total stays right.** In stacked bars and lines, and in the parts of a pie, what is left out is one last part, *Other (362)*.
+  Each stack MUST have its own, on its axis, on its side of zero, in its style and unit, and of values of both signs one for each sign.
+  A line that stands in no stack MUST be in none of them.
 - **The range** is a band from the highest to the lowest value of all series at each moment, with their average as a line in it, and a
-  gap where there is nothing. The card, the legend and the table have these three, and the card says of how many series they are.
+  gap where there is nothing. Each query, each axis, and mirrored lines have a band of their own. The card, the legend and the table have these three, and the card says of how many series they are.
 - **On a board** it is chosen for oneself, until the page is left, and nothing is asked for anew. What everybody sees at first is a
   setting of the panel. On the PromQL page it is in the address.
 - It is offered for lines, bars over time, bar charts, bar gauges, tables and pies. Bars in groups, a table of several queries or with a
@@ -1865,6 +1867,7 @@ board.
 | 1.32-rc | 2026-12-31 | VIZ-033 is the lanes of a trace; the trace skyline is gone; notes at VIZ-073 and VIZ-082 |
 | 1.33-rc | 2027-01-01 | VIZ-033: rows where nothing splits a trace |
 | 1.34-rc | 2027-01-02 | New VIZ-153: how many of its series a chart shows, the highest or the range of all, and what that does of VIZ-007 |
+| 1.35-rc | 2027-01-02 | VIZ-153: a part for each stack, a band for each axis and side; in a narrow panel the title is readable |
 
 ## Resolved during formalisation
 

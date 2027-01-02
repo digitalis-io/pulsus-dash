@@ -5,7 +5,9 @@ import type { VisSpec } from '../engine/api';
 import {
   drawnOrder,
   isMadeUp,
+  isSide,
   OTHER_KEY,
+  otherKey,
   otherOf,
   rangeNamed,
   rangeOf,
@@ -13,7 +15,7 @@ import {
   sideKey,
   SIDES,
 } from './madeUp';
-import { drawnOf, swatchShapes } from './style';
+import { AUTO_STYLE, drawnOf, swatchShapes } from './style';
 
 const s = (key: string, at: number[], values: number[]): SeriesFrame => ({
   key: key.padStart(16, '0'),
@@ -59,8 +61,11 @@ describe('unit:made-up', () => {
   });
 
   it('keys are keys of series, each of its own, and told from a source’s', () => {
-    const keys = [OTHER_KEY, ...[0, 1, 9].flatMap((i) => SIDES.map((side) => sideKey(side, i)))];
-    expect(new Set(keys).size).toBe(10);
+    const sides = [0, 1, 9].flatMap((i) => SIDES.map((side) => sideKey(side, i)));
+    const keys = [OTHER_KEY, otherKey(1), ...sides];
+    expect(new Set(keys).size).toBe(11);
+    expect(keys.filter(isSide)).toEqual(sides);
+    expect(otherKey(0)).toBe(OTHER_KEY);
     expect(keys.every((k) => /^[0-9a-f]{16}$/.test(k) && isMadeUp(k))).toBe(true);
     expect(isMadeUp('fffffffffff0000a')).toBe(false);
   });
@@ -71,9 +76,7 @@ describe('unit:made-up', () => {
       kind: 'line',
       title: '',
       unit: { kind: 'none' },
-      seriesStyle: rangeStyles({ kind: 'line', title: '', unit: { kind: 'none' } }, keys, {
-        colour: 0,
-      }),
+      seriesStyle: rangeStyles(AUTO_STYLE, keys, { colour: 0 }),
     };
     const series = drawnOrder(rangeOf([s('a', [0, 1], [8, 2]), s('b', [0, 1], [-4, 0])]), [keys]);
     expect(series.map((x) => x.name)).toEqual(['Lowest', 'Highest', 'Average']);

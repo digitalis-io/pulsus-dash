@@ -8,8 +8,10 @@ export type Side = (typeof SIDES)[number];
 const sameTimes = (a: Float64Array, b: Float64Array): boolean =>
   a === b || (a.length === b.length && a.every((t, i) => t === b[i]));
 
-/** At each time of any of `series` the sum of their values, how many there are, and the highest and the lowest. */
-function steps(series: readonly SeriesFrame[]) {
+const isNumber = (v: number): boolean => !Number.isNaN(v);
+
+/** At each time of any of `series`, of the values that `takes` lets in, the sum of their values, how many there are, and the highest and the lowest. */
+function steps(series: readonly SeriesFrame[], takes = isNumber) {
   const first = series[0]?.timestamps ?? new Float64Array();
   const isOne = series.every((s) => sameTimes(s.timestamps, first));
   const times = isOne
@@ -22,7 +24,7 @@ function steps(series: readonly SeriesFrame[]) {
   for (const { timestamps, values } of series)
     for (let k = 0; k < values.length; k++) {
       const v = values[k] ?? NaN;
-      if (Number.isNaN(v)) continue;
+      if (!takes(v)) continue;
       const i = at === null ? k : (at.get(timestamps[k] ?? NaN) ?? 0);
       const isFirst = n[i] === 0;
       high[i] = isFirst ? v : Math.max(high[i] ?? v, v);
@@ -33,9 +35,9 @@ function steps(series: readonly SeriesFrame[]) {
   return { times, sum, n, high, low };
 }
 
-/** What `series` add up to at each time; NaN where none has a value. */
-export function sumAt(series: readonly SeriesFrame[]) {
-  const { times: timestamps, sum, n } = steps(series);
+/** What `series` add up to at each time; NaN where none has a value. `takes`: only the values that it lets in. */
+export function sumAt(series: readonly SeriesFrame[], takes?: (v: number) => boolean) {
+  const { times: timestamps, sum, n } = steps(series, takes);
   return { timestamps, values: sum.map((v, i) => (n[i] === 0 ? NaN : v)) };
 }
 

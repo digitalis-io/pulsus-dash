@@ -603,15 +603,20 @@ or fewer it comes with the panel's other tools, when you point at the panel. Pre
 
 - **Top 10**, **20**, **50** or **100**: the highest over the whole time range, by their average. Bar charts, bar gauges, tables and pies go by
   the value that they show. Each series keeps its colour. Where the values are stacked, in bars, stacked lines and a pie's parts, the
-  others are one last part, **Other (402)**, and the total stays right.
-- **All**: a chart draws 500 at most, and the button then says **500 of 1,200**.
+  others are one last part, **Other (402)**, and the total stays right. A chart of several stacks, on two axes, up and down, or in groups by
+  override, has one for each, such as **Other (20), right axis**, and values below zero have their own, **Other (30), negative**. Lines that
+  an override takes out of the stack are left out without one. A table goes by its first column of values.
+- **All**: a chart draws 500 at most, and the button then says **500 of 1,200**. Bar charts, bar gauges and tables have them all.
 - **Range**, on lines that aren't stacked: a band from the highest to the lowest value of all series at each moment, with their average as the
-  strong line in it. The card, the legend and the table have those three.
+  strong line in it. The card, the legend and the table have those three. Lines of two axes, and lines drawn upside down, have bands of their
+  own. Where the panel or an override stacks any lines there is no Range: a panel saved with it shows all.
+
+In a narrow panel the button says less, **Top 10** or only its sign, so that the title can be read.
 
 It happens at once: nothing is asked of the data source. It is your own view, on this page, until you leave it, as when you isolate a series in
 the legend; the board stays as it is. What everybody sees at first is **Series shown at first** in the [panel editor](#the-panel-editor).
 
-With several queries, each has a top or a band of its own. Where a query [chooses a top itself](#top-k-over-the-range) the button says
+A pie of six parts or fewer shows them all. With several queries, each has a top or a band of its own. Where a query [chooses a top itself](#top-k-over-the-range) the button says
 which, and **All that the query gives** is what it has without a choice of yours. Bars in groups, a table with several queries or with a
 row for each time, stats, gauges, heatmaps, state timelines, maps and logs always show what they have.
 

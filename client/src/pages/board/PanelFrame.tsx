@@ -70,7 +70,7 @@ import { usePanelRuns, type PanelRuns } from '../../boards/usePanelRuns';
 import { rankNotes, type RankEntry } from '../../boards/rank';
 import { shownTable } from '../../boards/panelMarks';
 import { shownView } from '../../boards/panelTop';
-import type { Shown, ShownOf } from '../../boards/shown';
+import type { ShownOf } from '../../boards/shown';
 import { usePanelShown } from './usePanelShown';
 import { ShownMenu } from '../../charts/ShownMenu';
 import { PanelAgeNote } from './PanelAgeNote';
@@ -1581,8 +1581,8 @@ export const PanelFrame = memo(
 );
 
 /** With few series, all of which show, there is little to choose: the menu comes with the tools. */
-const isQuiet = (of: ShownOf, shown: Shown, ranks: readonly RankEntry[]): boolean =>
-  shown === 'all' && of.n <= 10 && ranks.length === 0;
+const isQuiet = (of: ShownOf, ranks: readonly RankEntry[]): boolean =>
+  of.shown === 'all' && of.n <= 10 && ranks.length === 0;
 
 /** A data panel: its run, header tools and chart body (today's panel, before widgets). */
 const DataPanelFrame = forwardRef<
@@ -1672,7 +1672,7 @@ const DataPanelFrame = forwardRef<
   const shownMenu = shownOf !== null && (
     <ShownMenu
       {...shownOf}
-      value={shown}
+      value={shownOf.shown}
       title={title}
       note={rankNotes(ranks).join(' · ')}
       onChange={onShown}
@@ -1935,9 +1935,7 @@ const DataPanelFrame = forwardRef<
         {/* The menu stands at the end, where the tools never cover it. */}
         <div
           className={cx(styles['headEnd'])}
-          data-head-end={
-            shownOf === null ? 'none' : isQuiet(shownOf, shown, ranks) ? 'quiet' : 'menu'
-          }
+          data-head-end={shownOf === null ? 'none' : isQuiet(shownOf, ranks) ? 'quiet' : 'menu'}
         >
           <div className={cx(styles['tools'])}>
             <View3dTool

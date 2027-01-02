@@ -11,6 +11,7 @@ import type { ExploreResult } from '../vis/autovis';
 import { categoryView, legendRows, panelFrame, pieView, seriesFrameView } from './panelRun';
 import { shownTable } from './panelMarks';
 import { shownView } from './panelTop';
+import type { FieldSources } from '../vis/fields';
 import * as highest from '../vis/highest';
 import { drawnOf } from '../vis/style';
 import type { Shown } from './shown';
@@ -198,18 +199,17 @@ const both = [
   ),
 ];
 const regex = (pattern: string) => ({ by: 'regex', pattern }) as const;
-type Line = Extract<Vis, { kind: 'line' }>;
+type Line = Vis & { kind: 'line' };
 type Overrides = NonNullable<NonNullable<Vis['fields']>['overrides']>;
-const line = (overrides: Overrides, options: Vis['options'] = {}): Vis & { kind: 'line' } =>
-  ({
-    kind: 'line',
-    legendFormat: '{{io}}',
-    options,
-    fields: { overrides },
-  }) as Line & { kind: 'line' };
+const line = (overrides: Overrides, options: Vis['options'] = {}): Line => ({
+  kind: 'line',
+  legendFormat: '{{io}}',
+  options,
+  fields: { overrides },
+});
 const show = (vis: Vis & { kind: 'line' | 'bars' }, shown: Shown, series = both, split = false) => {
   const whole = seriesFrameView(vis.kind, result(series), vis, 'T');
-  const sources = {
+  const sources: FieldSources = {
     all: { ref: 'A', rateApplied: false },
     byKey: new Map(
       series.map((s) => [
@@ -217,7 +217,7 @@ const show = (vis: Vis & { kind: 'line' | 'bars' }, shown: Shown, series = both,
         { ref: s.labels['io']?.startsWith('tx') ? 'B' : 'A', rateApplied: false },
       ]),
     ),
-  } as const;
+  };
   const out = shownView(whole, shown, vis, split ? sources : undefined);
   if (whole.kind !== 'frame' || out.view.kind !== 'frame') throw new Error('no frame');
   return { whole, view: out.view, of: out.of };
@@ -243,7 +243,7 @@ describe('unit:panel-shown, of charts whose lines are drawn in several ways', ()
   afterEach(() => {
     vi.restoreAllMocks();
   });
-  const mirrored = { match: regex('^tx'), set: { style: { transform: 'negativeY' } } } as const;
+  const mirrored = { match: regex('tx.*'), set: { style: { transform: 'negativeY' } } } as const;
 
   it.each([false, true])(
     'a mirrored stack keeps its height up and down (two queries: %s)',
@@ -267,9 +267,12 @@ describe('unit:panel-shown, of charts whose lines are drawn in several ways', ()
   );
 
   it('two axes are two stacks, each with what is left out of it, in its unit', () => {
-    const vis = line([{ match: regex('^tx'), set: { axisPlacement: 'right', unit: 'bytes' } }], {
-      stack: 'normal',
-    });
+    const vis = line(
+      [{ match: regex('tx.*'), set: { axisPlacement: 'right', unit: { id: 'bytes' } } }],
+      {
+        stack: 'normal',
+      },
+    );
     const { whole, view } = show(vis, 'top10', both, true);
     expect(piles(whole)).toEqual({ left: [465, 0], right: [4650, 0] });
     expect(piles(view)).toEqual(piles(whole));
@@ -286,7 +289,7 @@ describe('unit:panel-shown, of charts whose lines are drawn in several ways', ()
   });
 
   it('lines taken out of the stack are left out without a part', () => {
-    const vis = line([{ match: regex('^tx'), set: { style: { stack: 'none' } } }], {
+    const vis = line([{ match: regex('tx.*'), set: { style: { stack: 'none' } } }], {
       stack: 'normal',
     });
     const { whole, view } = show(vis, 'top10', both, true);
@@ -296,7 +299,7 @@ describe('unit:panel-shown, of charts whose lines are drawn in several ways', ()
 
   it('a stack by override alone has its part too, in its style, and no range', () => {
     const style = { stack: 'normal', stackGroup: 'S', fillOpacity: 30 } as const;
-    const vis = line([{ match: regex('^rx'), set: { style } }]);
+    const vis = line([{ match: regex('rx.*'), set: { style } }]);
     const { whole, view, of: said } = show(vis, 'top10', both, true);
     expect(piles(whole).left).toEqual([465, 0]);
     expect(piles(view)).toEqual(piles(whole));

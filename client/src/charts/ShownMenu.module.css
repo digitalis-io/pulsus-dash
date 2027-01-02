@@ -10,12 +10,14 @@
 }
 
 .words,
+.note,
 .by {
   font-weight: var(--font-weight-regular);
   white-space: nowrap;
 }
 
 /* By what they are ranked gives way first; what shows stays whole. */
+.note,
 .by {
   flex: 0 1 auto;
   min-width: 0;
@@ -27,4 +29,43 @@
   flex: none;
   width: var(--space-3);
   height: var(--space-3);
+}
+
+/* In a narrow panel's header the title stays readable: first goes by what they are ranked, then of how many they are, and in
+   the end the button is as small as the header's tools are. Its name and its menu say it all. */
+.menu > .sign {
+  display: none;
+}
+
+@container bars-note (max-width: 420px) {
+  .by {
+    display: none;
+  }
+}
+
+@container bars-note (max-width: 300px) {
+  .rest,
+  .note {
+    display: none;
+  }
+
+  .menu:has(> .note) > .sign {
+    display: block;
+  }
+}
+
+@container bars-note (max-width: 150px) {
+  .menu {
+    width: var(--size-target-min);
+    padding: 0;
+  }
+
+  .menu > .sign {
+    display: block;
+  }
+
+  .words,
+  .menu > span:last-child {
+    display: none;
+  }
 }

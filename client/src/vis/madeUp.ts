@@ -4,15 +4,19 @@
  */
 import { tp } from '../boards/t';
 import type { SeriesFrame } from '../data/frames';
-import type { LineStyle, SeriesStyle, VisSpec } from '../engine/api';
+import type { LineStyle, SeriesStyle } from '../engine/api';
 import { OTHER_COLOUR } from '../engine/canvas2d/seriesColour';
 import { SIDES, sidesAt, sumAt, type Side } from './sides';
-import { styleOf } from './style';
+import { withoutFill } from './style';
 
 export { SIDES, type Side } from './sides';
 
 /** The part that the series left out of a stack add up to. */
 export const OTHER_KEY = 'ffffffffffffffff';
+
+/** The key of the `nth` such part of a chart with several stacks. */
+export const otherKey = (nth: number): string =>
+  nth === 0 ? OTHER_KEY : `fffffffffff${nth.toString(16).padStart(3, '0')}04`;
 
 /** The key of a side of the `nth` range of a chart. */
 export const sideKey = (side: Side, nth = 0): string =>
@@ -20,15 +24,17 @@ export const sideKey = (side: Side, nth = 0): string =>
 
 /** Whether nobody can be asked about the series with this key. */
 export const isMadeUp = (key: string): boolean =>
-  key === OTHER_KEY || /^f{11}[0-9a-f]{3}0[123]$/.test(key);
+  key === OTHER_KEY || /^f{11}[0-9a-f]{3}0[1-4]$/.test(key);
 
 /** What `series` add up to at each time, a gap where none has a value; `n`: how many they are. */
 export const otherOf = (series: readonly SeriesFrame[], n = series.length): SeriesFrame =>
   otherNamed(sumAt(series), n);
 
-/** What `n` that are left out are called together. */
-export const otherName = (n: number): string =>
-  tp('shown.other', { n: new Intl.NumberFormat('en-GB').format(n) });
+/** What `n` that are left out are called together. `of`: which of them, among others. */
+export const otherName = (n: number, of = ''): string =>
+  [tp('shown.other', { n: new Intl.NumberFormat('en-GB').format(n) }), of]
+    .filter((x) => x !== '')
+    .join(', ');
 
 /** `s` as the sum of `n` series. */
 export const otherNamed = (
@@ -70,7 +76,7 @@ export const rangeNamed = (series: readonly SeriesFrame[]): readonly SeriesFrame
   );
 
 /** Whether it is the key of a side. */
-export const isSide = (key: string): boolean => key !== OTHER_KEY && isMadeUp(key);
+export const isSide = (key: string): boolean => /^f{11}[0-9a-f]{3}0[123]$/.test(key);
 
 /** Whether `series` are ranges and nothing else. */
 export const areSides = (series: readonly SeriesFrame[]): boolean =>
@@ -100,15 +106,15 @@ const EDGE = 1;
 const MIDDLE = 2.25;
 
 /**
- * The styles of a range's sides on `spec`, by the keys they have there: a band from the highest to the lowest, its edges fine and
- * the average a strong line in it. All in one colour; `axis`, and how lines join, are of the lines that it is of.
+ * The styles of a range's sides, by their `keys`: a band from the highest to the lowest, its edges fine and the average a strong
+ * line in it. All in one colour; `axis`, and of `of` how lines join and whether they are mirrored, are of the lines that it is of.
  */
 export function rangeStyles(
-  spec: VisSpec,
+  of: LineStyle,
   keys: readonly string[],
   given: Pick<SeriesStyle, 'colour' | 'axis'>,
 ): Readonly<Record<string, SeriesStyle>> {
-  const { interpolation, negateY } = styleOf(spec);
+  const { interpolation, negateY } = of;
   const line: LineStyle = {
     fill: null,
     stack: null,
@@ -125,4 +131,14 @@ export function rangeStyles(
     [average]: { ...given, own: { ...line, width: MIDDLE } },
     [lowest]: { ...given, own: { ...line, stack, width: EDGE } },
   };
+}
+
+type Styles = Readonly<Record<string, SeriesStyle>>;
+
+/** `styles` where the side `key` of a range is all that is drawn: there is nothing for a band to go to. */
+export function sideAlone<S extends Styles | undefined>(styles: S, key: string): S | Styles {
+  const own = isSide(key) ? styles?.[key]?.own : undefined;
+  return own === undefined
+    ? styles
+    : { ...styles, [key]: { ...styles?.[key], own: withoutFill(own) } };
 }
