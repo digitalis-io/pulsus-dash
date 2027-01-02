@@ -25,15 +25,16 @@ import { chunkable, earlierLoad, planRangeView } from '../boards/rangeView';
 import { useAnswers } from '../data/answered';
 import { isShown } from '../data/isShown';
 import { whenFree } from '../data/whenFree';
-import { StoreBypass, type Assembled, type RangeView } from '../data/rangeStore';
-import type { PlannedQuery, RankStat } from '../data/decode';
+import { refusedForCost, StoreBypass, type Assembled, type RangeView } from '../data/rangeStore';
+import type { PlannedQuery, RangeResult, RankStat } from '../data/decode';
 import { rankedKind, rankToSend, topBy, type RankBy } from '../boards/rank';
 import type { LabelFilter, TopRequest } from '../api/types';
+import type { SeriesFrame } from '../data/frames';
 import type { QueryLanguage } from '../editor/lang/types';
 import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
-import { manyOf, useCut, type Answered, type Cut } from './useCut';
+import { cutHeld, manyInError, manyOf, MOST_HELD, type Cut, type Many } from './cut';
 
 /** The frame plan of a string result, whatever the vis. */
 export const STRING_PLAN: FramePlan = { spec: null, data: null, notice: 'string' };
@@ -81,9 +82,16 @@ export interface ExploreRun {
   rerun(): void;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
   readonly runAt?: RunAt;
+  /** `runAt`, and whether the source gave only a part of that time: a line that isn't there may have been. */
+  readonly readAt?: ReadAt;
   /** The identity and scope `runAt` answers for (the run key, the epoch, the store scope, the store). */
   readonly runScope?: string;
 }
+
+/** The lines of another time. */
+export type ReadAt = (
+  ...a: Parameters<RunAt>
+) => Promise<{ readonly series: readonly SeriesFrame[]; readonly isPart: boolean }>;
 
 export interface RunInputs {
   readonly lang: QueryLanguage | null;
@@ -117,6 +125,8 @@ export interface RunInput {
   readonly rankBy?: RankBy;
   /** The most series of an answer: one with more has its highest (T07-043). Absent = all of them. */
   readonly most?: number;
+  /** It is drawn as lines among those of others, so never as a heatmap; absent: as `vis` says. */
+  readonly lines?: boolean;
   /** What was shown before is let go: this run is no longer of the same query. Absent: the last answer stays until the next. */
   readonly forget?: boolean;
 }
@@ -158,7 +168,7 @@ export function exploreRunKey(
   rate: boolean,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
-  rank: RankStat | null | readonly [rank: RankStat | null, cut: Cut] = null,
+  rank: RankStat | null | readonly [rank: RankStat | null, by: RankStat, buckets: boolean] = null,
   filters = '[]',
 ): readonly unknown[] {
   const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs, rank];
@@ -178,7 +188,18 @@ function isAbort(e: unknown): boolean {
 /** The most that is read of another time beside an answer: no more are told apart. */
 const MOST_BESIDE = 1000;
 
-interface Last extends Answered {
+/** What is known of a question: what it is without its times, and the range as it is written, which a refresh keeps. */
+interface Known {
+  readonly of: string;
+  readonly range: string;
+  /** How often Run was pressed. */
+  readonly seq: number;
+}
+
+interface Last extends Known {
+  readonly outcome: RunOutcome;
+  /** The question with its times. */
+  readonly run: string;
   readonly tenant: string;
   /** The filters' JSON the outcome ran with (#193): it is never shown under another set. */
   readonly filters: string;
@@ -228,6 +249,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // Run (rerun) asks again even when the store holds the window: a local epoch on top of the page's.
   const [runSeq, setRunSeq] = useState(0);
   const epoch = (a.epoch ?? 0) + runSeq;
+  // A heatmap is one picture of all its buckets: it isn't cut (T07-043).
+  const most = kind === 'range' && vis !== 'heatmap' ? (a.most ?? null) : null;
+  const by = topBy(vis, a.rankBy);
+  const buckets = vis === 'auto' && a.lines !== true;
   const planned = useMemo(
     () =>
       store.enabled &&
@@ -250,6 +275,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
             widthPx,
             epoch,
             anchorMs,
+            // By what doesn't matter: a part that has to be cut isn't held.
+            ...(most === null ? {} : { most: { k: MOST_HELD, by: 'mean' as const, buckets } }),
           })
         : null,
     [
@@ -268,6 +295,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
       anchorMs,
       fJson,
       bars,
+      most,
+      buckets,
     ],
   );
   const bypassed = useSyncExternalStore(
@@ -275,29 +304,28 @@ export function useExploreRun(a: RunInput): ExploreRun {
     () => planned !== null && store.bypassed(planned),
   );
   const [last, setLast] = useState<Last | null>(null);
-  // A heatmap is one picture of all its buckets: it isn't cut (T07-043).
-  const most = kind === 'range' && vis !== 'heatmap' ? (a.most ?? null) : null;
-  const by = topBy(vis, a.rankBy);
-  const askedOf = JSON.stringify([tenant, q, kind, rate, fJson, toMs - fromMs]);
-  const askedRun = JSON.stringify([askedOf, toMs, stepMs]);
-  const cut = useCut({
-    most,
-    by,
-    of: askedOf,
-    run: askedRun,
-    last,
-    held: () => {
-      if (planned === null || bypassed) return undefined;
-      const there = store.peek(planned);
-      return there?.stale.length === 0 ? there.visible.series.length : null;
-    },
-  });
-  const many = last?.of === askedOf ? manyOf(last.outcome.planned.top, a.window) : undefined;
+  const range = a.range ?? `${String(fromMs)}|${String(toMs)}`;
+  const askedOf = JSON.stringify([tenant, q, kind, rate, fJson]);
+  const askedRun = JSON.stringify([askedOf, rank, fromMs, toMs, stepMs]);
+  const mine = last?.of === askedOf ? last : null;
+  // An answer that was whole is held by the store from now on, in its parts, whatever the range is by then (T07-043).
+  const isWhole =
+    mine !== null
+      ? mine.outcome.planned.top === undefined
+      : planned !== null && !bypassed && store.peek(planned)?.stale.length === 0;
+  const view = bypassed || (most !== null && !isWhole) ? null : planned;
+  // What a source that doesn't give all series said is repeated while the same range moves on, and no longer.
+  const [told, setTold] = useState<(Known & { readonly many: Many }) | null>(null);
+  const isNow = (k: Known | null): boolean =>
+    k?.of === askedOf && k.range === range && k.seq === runSeq;
+  const many =
+    told !== null && isNow(told)
+      ? told.many
+      : mine !== null && isNow(mine)
+        ? manyOf(mine.outcome.planned, a.window)
+        : undefined;
   const top: TopRequest | undefined =
-    most === null
-      ? undefined
-      : { k: most, by: cut === 'store' ? by : cut, ...(many === undefined ? {} : { many }) };
-  const view = bypassed || (most !== null && cut !== 'store') ? null : planned;
+    most === null ? undefined : { k: most, by, buckets, ...(many === undefined ? {} : { many }) };
   const key = useMemo(
     () =>
       kind === null || stepMs === null
@@ -309,10 +337,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
             rate,
             { fromMs, toMs },
             stepMs,
-            most === null ? rank : [rank, cut],
+            most === null ? rank : [rank, by, buckets],
             fJson,
           ),
-    [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, most, cut, fJson],
+    [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, most, by, buckets, fJson],
   );
   const enabled = kind !== null && runnable(inputs) && refusal === null;
   useEffect(() => {
@@ -322,12 +350,12 @@ export function useExploreRun(a: RunInput): ExploreRun {
       store.release(owner);
     };
   }, [store, owner, view, enabled]);
-  const fromAssembly = (a: Assembled, durationMs: number): RunOutcome => ({
+  const fromAssembly = (a: Assembled, v: RangeView, durationMs: number): RunOutcome => ({
     text: q,
     planned: a.visible.planned,
     result: asOf(fromRange(a.visible), toMs, toNow),
     durationMs,
-    scope: view?.id.scope ?? '',
+    scope: v.id.scope,
     ...(a.partial === true ? { partial: true as const } : {}),
   });
 
@@ -337,13 +365,12 @@ export function useExploreRun(a: RunInput): ExploreRun {
     enabled,
     retry: false,
     structuralSharing: false,
-    initialData:
-      view === null
-        ? undefined
-        : () => {
-            const held = store.peek(view);
-            return held !== null && held.stale.length === 0 ? fromAssembly(held, 0) : undefined;
-          },
+    initialData: () => {
+      const held = view === null ? null : store.peek(view);
+      if (view !== null && held?.stale.length === 0) return fromAssembly(held, view, 0);
+      // Of a whole answer nothing was cut, whatever it is ranked by now or drawn as.
+      return isWhole && mine?.run === askedRun ? mine.outcome : undefined;
+    },
     placeholderData: (prev: RunOutcome | undefined, prevQuery) =>
       last !== null &&
       prevQuery?.queryKey[2] === tenant &&
@@ -362,17 +389,20 @@ export function useExploreRun(a: RunInput): ExploreRun {
       });
       // A refused request is asked for again while the page shows this run (#813).
       const shown = (): boolean => isShown(queryClient, queryKey);
+      const fromStore = async (v: RangeView): Promise<RunOutcome> => {
+        loadingRef.current = v;
+        const held = await store.load(owner, v, signal);
+        return fromAssembly(held, v, Math.round(performance.now() - t0));
+      };
       if (kind === 'range') {
         if (view !== null) {
           try {
-            loadingRef.current = view;
-            const held = await store.load(owner, view, signal);
-            return fromAssembly(held, Math.round(performance.now() - t0));
+            return await fromStore(view);
           } catch (e) {
             if (!(e instanceof StoreBypass)) throw e;
           }
         }
-        const r = await store.scheduler.exec(signal, (sig, priority) =>
+        const whole = store.scheduler.exec(signal, (sig, priority) =>
           whenFree(sig, shown, () =>
             api.queryRange(
               tenant,
@@ -392,6 +422,21 @@ export function useExploreRun(a: RunInput): ExploreRun {
             ),
           ),
         );
+        let r: RangeResult;
+        try {
+          r = await whole;
+        } catch (e) {
+          // The whole range at once is too much for the source. The store asks for it in parts, as it does for a board.
+          const isPossible = most !== null && planned !== null && !store.bypassed(planned);
+          if (!isPossible || !refusedForCost(e) || (many ?? manyInError(e)) !== undefined) throw e;
+          store.retain(owner, planned);
+          try {
+            return await fromStore(planned);
+          } catch (x) {
+            store.release(owner);
+            throw isAbort(x) ? x : e;
+          }
+        }
         if (r.scope !== undefined && r.scope !== null) {
           store.observeScope(tenant, r.scope, store.now());
         }
@@ -450,26 +495,41 @@ export function useExploreRun(a: RunInput): ExploreRun {
     !query.isPlaceholderData &&
     (last?.tenant !== tenant || last.filters !== fJson || last.outcome !== data)
   ) {
-    setLast({ tenant, filters: fJson, of: askedOf, run: askedRun, outcome: data });
+    setLast({
+      tenant,
+      filters: fJson,
+      of: askedOf,
+      run: askedRun,
+      range,
+      seq: runSeq,
+      outcome: data,
+    });
+    if (told !== null) setTold(null);
   }
+  const found = query.isError ? manyInError(query.error) : undefined;
+  if (found !== undefined && !(told !== null && isNow(told)))
+    setTold({ of: askedOf, range, seq: runSeq, many: found });
 
   const kept = last?.tenant === tenant && last.filters === fJson ? last.outcome : null;
   const candidate = q === '' ? null : query.isError ? kept : (data ?? kept);
   // Store-derived data past the lease, or of another scope, is not shown before revalidation.
   const leased = candidate?.scope !== undefined && (!lease || candidate.scope !== scope);
-  const shown = leased ? null : candidate;
+  const answer = leased ? null : candidate;
+  const shown = useMemo(
+    () => (answer === null ? null : cutHeld(answer, { most, by, buckets })),
+    [answer, most, by, buckets],
+  );
   const isFetching = query.isFetching;
   useEffect(() => {
     if (leased && enabled && !isFetching) void refetch();
   }, [leased, enabled, isFetching, refetch]);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
   // Not while the store's view is behind (a same-key rerun or refresh before its refetch began).
-  const current = isOwn && shown === data && !fetchingNow && !behind && !query.isError;
+  const current = isOwn && answer === data && !fetchingNow && !behind && !query.isError;
 
-  const range = a.range ?? `${String(fromMs)}|${String(toMs)}`;
   const byNow = most === null ? null : by;
   const question = JSON.stringify([tenant, q, kind, rate, rank, byNow, fJson, range]);
-  const answers = useAnswers(shown, isOwn && shown === data && !query.isError, question);
+  const answers = useAnswers(answer, isOwn && answer === data && !query.isError, question);
   const settled = answers && !query.isError && shown?.partial !== true;
 
   // #69 Part 1 §4.5: the range query at a shifted window: in the store's requests when the data on screen
@@ -477,22 +537,23 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // page's scheduler.
   const layerView = shown?.scope === undefined ? null : planned;
   // Beside an answer that was cut the same series are read, whatever was highest then.
-  const beside = useMemo(() => {
+  const beside = useMemo((): TopRequest | undefined => {
     if (most === null) return undefined;
-    const was = shown?.planned.top;
-    if (was === undefined || shown?.result.kind !== 'series') return { k: MOST_BESIDE, by };
-    const many = manyOf(was, null);
-    return {
-      k: was.k,
-      by: was.by,
-      keep: shown.result.series.map((s) => s.key),
-      ...(many === undefined ? {} : { many }),
-    };
+    if (shown?.result.kind !== 'series') return { k: MOST_BESIDE, by };
+    const keep = shown.result.series.map((s) => s.key);
+    if (keep.length > MOST_BESIDE) return undefined;
+    const again = manyOf(shown.planned, null);
+    return { k: most, by, keep, ...(again === undefined ? {} : { many: again }) };
   }, [most, by, shown]);
-  const runShifted = useCallback<RunAt>(
+  const readShifted = useCallback<ReadAt>(
     async (w, signal) => {
       if (layerView !== null) {
-        return layerSeries(store, layerView, w, signal, () => isShown(queryClient, key));
+        const all = await layerSeries(store, layerView, w, signal, () => isShown(queryClient, key));
+        const keep = beside?.keep;
+        return {
+          series: keep === undefined ? all : all.filter((s) => keep.includes(s.key)),
+          isPart: false,
+        };
       }
       const r = await store.scheduler.exec(signal, (sig, priority) =>
         whenFree(
@@ -518,7 +579,14 @@ export function useExploreRun(a: RunInput): ExploreRun {
         ),
       );
       const result = fromRange(r);
-      return result.kind === 'series' ? result.series : [];
+      const cut = r.planned.top;
+      return {
+        series: result.kind === 'series' ? result.series : [],
+        // The source's choice of another moment than that of the present may lack lines that it had.
+        isPart:
+          cut?.partial === true &&
+          (cut.asOfMs === undefined || cut.asOfMs !== beside?.many?.asOfMs),
+      };
     },
     [
       stepMs,
@@ -536,7 +604,13 @@ export function useExploreRun(a: RunInput): ExploreRun {
       key,
     ],
   );
-  const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
+  const runShifted = useCallback<RunAt>(
+    async (w, signal) => (await readShifted(w, signal)).series,
+    [readShifted],
+  );
+  const canShift = kind === 'range' && stepMs !== null;
+  const runAt: RunAt | undefined = canShift ? runShifted : undefined;
+  const readAt: ReadAt | undefined = canShift ? readShifted : undefined;
   const backed = layerView !== null;
   const runScope = useMemo(
     () => JSON.stringify([...key, epoch, scope, backed]),
@@ -554,7 +628,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       settled,
       answers,
       rerun,
-      ...(runAt === undefined ? {} : { runAt, runScope }),
+      ...(runAt === undefined || readAt === undefined ? {} : { runAt, readAt, runScope }),
     }),
     [
       kind,
@@ -567,6 +641,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       answers,
       rerun,
       runAt,
+      readAt,
       runScope,
     ],
   );

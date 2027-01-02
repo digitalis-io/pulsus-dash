@@ -52,6 +52,8 @@ export interface PlannedTop {
   readonly series: number;
   readonly partial: boolean;
   readonly asOfMs?: number;
+  /** A top for each moment took so many series in all: these were in it the most often. */
+  readonly chosen?: number;
 }
 
 /** What the server planned and sent (plan #112 §3.8, OpenAPI `PlannedQuery`). */
@@ -309,12 +311,14 @@ function decodeRank(v: unknown, path: string): PlannedRank {
 function decodeTop(v: unknown, path: string): PlannedTop {
   const r = object(v, path);
   const asOf = optional(r, 'as_of', path, nonNegative);
+  const chosen = optional(r, 'chosen', path, nonNegative);
   return {
     k: nonNegative(r['k'], `${path}/k`),
     by: oneOf(r['by'], `${path}/by`, RANK_STATS),
     series: nonNegative(r['series'], `${path}/series`),
     partial: optional(r, 'partial', path, boolean) === true,
     ...(asOf === null ? {} : { asOfMs: asOf }),
+    ...(chosen === null ? {} : { chosen }),
   };
 }
 

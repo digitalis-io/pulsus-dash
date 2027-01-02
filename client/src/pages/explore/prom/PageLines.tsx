@@ -136,7 +136,18 @@ export function EarlierNote(p: {
         </button>
       </p>
     );
-  const words = missing === null ? '' : missedWords(missing, cmp);
+  // What a part of that time lacks isn't known to have been missing.
+  const words =
+    earlier.parts.length > 0
+      ? isOfSeveral(p.queries)
+        ? tq('earlier.part.of', {
+            cmp,
+            letters: earlier.parts.map((i) => p.queries[i]?.letter).join(', '),
+          })
+        : tq('earlier.part', { cmp })
+      : missing === null
+        ? ''
+        : missedWords(missing, cmp);
   return words === '' ? null : (
     <p role="status" data-earlier-note="">
       {words}

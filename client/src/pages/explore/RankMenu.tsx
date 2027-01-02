@@ -30,6 +30,9 @@ export interface RankMenuProps {
   readonly onChange: (by: RankBy) => void;
 }
 
+/** The most lines of a top that is chosen at each moment (the server's `MaxAtEach`). */
+const MOST_AT_EACH = 500;
+
 /** What is said of an answer that was cut (T07-043), in the words of a top that is written. */
 const ofCut = (p: RankMenuProps, top: PlannedTop): RankMenuProps => ({
   ...p,
@@ -56,10 +59,19 @@ export function RankMenu(given: RankMenuProps): JSX.Element | null {
   const isOwn = rankedKind(given.kind) && mayRank(given.text);
   const { top } = given;
   if (!isOwn && top === undefined) return null;
+  const many =
+    top?.chosen === undefined
+      ? ''
+      : tq('rank.moment.most', {
+          all: count(top.chosen),
+          k: count(Math.min(top.chosen, MOST_AT_EACH)),
+        });
   const p = isOwn || top === undefined ? given : ofCut(given, top);
   const { planned } = p;
   if (p.value !== 'step' && planned?.applied === false) {
-    const why = `${tq('rank.moment')}: ${tq(`rank.no.${planned.reason}`)}`;
+    const why = [`${tq('rank.moment')}: ${tq(`rank.no.${planned.reason}`)}`, many]
+      .filter((x) => x !== '')
+      .join('. ');
     return (
       <Tooltip label={why} placement="bottom end" wide>
         <Focusable>
@@ -85,7 +97,7 @@ export function RankMenu(given: RankMenuProps): JSX.Element | null {
         {words}
       </span>
     );
-  return (
+  const menu = (
     <MenuTrigger>
       <Button
         variant="ghost"
@@ -114,5 +126,15 @@ export function RankMenu(given: RankMenuProps): JSX.Element | null {
         </Menu>
       </Popover>
     </MenuTrigger>
+  );
+  return many === '' ? (
+    menu
+  ) : (
+    <>
+      {menu}
+      <span className={cx(styles['outcome'])} data-rank-note="">
+        {many}
+      </span>
+    </>
   );
 }

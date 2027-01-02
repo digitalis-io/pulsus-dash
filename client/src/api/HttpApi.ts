@@ -324,7 +324,8 @@ const scrapeMember = (ms: number | undefined): { scrape_ms?: number } =>
 
 function topMember(top: RangeRequest['top']) {
   if (top === undefined) return {};
-  const { many, ...rest } = top;
+  const { many, buckets = false, ...of } = top;
+  const rest = { ...of, buckets };
   if (many === undefined) return { top: rest };
   const { series, asOfMs, eachMoment } = many;
   return {

@@ -21,7 +21,7 @@
  * open gate).
  */
 import type { Api } from '../api/Api';
-import { isApiError } from '../api/types';
+import { isApiError, type TopRequest } from '../api/types';
 import { atStep, coarseStep, ladderOf, type LadderLevel } from '../boards/rangeView';
 import type { TimeWindow } from '../engine/api';
 import {
@@ -88,6 +88,8 @@ export interface RangeView {
    * the identity it shares with the chart is not bypassed.
    */
   readonly layer?: () => boolean;
+  /** No part of the range is held with more series than these (T07-043): the server says so, and sends no more. Absent: any. */
+  readonly most?: TopRequest;
 }
 
 export interface Assembled {
@@ -368,7 +370,8 @@ const abortError = (): DOMException => new DOMException('cancelled', 'AbortError
  * PulsusDB refused the query for its cost or ran out of time on it: its samples, memory and time grow
  * with the request's length.
  */
-const refusedForCost = (e: unknown): boolean =>
+/** A request was too much for the source: shorter ones may not be. */
+export const refusedForCost = (e: unknown): boolean =>
   isApiError(e, 'tooBroad') || (isApiError(e, 'timeout') && !(e instanceof StalledRequest));
 
 const viewKey = (v: RangeView): string =>
@@ -741,6 +744,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       i.flanksStopped = true;
       return { kind: 'discarded' };
     };
+    // Only the highest of it came: what is held is whole.
+    if (r.planned.top !== undefined) return refuse();
     if (
       r.stepMs !== stepMs ||
       r.startMs !== bucketStartMs(j.run.k0, stepMs) ||
@@ -863,7 +868,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   const submit = (
     i: Ident,
     r: Window,
-    v: { epoch: number; anchorMs: number; widthPx: number },
+    v: Pick<RangeView, 'epoch' | 'anchorMs' | 'widthPx' | 'most'>,
     cls: RangeClass,
     purpose: Purpose,
   ): JobState => {
@@ -944,6 +949,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
                     stepMs: id.stepMs,
                     ...(id.scrapeMs === undefined ? {} : { scrapeMs: id.scrapeMs }),
                     ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
+                    ...(v.most === undefined ? {} : { top: v.most }),
                     priority,
                     onHeaders: () => {
                       if (!signal.aborted) j.answering = true;

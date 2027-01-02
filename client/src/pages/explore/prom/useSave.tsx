@@ -16,6 +16,7 @@ import type { NewPanel } from '../../../boards/addPanel';
 import { reading } from '../../../explore/prom/asked';
 import { isAlone } from '../../../explore/prom/asks';
 import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
+import { manyOf } from '../../../explore/cut';
 import { cutOf } from '../../../explore/prom/gather';
 import {
   forPanel,
@@ -187,6 +188,9 @@ export function useSave(p: SaveInput): Save {
   const noAlert = q.trim() === '' && !isAlone(queries) ? tq('save.blank', { letter }) : null;
   const handCut = cutOf(now.queries[hand]);
   const ownCut = onPanel.find((x) => !keepsCut(x.text) && cutOf(x) !== undefined);
+  const partCut = onPanel.some(
+    (x) => x.shown !== null && manyOf(x.shown.planned, null) !== undefined,
+  );
   const alertNotes = [
     ...(noAlert === null ? [] : [noAlert]),
     ...(isSeveral && isAlertable ? [tq('save.of', { letter })] : []),
@@ -200,6 +204,7 @@ export function useSave(p: SaveInput): Save {
     ...(noBoard === null ? [] : [noBoard]),
     ...(queries.some((x) => x.hidden && isFilled(x)) ? [tq('save.hidden')] : []),
     ...(ownCut === undefined ? [] : [tq('save.top.own', { k: cutOf(ownCut)?.k ?? 0 })]),
+    ...(partCut ? [tq('save.top.part')] : []),
     ...(refsOf(letters).join('') !== letters.join('') ? [tq('save.letters')] : []),
     ...earlier,
   ];

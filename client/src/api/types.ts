@@ -59,6 +59,8 @@ export interface TopRequest {
   readonly k: number;
   readonly by: RankStat;
   readonly keep?: readonly string[];
+  /** An answer of nothing but a histogram's buckets isn't cut: it is drawn as one picture. */
+  readonly buckets?: boolean;
   /** What an earlier answer said of a source that doesn't give all series: it isn't asked for them again. */
   readonly many?: {
     readonly series: number;

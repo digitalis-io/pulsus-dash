@@ -276,6 +276,10 @@ export const promPageMessages = {
   'earlier.gone': '{n} that were there {cmp} earlier are gone now, and don’t show.',
   'earlier.gone.one': 'One that was there {cmp} earlier is gone now, and doesn’t show.',
   'earlier.failed': 'The lines of {cmp} earlier couldn’t be read.',
+  'earlier.part':
+    'The data source doesn’t give all series of {cmp} earlier: a line with no dashed one may have been there too.',
+  'earlier.part.of':
+    'The data source doesn’t give all series of {cmp} earlier for query {letters}: a line with no dashed one may have been there too.',
   'earlier.failed.of': 'The lines of {cmp} earlier couldn’t be read for query {letters}.',
   limit: 'limit',
   'limit.words': 'a line at a number',
@@ -297,6 +301,8 @@ export const promPageMessages = {
   'save.top': 'An alert is on all series of the query, not only the {k} highest that show.',
   'save.top.own':
     'The query chooses its own top, so a panel shows all lines of it, not only the {k} highest.',
+  'save.top.part':
+    'The data source doesn’t give all series of the query. On a board they are chosen at each moment, so a panel may show other lines, which come and go.',
   'save.reading': 'Query {letter} is still being read.',
   'save.reading.one': 'The query is still being read.',
   'save.failed':
@@ -325,6 +331,8 @@ export const promPageMessages = {
   'rank.lowest': 'Lowest {k}{each} {by}',
   'rank.each': ' of each',
   'rank.moment': 'Top at each moment',
+  'rank.moment.most':
+    '{all} lines were among them at some moment. The {k} that were so the most often show.',
   'rank.by.mean': 'by average',
   'rank.by.max': 'by highest value',
   'rank.by.p95': 'by 95th percentile',

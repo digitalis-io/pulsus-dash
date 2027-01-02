@@ -281,6 +281,7 @@ function PromView(): JSX.Element {
     vis: isSeveral && params.vis === 'heatmap' ? 'auto' : params.vis,
     rankBy: params.rank,
     most: MOST_LINES,
+    lines: isSeveral,
   });
   const run = each[hand] ?? each[0];
   const mainRun = each[main] ?? each[0];
@@ -606,6 +607,14 @@ function PromView(): JSX.Element {
   const cutText = queries[at]?.text ?? '';
   // What the source refuses to give whole it may still put together.
   const isTooMuch = isApiError(run.error) && run.error.kind === 'tooBroad' && !dirty;
+  // The button goes once all are put together: the focus goes to what takes that back.
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const toUndo = useRef(false);
+  useEffect(() => {
+    if (!toUndo.current || undoRef.current?.disabled !== false) return;
+    toUndo.current = false;
+    undoRef.current.focus();
+  });
   const gatherButton = (at: number, text: string) => {
     const way = gatherWay(reading(text), metrics);
     const words = tq(`top.${way}`);
@@ -614,6 +623,7 @@ function PromView(): JSX.Element {
         onPress={() => {
           onHand(at);
           pressNow([gatherEdit(way)], text);
+          toUndo.current = true;
         }}
       >
         {isSeveral ? tq('top.of', { words, letter: queries[at]?.letter ?? '' }) : words}
@@ -788,6 +798,7 @@ function PromView(): JSX.Element {
           }
           actions={{
             onUndo: undoNow,
+            undoRef,
             onClear: empty && !dirty && cmp === null && line === null ? null : onClear,
             saved: (
               <SavedButton

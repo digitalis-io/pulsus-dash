@@ -9,11 +9,23 @@ import type { DrawnQuery } from './nowDrawn';
 
 export type GatherWay = 'sum' | 'avg' | 'le';
 
+/** What leaves amounts amounts: it adds them up, or takes some of them as they are. */
+const ADDS: ReadonlySet<string> = new Set([
+  'sum',
+  'count',
+  'topk',
+  'bottomk',
+  'limitk',
+  'limit_ratio',
+]);
+
 /** Amounts add up, and the buckets of a histogram each with its like; levels, shares and percentiles have an average. */
 export function gatherWay(r: PromReading, facts: Pick<Facts, 'typeOf'>): GatherWay {
   const nodes = r.steps.map((s) => s.node);
   if (nodes.some((n) => isTwoSided(n) || (n.kind === 'call' && n.fn === 'histogram_quantile')))
     return 'avg';
+  // The highest or an average of some isn't an amount: many of them don't add up to one.
+  if (nodes.some((n) => n.kind === 'aggregate' && !ADDS.has(n.fn))) return 'avg';
   const kinds = r.selectors.map((s) => drawnAs(s.metric, facts));
   if (kinds.includes('bucket')) return 'le';
   return kinds.includes('counter') || nodes.some(isCounterFn) ? 'sum' : 'avg';

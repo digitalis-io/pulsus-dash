@@ -160,10 +160,11 @@ describe('HttpApi queries (A.10)', () => {
     await a.queryRange('demo', { ...R, top: { ...top, many: { series: 9, asOfMs: 5 } } });
     await a.queryRange('demo', { ...R, top: { ...top, many: { series: 9, eachMoment: true } } });
     const sent = await Promise.all(requests.map(async (r) => JSON.parse(await r.text()) as object));
+    const want = { ...top, buckets: false };
     expect(sent.map((b) => ('top' in b ? b.top : null))).toEqual([
-      top,
-      { ...top, many: { series: 9, as_of: 5 } },
-      { ...top, many: { series: 9, each_moment: true } },
+      want,
+      { ...want, many: { series: 9, as_of: 5 } },
+      { ...want, many: { series: 9, each_moment: true } },
     ]);
   });
 
