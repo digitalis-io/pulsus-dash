@@ -282,6 +282,35 @@ func TestAuditCopyMaxAge(t *testing.T) {
 		if c.log.count("audit_copy_skipped") != 1 || c.log.count("why=max_age") != 1 || c.log.count(old.Format("2006-01-02T15:04:05.000Z")) != 1 {
 			t.Errorf("said: %s", c.log.b.String())
 		}
+		c.stop()
+
+		// A count that takes too long keeps nothing back, and there is a trace of it where an alarm looks.
+		e.many(200_000, old.Add(24*time.Hour+30*time.Minute), time.Microsecond)
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_export_cursors SET last_at = $1, last_id = gen_random_uuid()", old.Add(time.Hour))
+		c = e.copier(6*24*time.Hour, func(p *copyLimits) { p.count = time.Millisecond })
+		e.until("they are skipped", func() bool { return e.cursor("skipped") == "100001" })
+		e.until("it is said", func() bool { return c.log.count("or_more=true") == 1 })
+		if c.did(c.entries, "skipped") != 1 {
+			t.Errorf("counted %d", c.did(c.entries, "skipped"))
+		}
+	})
+}
+
+// itest:audit-copy-withheld: what a line of a silence can't have now, whatever the reason, it could never have later. So it waits.
+func TestAuditCopyWithheld(t *testing.T) {
+	copyClusters(t, func(t *testing.T, e *copyEnv) {
+		e.pol, _ = redact.NewLoader(redact.LoaderOptions{})
+		c := e.copier(time.Hour)
+		if err := e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+			_, err := tx.AppendAudit(ctx, core.AuditEvent{ID: uuid.New(), At: time.Now(), Actor: core.LocalActor(), Action: "silence.create", ResourceKind: "silence", ResourceID: "s", Diff: []byte(`{"scope": {"of a newer release": []}}`)})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.until("it waits", func() bool { return e.cursor("failures") >= "2" })
+		if c.did(c.requests, "failed") < 2 || len(e.src.Heads()) != 0 || e.cursor("skipped") != "0" {
+			t.Errorf("%d failed, %d requests, %s skipped", c.did(c.requests, "failed"), len(e.src.Heads()), e.cursor("skipped"))
+		}
 	})
 }
 
@@ -471,8 +500,26 @@ func TestAuditCopyPartly(t *testing.T) {
 		})
 		e.many(500, time.Now(), time.Microsecond)
 		e.until("those of a batch that is too large", e.has(997))
-		if lines, times := e.got(); len(lines) != 997 || len(times) != 997 || !slices.Equal(asked(), []int{500, 250, 125, 125, 125, 125}) || e.cursor("failures") != "0" {
+		if lines, times := e.got(); len(lines) != 997 || len(times) != 997 || !slices.Equal(asked(), []int{500, 250, 125, 250, 125, 250, 125, 125}) || e.cursor("failures") != "0" {
 			t.Errorf("%d lines of %d entries by requests of %v", len(lines), len(times), asked())
+		}
+
+		// Once the source takes more again, so does the copy.
+		for i, limit := range []int{1, 500} {
+			next(func(n int) pulsusfake.LogsAnswer {
+				if n > limit {
+					return pulsusfake.LogsAnswer{Status: 413}
+				}
+				return pulsusfake.LogsAnswer{}
+			})
+			if i == 0 {
+				e.many(1000, time.Now(), time.Microsecond)
+				e.until("some, one by one", e.has(1000))
+			}
+		}
+		e.until("the rest", e.has(1997))
+		if n := len(asked()); n > 20 {
+			t.Errorf("%d requests for the rest: %v", n, asked())
 		}
 
 		// Of one line alone, and of all of them, nothing can be said but that the source won't have them: they wait.

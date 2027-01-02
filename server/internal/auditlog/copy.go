@@ -29,13 +29,14 @@ type copyLimits struct {
 	claim   time.Duration // for how long a server has the copy to itself
 	send    time.Duration // one request
 	stop    time.Duration // what is under way when the server stops
+	count   time.Duration // the counting of what is too old
 	again   time.Duration // the first wait after a failure, doubled each time
 	entries int           // of a batch
 	diffs   int           // bytes of diffs read for it, as they are stored
 	body    int           // bytes of its lines
 }
 
-var copyPart = copyLimits{every: 5 * time.Second, pace: time.Second, claim: time.Minute, send: 10 * time.Second, stop: 3 * time.Second, again: 5 * time.Second, entries: 500, diffs: 1 << 20, body: 512 << 10}
+var copyPart = copyLimits{every: 5 * time.Second, pace: time.Second, claim: time.Minute, send: 10 * time.Second, stop: 3 * time.Second, count: store.AuditReadTimeout, again: 5 * time.Second, entries: 500, diffs: 1 << 20, body: 512 << 10}
 
 const (
 	copyWait    = 5 * time.Minute  // the longest wait that is ours, and that after an answer that only an operator can mend
@@ -47,8 +48,8 @@ const (
 	copyTried   = 10               // entries tried one by one after one that is refused
 )
 
-// errCopyPolicy: what the policy masks would be missing in the copy for good.
-var errCopyPolicy = errors.New("the redaction policy can't be used")
+// errCopyMask: what can't be masked now would be missing in the copy for good.
+var errCopyMask = errors.New("an entry can't be masked: the redaction policy can't be used, or a newer release wrote the entry")
 
 // Copier sends a copy of the audit log.
 type Copier struct {
@@ -273,7 +274,7 @@ func (c *Copier) batch(ctx context.Context, claim uuid.UUID, cur store.AuditCopy
 	if len(lines) == 0 {
 		return c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error { return tx.ReleaseAuditCopy(ctx, claim) })
 	}
-	n := fitting(lines, min(c.part.body, cmp.Or(c.size, c.part.body)))
+	n := fitting(lines, cmp.Or(c.size, c.part.body))
 	for {
 		err = c.send(ctx, claim, lines[:n])
 		var refused otlplogs.Refused
@@ -293,6 +294,9 @@ func (c *Copier) batch(ctx context.Context, claim uuid.UUID, cur store.AuditCopy
 	var partly otlplogs.Partly
 	if err != nil && !errors.As(err, &partly) {
 		return err
+	}
+	if c.size *= 2; c.size >= c.part.body { // and more again from one to the next
+		c.size = 0
 	}
 	first, last := lines[0], lines[n-1]
 	c.entries.WithLabelValues("sent").Add(float64(n - partly.Rejected))
@@ -329,10 +333,13 @@ func (c *Copier) pass(ctx context.Context, claim uuid.UUID, lines []entryLine, r
 		// Once more, in case the source has only just come to its senses.
 		ids, sent := []string{}, 1
 		for j, l := range lines[:i] {
-			if c.send(ctx, claim, lines[j:j+1]) == nil {
+			switch err := c.send(ctx, claim, lines[j:j+1]); {
+			case err == nil:
 				sent++
-			} else {
+			case errors.As(err, &refused):
 				ids = append(ids, entryID(l.at))
+			default: // nobody knows, and a line that comes twice is better than none
+				return err
 			}
 		}
 		if err := c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
@@ -372,26 +379,20 @@ func (c *Copier) skipped(ctx context.Context, n int, why string, from, to time.T
 }
 
 // skipOld passes the entries that the source would drop without a word, and returns the time of the last one.
-func (c *Copier) skipOld(ctx context.Context, claim uuid.UUID) (to time.Time, err error) {
-	var from time.Time
-	if err = c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) (err error) {
-		from, to, err = tx.SkipOldAudit(ctx, claim, c.maxAge)
-		return err
-	}); err != nil || to.IsZero() {
-		return to, err
-	}
-	// By itself, so that a count that takes too long doesn't keep the rest back.
-	n, more := 0, []any{}
+func (c *Copier) skipOld(ctx context.Context, claim uuid.UUID) (time.Time, error) {
+	var old store.AuditSkipped
 	if err := c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) (err error) {
-		n, err = tx.CountSkippedAudit(ctx, claim, from, to, copyCounted)
+		old, err = tx.SkipOldAudit(ctx, claim, c.maxAge, copyCounted, c.part.count)
 		return err
-	}); err != nil {
-		n, more = 0, []any{"not_counted", err.Error()}
-	} else if n == copyCounted {
+	}); err != nil || old.Count == 0 {
+		return time.Time{}, err
+	}
+	var more []any
+	if old.OrMore {
 		more = []any{"or_more", true}
 	}
-	c.skipped(ctx, n, "max_age", from, to, more...)
-	return to, nil
+	c.skipped(ctx, old.Count, "max_age", old.From, old.To, more...)
+	return old.To, nil
 }
 
 // read makes the lines of the next entries, with the names of this moment.
@@ -412,13 +413,16 @@ func (c *Copier) read(ctx context.Context, after time.Time) ([]entryLine, error)
 		if pol, err := c.s.policy(ctx, tx, rows); err != nil {
 			return err
 		} else if pol == nil && slices.ContainsFunc(rows, func(r store.AuditRow) bool { return masked(r.ResourceKind) }) {
-			return errCopyPolicy
+			return errCopyMask
 		}
 		vs, err := c.s.views(ctx, tx, rows)
 		if err != nil {
 			return err
 		}
 		for i, v := range vs {
+			if v.Withheld {
+				return errCopyMask
+			}
 			body, err := copyLine(v, c.org, hashes[i])
 			if err != nil {
 				return err

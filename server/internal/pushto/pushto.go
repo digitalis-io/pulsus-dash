@@ -28,12 +28,16 @@ type Client struct {
 	http *http.Client
 }
 
-// Answer is what came back. Body is at most 64 KiB.
+// Answer is what came back. Length is that of the body as the answer says it, -1 if it doesn't.
 type Answer struct {
 	Status int
 	Header http.Header
 	Body   []byte
+	Length int64
 }
+
+// maxAnswer is the longest body that is read.
+const maxAnswer = 64 << 10
 
 // New returns a client for a route, which waits for an answer no longer than wait.
 func New(t Target, route string, query url.Values, wait time.Duration) (*Client, error) {
@@ -58,7 +62,7 @@ func New(t Target, route string, query url.Values, wait time.Duration) (*Client,
 	}}, nil
 }
 
-// Post sends a body. Its error says in words of our own why there is no answer, without the address.
+// Post sends a body. Its error says in words of our own why there is no answer, without the address. If only the answer's body didn't come whole the Answer has all the rest beside the error.
 func (c *Client) Post(ctx context.Context, contentType string, body []byte, more http.Header) (Answer, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.to, bytes.NewReader(body))
 	if err != nil {
@@ -83,8 +87,14 @@ func (c *Client) Post(ctx context.Context, contentType string, body []byte, more
 		return Answer{}, Why(err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	a := Answer{Status: res.StatusCode, Header: res.Header}
-	a.Body, _ = io.ReadAll(io.LimitReader(res.Body, 64<<10)) // also so that the connection is used again
+	a := Answer{Status: res.StatusCode, Header: res.Header, Length: res.ContentLength}
+	a.Body, err = io.ReadAll(io.LimitReader(res.Body, maxAnswer+1)) // also so that the connection is used again
+	if err != nil {
+		return a, Why(err)
+	}
+	if len(a.Body) > maxAnswer {
+		return a, errors.New("the source's answer has no end")
+	}
 	return a, nil
 }
 

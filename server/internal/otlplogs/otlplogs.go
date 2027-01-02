@@ -4,6 +4,7 @@ package otlplogs
 import (
 	"context"
 	"fmt"
+	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -84,17 +85,21 @@ func (e Misconfigured) Error() string {
 	return answers(e.Status)
 }
 
+const protobuf = "application/x-protobuf"
+
 // Send sends the lines in one request.
 func (s *Sender) Send(ctx context.Context, rs []Record) error {
-	a, err := s.to.Post(ctx, "application/x-protobuf", s.request(rs), nil)
-	if err != nil {
+	a, err := s.to.Post(ctx, protobuf, s.request(rs), nil)
+	if err != nil && a.Status/100 <= 2 { // also if only the end of a good answer is missing: it may have said that lines weren't taken
 		return Unavailable{why: err}
 	}
 	switch {
-	case a.Status/100 == 2:
+	case a.Status == http.StatusOK:
+		kind, _, _ := mime.ParseMediaType(a.Header.Get("Content-Type"))
 		rejected, ok := rejected(a.Body)
 		switch {
-		case !ok: // such as the page of a proxy
+		// Such as the page of a proxy, or nothing at all: a mark that has moved can't be taken back, so only a whole answer of the kind that was asked for counts. An empty message has to say that it is.
+		case !ok || kind != protobuf || len(a.Body) == 0 && a.Length != 0:
 			return Misconfigured{a.Status}
 		case rejected >= uint64(len(rs)) && len(rs) > 0:
 			return Refused{a.Status}

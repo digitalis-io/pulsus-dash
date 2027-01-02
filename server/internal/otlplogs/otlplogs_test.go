@@ -36,6 +36,7 @@ func TestOTLPLogs(t *testing.T) {
 		if r.URL.Path != "/base/v1/logs" {
 			w.WriteHeader(http.StatusNotFound)
 		}
+		w.Header().Set("Content-Type", "application/x-protobuf")
 	}))
 	defer src.Close()
 	if err := sender(t, src.URL+"/base").Send(context.Background(), two); err != nil {
@@ -102,7 +103,48 @@ func TestOTLPLogsAnswers(t *testing.T) {
 	if err := s.Send(context.Background(), rs); !errors.As(err, &away) || away.Status != 0 || strings.Contains(err.Error(), "127.0.0.1") || err.Error() == "" {
 		t.Errorf("nobody there: %#v", err)
 	}
-	// The page of a proxy isn't the answer of a source.
+	// Only a whole answer of the kind that was asked for says that the lines were taken.
+	for what, c := range map[string]struct {
+		kind, length, body string
+		status             int
+		want               error
+	}{
+		"as the source answers":  {"application/x-protobuf", "2", "\n\x00", 200, nil},
+		"nothing, and says so":   {"application/x-protobuf; charset=x", "0", "", 200, nil},
+		"nothing, and no length": {"application/x-protobuf", "", "", 200, Misconfigured{Status: 200}},
+		"no kind":                {"", "2", "\n\x00", 200, Misconfigured{Status: 200}},
+		"JSON":                   {"application/json", "21", `{"partialSuccess":{}}`, 200, Misconfigured{Status: 200}},
+		"an empty page":          {"text/html", "0", "", 200, Misconfigured{Status: 200}},
+		"a word":                 {"text/plain", "2", "hi", 200, Misconfigured{Status: 200}},
+		"204":                    {"application/x-protobuf", "", "", 204, Misconfigured{Status: 204}},
+		"a page of that kind":    {"application/x-protobuf", "3", "<p>", 200, Misconfigured{Status: 200}},
+		"202":                    {"application/x-protobuf", "0", "", 202, Misconfigured{Status: 202}},
+		"cut":                    {"application/x-protobuf", "9", "\n\x00", 200, Unavailable{}},
+		"without an end":         {"application/x-protobuf", "", strings.Repeat("\n\x00", 40_000), 200, Unavailable{}},
+	} {
+		one := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header()["Content-Type"] = nil
+			if c.kind != "" {
+				w.Header().Set("Content-Type", c.kind)
+			}
+			if c.length != "" {
+				w.Header().Set("Content-Length", c.length)
+			}
+			w.WriteHeader(c.status)
+			_, _ = io.WriteString(w, c.body)
+			_ = http.NewResponseController(w).Flush()
+		}))
+		err := sender(t, one.URL).Send(context.Background(), rs)
+		one.Close()
+		if errors.As(c.want, &away) {
+			if !errors.As(err, &away) || strings.Contains(err.Error(), "127.0.0.1") {
+				t.Errorf("%s: %#v", what, err)
+			}
+		} else if !errors.Is(err, c.want) {
+			t.Errorf("%s: %#v, want %#v", what, err, c.want)
+		}
+	}
+	// Nor is the page of a proxy.
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>Sign in</html>") }))
 	defer page.Close()
 	if err := sender(t, page.URL).Send(context.Background(), rs); !errors.Is(err, Misconfigured{Status: 200}) {

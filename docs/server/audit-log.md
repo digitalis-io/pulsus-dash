@@ -201,14 +201,15 @@ With `audit_copy` on ([for operators](../operations/audit-copy.md)) every server
 
 1. It reads [`audit_export_cursors`](database.md#schema-migration-60) (`store/auditcopy.go`): the mark, up to which all is sent or skipped, and whether somebody sends or it is to wait.
 2. It takes the claim for 60 s, by the database's clock. Whatever changes the cursor then holds only while the claim is its own; else it is `core.ErrFenced`, and another server goes on.
-3. It skips what is older than `max_age`, in one step, and counts that in a transaction of its own.
+3. It skips what is older than `max_age`, in one step, and counts that in the same transaction: up to 100,000, or 1 if that takes more than 5 s.
 4. It reads the next entries with `AuditLinks` (500, or 1 MB of diffs) and tells them by `views`, in one snapshot that ends before anything is sent. `copyLine` fills a struct of its own, so a new field of a view isn't in the copy before somebody puts it there, and in `docs/operations/audit-copy.md`.
-5. It renews the claim, sends (`internal/otlplogs`, 10 s), and moves the mark. The claim then runs on for a second, which holds the pace for all servers.
+5. It renews the claim, sends (`internal/otlplogs`, 10 s), and moves the mark. After a 413 a request has half the bytes, and after each that is taken twice as many again. Only a 200 in OTLP's form that came whole counts as taken, since a mark that has moved can't be taken back. The claim then runs on for a second, which holds the pace for all servers.
 
 - **Nothing is missed:** `at` is given under the audit lock, which is held until the commit, and always rises. So once an entry can be seen, all before it can, and the mark needs no more than its time.
 - **Nothing waits for it:** it takes none of the log's locks, and no transaction is open while it sends.
 - **A failure** is kept in the cursor: `failures`, `retry_at`, and `failing_since` from the first one on. They go when the mark moves by sending, or when nothing is left after skipping.
-- **Without a redaction policy that can be used** entries about silences, rules and incidents wait, where the page withholds: a line can't be mended later.
+- **A line that is refused** (`Copier.pass`): the request is halved until one line is refused alone, and the next ones are tried one by one, at most 10. Only when one of them is taken are those before it skipped, after another try, and the mark goes past it. So a source that refuses everything loses nothing.
+- **Without a redaction policy that can be used** entries about silences, rules and incidents wait, and so does whatever else `views` withholds: a line can't be mended later.
 
 ## A new action
 

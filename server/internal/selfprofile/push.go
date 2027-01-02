@@ -74,7 +74,7 @@ func (p *pusher) send(ctx context.Context, kind string, zipped []byte) error {
 		return err
 	}
 	a, err := p.to.Post(ctx, form.FormDataContentType(), body.Bytes(), http.Header{"X-Pulsus-Async": {"1"}}) // T06-018
-	if err != nil {
+	if err != nil && a.Status == 0 {                                                                         // what else it says doesn't matter here
 		return err
 	}
 	if a.Status/100 != 2 {

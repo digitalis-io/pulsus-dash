@@ -80,9 +80,8 @@ func TestAuditCopyMark(t *testing.T) {
 			}
 			for name, fn := range map[string]func(ctx context.Context, tx *OrgTx) error{
 				"renew": func(ctx context.Context, tx *OrgTx) error { _, err := tx.RenewAuditCopy(ctx, a, time.Hour); return err },
-				"skip":  func(ctx context.Context, tx *OrgTx) error { _, _, err := tx.SkipOldAudit(ctx, a, 0); return err },
-				"count": func(ctx context.Context, tx *OrgTx) error {
-					_, err := tx.CountSkippedAudit(ctx, a, one.At, two.At, 9)
+				"skip": func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.SkipOldAudit(ctx, a, 0, 9, time.Minute)
 					return err
 				},
 				"advance": func(ctx context.Context, tx *OrgTx) error {
@@ -115,15 +114,12 @@ func TestAuditCopyMark(t *testing.T) {
 				t.Errorf("after the second failure: %+v, %v", cur, ok)
 			}
 			must(func(ctx context.Context, tx *OrgTx) error { // both, in one step
-				from, to, err := tx.SkipOldAudit(ctx, a, 0)
-				if !from.Equal(two.At) || !to.Equal(two.At) {
-					t.Errorf("skipped %v to %v, want %v", from, to, two.At)
+				old, err := tx.SkipOldAudit(ctx, a, 0, 9, time.Minute)
+				if !old.From.Equal(two.At) || !old.To.Equal(two.At) || old.Count != 1 || old.OrMore {
+					t.Errorf("skipped %+v, want %v", old, two.At)
 				}
-				if n, err := tx.CountSkippedAudit(ctx, a, from, to, 9); n != 1 || err != nil {
-					t.Errorf("%d were skipped, %v", n, err)
-				}
-				if from, _, err := tx.SkipOldAudit(ctx, a, 0); err != nil || !from.IsZero() {
-					t.Errorf("with nothing to skip: from %v, %v", from, err)
+				if none, err := tx.SkipOldAudit(ctx, a, 0, 9, time.Minute); err != nil || none != (AuditSkipped{}) {
+					t.Errorf("with nothing to skip: %+v, %v", none, err)
 				}
 				return errors.Join(err, tx.ReleaseAuditCopy(ctx, a))
 			})

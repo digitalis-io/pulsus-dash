@@ -89,6 +89,7 @@ func (l *Logs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.Rejected > 0 {
 		partly = protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), uint64(a.Rejected)) // #nosec G115 -- a test's number
 	}
+	w.Header().Set("Content-Type", "application/x-protobuf")
 	_, _ = w.Write(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), partly))
 }
 
