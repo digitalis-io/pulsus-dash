@@ -329,7 +329,7 @@ columns, those that tell it from the chart's other series first, those all share
 in the middle, at most 14 and how many more there are. It names the query's letter and the metric where there are several,
 gives the value of the same line at another time where that is drawn, and says how many lines lie on it there. It stands
 beside the pointer, or over or under it in a narrow window, covering neither the pointer nor the dot, and inside the window: it lists as many labels as
-its drawn height has room for there. A value MUST NOT lose its end, which may be all that tells two series apart: it wraps, and a label without room is left out. The metrics page's table names what differs in the same order, on one line, a long first label without its middle. That series alone has a dot on the crosshair, and it is the one that stands out (T27-014) and whose row is
+its drawn height has room for there. A value MUST NOT lose what tells it from another one of the chart, be it its end or its middle: it wraps, and a label without room is left out. The metrics page's table names what differs in the same order, on one line, a long first label without its middle. That series alone has a dot on the crosshair, and it is the one that stands out (T27-014) and whose row is
 lit, `nearest` as well as `lane`; of bars only the row is lit. `all` keeps its place and every dot.
 
 `desc` orders by value descending, `asc` ascending, both with a missing value last and equal values

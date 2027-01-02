@@ -191,14 +191,17 @@
   flex: 1 1 0;
 }
 
-/* Of the first label alone there is little enough. */
+[data-name-brief] {
+  display: none;
+}
+
 @media (width < 700px) {
-  .rowParts > :is([data-name-next], [data-name-rest]) {
+  [data-has-brief] {
     display: none;
   }
 
-  .rowParts > [data-name-end] {
-    margin-inline-end: auto;
+  [data-name-brief] {
+    display: inline;
   }
 }
 

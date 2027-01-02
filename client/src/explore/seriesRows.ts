@@ -3,13 +3,14 @@
  * with its colour, mean, last, max and min (mean by #64 Part B and min by #888 for the board legend); sorting and the
  * isolation toggle. Explore and the board legend render them (`charts/SeriesTable`).
  */
-import type { Mark } from '../data/frames';
+import type { Labels, Mark } from '../data/frames';
 import { MAX_SERIES } from '../engine/canvas2d/limits';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import type { ExploreResult } from '../vis/autovis';
+import { t } from '../i18n/t';
 import { seriesDisplayName } from '../vis/legendFormat';
 import { SCALAR_KEY, scalarSeries } from '../vis/framePlan';
-import { inOrder } from '../vis/labelOrder';
+import { inOrder, METRIC, shownValues } from '../vis/labelOrder';
 import { compensatedMean } from '../vis/mean';
 import { settleColours } from '../vis/settleColours';
 
@@ -158,7 +159,8 @@ export function problemRows(
     : out.map((r) => {
         if (!lead.has(r.key)) return r;
         const short = r.short === undefined ? {} : { short: `⚠ ${r.short}` };
-        return { ...r, name: `⚠ ${r.name}`, ...short };
+        const brief = r.brief === undefined ? {} : { brief: `⚠ ${r.brief}` };
+        return { ...r, name: `⚠ ${r.name}`, ...short, ...brief };
       });
 }
 
@@ -173,15 +175,55 @@ export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readon
   for (const n of names) values.set(n, new Set(r.series.map((s) => s.labels[n] ?? '')));
   const differ = [...names].filter((n) => (values.get(n)?.size ?? 0) > 1);
   if (differ.length === 0) return rows;
+  const all = r.series.map((s) => s.labels);
   const by = new Map(r.series.map((s) => [s.key, s.labels]));
+  const shown = shownValues(all);
+  const few = fewestApart(all, differ);
+  const most = few.length > 1 ? BRIEF_EACH : BRIEF_ONE;
+  const brief = shownValues(all, most);
+  const nameOf = (n: string): string => (n === METRIC ? t('chart.tooltip.metric') : n);
   return rows.map((row) => {
     const labels = by.get(row.key);
     if (labels === undefined) return row;
-    const own = inOrder(labels, differ);
-    const short =
-      differ.length === 1
-        ? (own[0]?.value ?? '')
-        : own.map((l) => `${l.name}: ${l.value}`).join(', ');
-    return short === '' ? row : { ...row, short };
+    const named = (l: { readonly name: string; readonly value: string }): string =>
+      differ.length === 1 ? l.value : `${nameOf(l.name)}: ${l.value}`;
+    const short = inOrder(labels, differ, shown).map(named).join(', ');
+    if (short === '') return row;
+    const own = few.map((name) => ({ name, value: brief(name, labels[name] ?? '') || '–' }));
+    const [one] = own;
+    return {
+      ...row,
+      short,
+      brief:
+        own.length === 1 && one !== undefined ? named(one) : own.map((l) => l.value).join(', '),
+    };
   });
+}
+
+/** The letters of a value in `brief`: of the only label, or of each of several. */
+const BRIEF_ONE = 20;
+const BRIEF_EACH = 12;
+
+/** The first of `differ`, in the order in which they are named, that tell `all` apart together. */
+function fewestApart(all: readonly Labels[], differ: readonly string[]): string[] {
+  const names = new Map<string, boolean>();
+  // Long in one of them, a label is among the last for all.
+  for (const l of all)
+    for (const x of inOrder(l, differ, (_, v) => v))
+      names.set(x.name, x.isLong || names.get(x.name) === true);
+  const order = inOrder(Object.fromEntries(differ.map((n) => [n, 'x'])), differ, (_, v) => v)
+    .map((l) => l.name)
+    .sort((a, b) => Number(names.get(a)) - Number(names.get(b)));
+  const out: string[] = [];
+  let apart = 1;
+  let of = all.map(() => '');
+  for (const n of order) {
+    const next = of.map((k, i) => `${k}${JSON.stringify(all[i]?.[n] ?? '')}`);
+    const { size } = new Set(next);
+    if (size === apart) continue;
+    out.push(n);
+    [apart, of] = [size, next];
+    if (size === all.length) break;
+  }
+  return out;
 }

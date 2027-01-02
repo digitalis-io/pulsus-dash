@@ -21,6 +21,73 @@ export function cutMiddle(value: string, max = VALUE_MAX): string {
   return `${all.slice(0, start).join('')}…${all.slice(start + 1 - max).join('')}`;
 }
 
+const isLong = (name: string, value: string): boolean =>
+  LAST.has(name) && (value.length > LONG_MAX || value.startsWith('/'));
+
+/** How many letters beside what differs are kept with it, and how few there may be at the ends. */
+const BESIDE = 4;
+const ENDS_LEAST = 2;
+
+/** `values`, which one cut would make the same, with what differs in them; null where that is too long for `max`. */
+function keepApart(values: readonly string[], max: number): string[] | null {
+  const all = values.map((v) => Array.from(v));
+  const [one = []] = all;
+  const least = Math.min(...all.map((v) => v.length));
+  let from = 0;
+  while (from < least && all.every((v) => v[from] === one[from])) from++;
+  let after = 0;
+  while (after < least - from && all.every((v) => v.at(-1 - after) === one.at(-1 - after))) after++;
+  const most = Math.max(...all.map((v) => v.length)) - from - after;
+  // Both ends and two marks beside it.
+  const room = max - most - 2;
+  if (room < ENDS_LEAST) return null;
+  const beside = Math.min(BESIDE, Math.floor((room - ENDS_LEAST) / 2));
+  const left = Math.max(0, from - beside);
+  const right = Math.max(0, after - beside);
+  const ends = room - 2 * beside;
+  const head = Math.ceil(ends * 0.6);
+  const tail = ends - head;
+  return all.map((v) => {
+    const start = left <= head + 1 ? v.slice(0, left) : [...v.slice(0, head), '…'];
+    const end =
+      right <= tail + 1 ? v.slice(v.length - right) : ['…', ...(tail === 0 ? [] : v.slice(-tail))];
+    return [...start, ...v.slice(left, v.length - right), ...end].join('');
+  });
+}
+
+/** What shows of each of `values`: without its middle where it is long, and never the same for two that aren't. */
+function cutApart(values: readonly string[], maxOf: (v: string) => number): Map<string, string> {
+  const out = new Map(values.map((v) => [v, cutMiddle(v, maxOf(v))]));
+  const same = new Map<string, string[]>();
+  for (const [v, cut] of out) same.set(cut, [...(same.get(cut) ?? []), v]);
+  for (const group of same.values()) {
+    if (group.length < 2) continue;
+    const kept = keepApart(group, Math.min(...group.map(maxOf)));
+    group.forEach((v, i) => out.set(v, kept?.[i] ?? v));
+  }
+  // Whatever still reads the same is whole.
+  return new Set(out.values()).size === out.size ? out : new Map(values.map((v) => [v, v]));
+}
+
+/** What shows of a label's value among those of `all`; `most`: in so many letters, whatever the label. */
+export type Shown = (name: string, value: string) => string;
+
+/** Each label is looked at once, when it is first asked for. */
+export function shownValues(all: readonly Labels[], most?: number): Shown {
+  const known = new Map<string, ReadonlyMap<string, string>>();
+  return (name, value) => {
+    let of = known.get(name);
+    if (of === undefined) {
+      of = cutApart(
+        [...new Set(all.flatMap((l) => l[name] ?? []))],
+        (v) => most ?? (isLong(name, v) ? LONG_MAX : VALUE_MAX),
+      );
+      known.set(name, of);
+    }
+    return of.get(value) ?? value;
+  };
+}
+
 export interface ShownLabel {
   readonly name: string;
   /** Without its middle where it is long. */
@@ -35,13 +102,12 @@ const placeOf = (name: string): number => {
 };
 
 /** Those of `names` that `labels` has: the metric, what a container is known by, the others by name, the long ones last. */
-export function inOrder(labels: Labels, names: readonly string[], _shown?: unknown): ShownLabel[] {
+export function inOrder(labels: Labels, names: readonly string[], shown: Shown): ShownLabel[] {
   return names
     .flatMap((name): ShownLabel[] => {
       const value = labels[name] ?? '';
       if (value === '') return [];
-      const isLong = LAST.has(name) && (value.length > LONG_MAX || value.startsWith('/'));
-      return [{ name, value: cutMiddle(value, isLong ? LONG_MAX : VALUE_MAX), isLong }];
+      return [{ name, value: shown(name, value), isLong: isLong(name, value) }];
     })
     .sort(
       (a, b) =>
@@ -50,8 +116,3 @@ export function inOrder(labels: Labels, names: readonly string[], _shown?: unkno
         (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
     );
 }
-
-export const shownValues =
-  (_all: readonly Labels[], _most?: number) =>
-  (_name: string, value: string): string =>
-    cutMiddle(value);

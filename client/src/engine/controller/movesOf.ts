@@ -5,5 +5,6 @@
 export function movesOf(e: PointerEvent): readonly PointerEvent[] {
   // Absent in some browsers outside a secure context.
   const all = (e as Partial<PointerEvent>).getCoalescedEvents?.call(e) ?? [];
-  return all.length === 0 ? [e] : all;
+  // Without their own times they say nothing of its speed.
+  return all.length === 0 || all.some((m) => !(m.timeStamp > 0)) ? [e] : all;
 }

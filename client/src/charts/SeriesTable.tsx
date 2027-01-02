@@ -6,7 +6,7 @@
  * a threshold shows its state colour, glyph and hidden state name (VIZ-067, T02-003). `beside`: the form for the
  * right of a chart (#888, T22-019), with columns of a fixed width.
  */
-import type { ButtonHTMLAttributes, JSX, ReactNode } from 'react';
+import { Fragment, type ButtonHTMLAttributes, type JSX, type ReactNode } from 'react';
 import type { FieldFormats, ThresholdState, Unit } from '../engine/api';
 import type { SwatchShape } from '../vis/style';
 import type { SeriesRow, SortColumn, SortState } from '../explore/seriesRows';
@@ -107,27 +107,68 @@ export function rowHover(p: Pick<SeriesTableProps, 'emphasisKey' | 'onRowHover'>
 
 /** The letters at the end of a long label that always show. */
 const END = 8;
-/** A first label as short as this has room in any table. */
+/** A name or a label as short as this has room in any table. */
 const SHORT = 24;
+const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+/** Before the comma of each label but the first. */
+const LABELS = /(?=, )/;
+
+/** The labels of a name, each read in its own direction. */
+function Labels({ text }: { readonly text: string }): JSX.Element {
+  if (!RIGHT_TO_LEFT.test(text)) return <>{text}</>;
+  return (
+    <>
+      {text.split(', ').map((l, i) => (
+        <Fragment key={i}>
+          {i > 0 && ', '}
+          <bdi>{l}</bdi>
+        </Fragment>
+      ))}
+    </>
+  );
+}
 
 /**
- * A row's name on its one line. Where a table is too narrow for it the labels from the third on go first, then the first
- * one loses its middle.
+ * A row's name on its one line. Where a table is too narrow for a long one the labels from the third on go first, then the
+ * first one loses its middle; a phone has the least that tells the rows apart. That is for the eye: a screen reader has the
+ * name in one piece.
  */
 function RowName({ row }: { readonly row: SeriesRow }): JSX.Element {
-  const { short } = row;
-  // Each with the comma before it.
-  const [one = '', two, ...others] = (short ?? '').split(/(?=, )/);
+  const { short, brief } = row;
+  if (short === undefined || Array.from(short).length <= SHORT)
+    return (
+      <span className={cx(styles['rowName'])}>
+        <Labels text={short ?? row.name} />
+      </span>
+    );
+  const [one = '', two, ...others] = short.split(LABELS);
   const first = Array.from(one);
-  if (short === undefined || first.length <= SHORT)
-    return <span className={cx(styles['rowName'])}>{short ?? row.name}</span>;
+  const isWhole = first.length <= SHORT || RIGHT_TO_LEFT.test(short);
   return (
-    <span className={cx(styles['rowParts'])}>
-      <span>{first.slice(0, -END).join('')}</span>
-      <span data-name-end="">{first.slice(-END).join('')}</span>
-      {two !== undefined && <span data-name-next="">{two}</span>}
-      {others.length > 0 && <span data-name-rest="">{others.join('')}</span>}
-    </span>
+    <>
+      <span className={cx(styles['srOnly'])}>{short}</span>
+      <span
+        className={cx(isWhole ? styles['rowName'] : styles['rowParts'])}
+        data-has-brief={brief === undefined ? undefined : ''}
+        aria-hidden="true"
+      >
+        {isWhole ? (
+          <Labels text={short} />
+        ) : (
+          <>
+            <span>{first.slice(0, -END).join('')}</span>
+            <span data-name-end="">{first.slice(-END).join('')}</span>
+            {two !== undefined && <span data-name-next="">{two}</span>}
+            {others.length > 0 && <span data-name-rest="">{others.join('')}</span>}
+          </>
+        )}
+      </span>
+      {brief !== undefined && (
+        <span className={cx(styles['rowName'])} data-name-brief="" aria-hidden="true">
+          <Labels text={brief} />
+        </span>
+      )}
+    </>
   );
 }
 

@@ -111,7 +111,7 @@ describe('unit:label-order', () => {
   });
 
   it('what differs at length is whole, and no two different values ever read the same', () => {
-    const a = `${'x'.repeat(40)}${'a'.repeat(60)}${'y'.repeat(40)}`;
+    const a = `${'x'.repeat(50)}${'a'.repeat(70)}${'y'.repeat(50)}`;
     const b = a.replaceAll('a', 'b');
     const shown = shownValues([{ path: a }, { path: b }]);
     expect([shown('path', a), shown('path', b)]).toEqual([a, b]);

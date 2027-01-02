@@ -5,7 +5,7 @@
 import { seriesName } from '../data/frames';
 import type { FrameData, HoverRow } from '../engine/api';
 import { t } from '../i18n/t';
-import { cutMiddle, inOrder, METRIC } from '../vis/labelOrder';
+import { cutMiddle, inOrder, METRIC, shownValues, type Shown } from '../vis/labelOrder';
 
 export interface DetailLabel {
   /** The label's own name, which `name` is but for the metric. */
@@ -28,9 +28,10 @@ interface Facts {
   readonly labels: ReadonlyMap<string, Labels>;
   /** The labels that aren't the same everywhere. */
   readonly differ: ReadonlySet<string>;
+  readonly shown: Shown;
 }
 
-const NONE: Facts = { labels: new Map(), differ: new Set() };
+const NONE: Facts = { labels: new Map(), differ: new Set(), shown: (_, value) => value };
 /** Once for each data: the pointer asks at every move. */
 const factsOf = new WeakMap<FrameData, Facts>();
 
@@ -43,6 +44,7 @@ function facts(data: FrameData | null): Facts {
   const first = series[0]?.labels ?? {};
   const out: Facts = {
     labels: new Map(series.map((s) => [s.key, s.labels])),
+    shown: shownValues(series.map((s) => s.labels)),
     differ: new Set(
       [...names].filter((n) => series.some((s) => (s.labels[n] ?? '') !== (first[n] ?? ''))),
     ),
@@ -67,7 +69,7 @@ function around(name: string, labels: Labels): readonly [string, string] | null 
 }
 
 export function seriesDetail(data: FrameData | null, row: HoverRow): SeriesDetail {
-  const { labels: all, differ } = facts(data);
+  const { labels: all, differ, shown } = facts(data);
   const labels = all.get(row.key) ?? {};
   const names = Object.keys(labels).filter((n) => labels[n] !== '');
   // Without labels, or not a series (a heatmap's bucket): its name says it all.
@@ -80,7 +82,7 @@ export function seriesDetail(data: FrameData | null, row: HoverRow): SeriesDetai
     parts === null
       ? row.name
       : [parts[0], isMetricHead ? metric : '', parts[1]].filter((x) => x !== '').join(SEP);
-  const listed = inOrder(labels, isMetricHead ? names.filter((n) => n !== METRIC) : names);
+  const listed = inOrder(labels, isMetricHead ? names.filter((n) => n !== METRIC) : names, shown);
   const ofKind = (long: boolean, own: boolean): DetailLabel[] =>
     listed
       .filter((l) => l.isLong === long && isOwn(l.name) === own)

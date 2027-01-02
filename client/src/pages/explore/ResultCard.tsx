@@ -63,7 +63,7 @@ import type { BoardFilter } from '../../state/boardParams';
 import type { ExploreParams } from '../../state/exploreParams';
 import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
-import { usePhone } from '../../state/usePhone';
+import { useNarrow } from '../../state/usePhone';
 import type { AutoVis, VisKind, VisParam } from '../../vis/autovis';
 import { barAction, type BarContext } from '../../vis/barAction';
 import type { BarchartModel } from '../../vis/barchart';
@@ -84,8 +84,8 @@ import own from './prom/PromPage.module.css';
 const NO_FILTERS: readonly BoardFilter[] = Object.freeze([]);
 
 const TABLE_COLUMNS = ['last', 'mean', 'max'] as const;
-/** On a phone there is room for one number beside the name: that which the rows are sorted by, else the latest. */
-const phoneColumns = (sort: SortState | null): readonly ValueColumn[] => [
+/** In a narrow window there is room for one number beside the name: that which the rows are sorted by, else the latest. */
+const oneColumn = (sort: SortState | null): readonly ValueColumn[] => [
   TABLE_COLUMNS.find((c) => c === sort?.column) ?? 'last',
 ];
 const COLUMN_NAMES = {
@@ -233,7 +233,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && shown !== null;
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
-  const isPhone = usePhone();
+  const isNarrow = useNarrow();
   const { onRank, onView3d, queryOf } = p;
   const why = shown === null || p.vis === null ? null : noDataOf(p.vis, shown.result);
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
@@ -519,7 +519,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
                 ...COLUMN_NAMES,
                 series: tq('labels'),
               }}
-              columns={isPhone ? phoneColumns(p.sort) : TABLE_COLUMNS}
+              columns={isNarrow ? oneColumn(p.sort) : TABLE_COLUMNS}
               maxRows={TABLE_ROWS}
               selectPanelId={null}
               hovered={p.vis === 'heatmap' ? null : hovered}

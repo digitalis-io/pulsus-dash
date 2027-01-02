@@ -58,19 +58,19 @@ const go = async (p: Awaited<ReturnType<typeof open>>, fromMs: number, toMs: num
   });
 };
 
-it('on a phone the table has the one number that it is sorted by, Now at first', async () => {
-  let isPhone = true;
+it('in a narrow window the table has the one number that it is sorted by, Now at first', async () => {
+  let isNarrow = true;
   const heard = new Set<() => void>();
   vi.stubGlobal('matchMedia', (q: string) => ({
     get matches() {
-      return q === '(width < 480px)' && isPhone;
+      return q === '(width < 700px)' && isNarrow;
     },
     addEventListener: (_: string, f: () => void) => heard.add(f),
     removeEventListener: (_: string, f: () => void) => heard.delete(f),
   }));
   const wide = (on: boolean) => {
     act(() => {
-      isPhone = !on;
+      isNarrow = !on;
       for (const f of heard) f();
     });
   };
