@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.329-rc · 2027-01-02 |
+| **Version** | 1.330-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1238,7 +1238,7 @@ the merge train), nightly (release blocker).
 | `itest:area-share` | #877: With sign-in on, a move from Personal to Shared without the number of boards everyone would see, or with another, is refused with that number and writes nothing, also beside a board made in the folder; nothing is asked inside an area, nor before sign-in | PR | yes |
 | `unit:area-share` | #877: Undo, a chosen folder and a drop whose folder was shared meanwhile; the server's number in an open dialog, and no answer by a double click | PR | yes |
 | `unit:tree-areas` | #879: Shared and Personal as the first level: defaults, what is remembered, empty ones, keys, menu, the Folder field, the picker, the notice by `private`, the mark | PR | yes |
-| `unit:area-moves` | #879: The server's question and its sentences, no answer by a second Enter; Undo in both directions with slow reads, which asks what the move asks, with alert rules, moved on by someone else, its old folder gone; how long it stays | PR | yes |
+| `unit:area-moves` | #879: The server's question and its sentences, no answer by a second Enter; Undo in both directions with slow reads, which asks what the move asks, with alert rules, moved on by someone else, its old folder gone; how long it stays; what Undo or a drag asks has the focus | PR | yes |
 | `unit:privacy-words` | #879: No text claims privacy while the server doesn't, but for the notice that denies it | PR | yes |
 | `unit:personal-alerts` | #879: A personal board's missing overlays are no failure; an alert without a link, and after moving the board to Shared | PR | yes |
 | `e2e:area-rows` | #879: While the tree scrolls both areas are in sight; a focused or revealed row is never under one that stays; an area closed while its row stays | PR | yes |
@@ -1417,7 +1417,7 @@ the merge train), nightly (release blocker).
 | `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused` | #992: A whole sentence for every action, named and not; the exact change as each kind of diff has it: what is now, what was only where that is known, what is empty, times and pairs only where there are some, how much is left out; every place in every spec of the API by its right number or name; refused attempts, one and many, known, unknown and of others, their reasons and addresses | PR | yes |
 | `unit:audit-page`, `unit:audit-links` | #992: The list by day, older ones, each filter asked for once, a late answer, failed reads, a silence that is withheld, whose Personal area a thing is in beside what was changed, no permission, sign-in off, the export and its end; the ways in from a board, a rule, a user, an account and a token | PR | yes |
 | `unit:audit-keep` | #992, ENT-017: A shorter time is sent as sure only after it was told what goes, from when, how many and for how many days it comes back; asked anew for another choice and after a change by somebody else, and never done the other way round; lost, late and old answers; the way back after a reload and for others; no button without the permission, and a 403 | PR | yes |
-| `unit:change-dialog` | #877, #992: the dialog of one change: the pressed button keeps the focus while it is sent; a refusal gives it to its field, else to what is said, never to what can't be seen; a question is read once; the second press of a double click neither answers it nor closes the dialog, which stays as high as it was while it loads | PR | yes |
+| `unit:change-dialog` | #877, #992: the dialog of one change: the pressed button keeps the focus while it is sent; a refusal gives it to its field, else to what is said, never to what can't be seen, and stays in a field that somebody went into meanwhile, where it is news; a question is read once; the second press of a double click neither answers it nor closes the dialog, which stays as high as it was while it loads | PR | yes |
 | `unit:audit-check-page`, `unit:audit-check-text` | #992, ENT-017: The check of the log on its page: all parts once, one that began anew, stopped and gone on, a lost answer, another check in between; unbroken, entries to look at and each fault in the command's words; never "Unbroken" before the end, no last hash after a fault; a noted hash | PR | yes |
 | `e2e:audit` | #992, ENT-018: on the stub: by the keyboard from Admin to the exact change and to one thing; the saved file; a shorter time told, hidden and brought back; the log checked, stopped and compared with a noted hash; axe in both themes; nothing wider than the window, and no button under 24 px, at 390, 768, 1024, 1280 and 1440 px | PR | yes |
 | `e2e:audit-http` | #992, ENT-018: with the server and PostgreSQL, sign-in on: a board that a person makes and deletes and a program changes is found by each filter, and is in the export; a shorter time is told, done, seen in another window and brought back; the log is checked, and a noted hash found after more was written | PR | yes |
@@ -2559,3 +2559,4 @@ Meta-testing:
 | 1.327-rc | 2027-01-02 | §7.1 `unit:change-dialog` |
 | 1.328-rc | 2027-01-02 | §7.1 `itest:board-history-who` what a leaver had deleted |
 | 1.329-rc | 2027-01-02 | §7.1 `unit:change-dialog`, `e2e:board-history-http` a double click on a dialog that loads anew |
+| 1.330-rc | 2027-01-02 | §7.1 `unit:change-dialog`, `unit:area-moves` the focus on what is asked and refused |

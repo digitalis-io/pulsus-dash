@@ -157,6 +157,24 @@ describe('unit:change-dialog', () => {
     expect(screen.getByRole('alert')).not.toHaveAttribute('aria-live');
   });
 
+  it('who goes into a field while it is sent hears of the refusal there, and who goes on from there gets it', async () => {
+    const { user, refuse } = open();
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.click(await button('Save'));
+    await user.click(name);
+    await refuse({ text: 'Failed' });
+    expect(name).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed');
+    expect(screen.getByRole('alert')).not.toHaveAttribute('aria-live');
+    await user.keyboard('{Enter}');
+    act(() => {
+      screen.getByRole('button', { name: 'Cancel' }).focus();
+    });
+    await refuse({ text: 'Failed again' });
+    expect(screen.getByText('Failed again')).toHaveFocus();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('who sent it by Enter stays in the field, unless another one is refused', async () => {
     const { user, refuse } = open();
     const name = await screen.findByRole('textbox', { name: 'Name' });

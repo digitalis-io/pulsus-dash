@@ -4,7 +4,7 @@
  * dialogs are the Boards page's.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
 import { isApiError, PERSONAL_FOLDER, ROOT_FOLDER, type Board, type Folder } from '../../api/types';
@@ -250,6 +250,19 @@ function MoveDialog({
   );
   /** It said so to a press in this dialog. */
   const [again, setAgain] = useState(false);
+  /** An Undo or a drag opened it, to ask who may see it: that has the focus from the start, until another folder is chosen. */
+  const [opensWith, setOpensWith] = useState(
+    () =>
+      ask.asked === undefined &&
+      ask.to !== undefined &&
+      (ask.shares !== undefined || publishes(node, ask.to, model.private)),
+  );
+  const who = useRef<HTMLParagraphElement>(null);
+  const whoId = useId();
+  useLayoutEffect(() => {
+    if (opensWith) who.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as it opens, and never again
+  }, []);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -265,6 +278,7 @@ function MoveDialog({
     setAt(to === null ? null : chosen(to));
     setAsked(null);
     setAgain(false);
+    setOpensWith(false);
     setError('');
   };
   const to = at === null ? null : (parentAt(model, at.uid) ?? null);
@@ -365,10 +379,15 @@ function MoveDialog({
       {warns(p, to) && <NotPrivate />}
       {shows && (
         <p
+          ref={who}
+          id={whoId}
           role="status"
           className={cx(styles['body'])}
-          // The answer to a press: it gets the focus, as what goes wrong does, and is no news besides.
-          {...(again ? { tabIndex: -1, 'data-failure': '', 'aria-live': 'off' } : {})}
+          // What the dialog opens with, or the answer to a press, gets the focus, as what goes wrong does, and is no news besides.
+          {...(again || opensWith
+            ? { tabIndex: -1, 'aria-live': 'off', 'aria-labelledby': whoId }
+            : {})}
+          {...(again && error === '' ? { 'data-failure': '' } : {})}
         >
           {again ? `${tt('share.notYet')} ` : ''}
           {publishText(node, count)}

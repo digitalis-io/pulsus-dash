@@ -221,7 +221,7 @@ describe('unit:area-moves', () => {
     await noDialog();
     await user.click(undo());
     const d = await dialog('Move “Overview”');
-    expect(d).toHaveTextContent('Everyone in the organisation will see it.');
+    expect(within(d).getByText('Everyone in the organisation will see it.')).toHaveFocus();
     expect(await places(a, 'over')).toBe('personal');
     await user.click(within(d).getByRole('button', { name: 'Move' }));
     await noDialog();
@@ -435,7 +435,7 @@ describe('unit:area-share', () => {
     await a.updateFolder('demo', 'drafts', { parent: 'root', shares: 0 });
     await user.click(undo());
     const d = await dialog('Move “Mine”');
-    expect(d).toHaveTextContent('Everyone in the organisation will see it.');
+    expect(within(d).getByText('Everyone in the organisation will see it.')).toHaveFocus();
     expect(await areaIs(a, 'mine')).toBe('personal');
     await user.click(within(d).getByRole('button', { name: 'Move' }));
     await noDialog();
@@ -453,6 +453,11 @@ describe('unit:area-share', () => {
     expect(d).toHaveTextContent('“Drafts” is no longer in Personal');
     await user.click(within(d).getByRole('treeitem', { name: 'Drafts' }));
     expect(d).toHaveTextContent('Everyone in the organisation will see it.');
+    // Who chooses it here stays where they are, and hears it as news.
+    expect(within(d).getByRole('treeitem', { name: 'Drafts' })).toHaveFocus();
+    expect(within(d).getByText('Everyone in the organisation will see it.')).not.toHaveAttribute(
+      'aria-live',
+    );
   });
 
   it('with an old tree the server asks; its number stands, and a double click answers nothing', async () => {

@@ -112,15 +112,15 @@ export function ChangeDialog({
     if (question !== null && isAnswer) line.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the press itself asks nothing
   }, [question]);
-  /** It was sent by the button, not by Enter in a field that keeps the focus. */
-  const [byButton, setByButton] = useState(false);
+  /** Nobody is in a field, which would keep the focus: neither was it sent by Enter in one, nor has anybody gone into one since. */
+  const [isOutside, setOutside] = useState(false);
   /** How often it was refused. */
   const [refusals, setRefusals] = useState(0);
   useLayoutEffect(() => {
     if (refusals === 0) return;
     // Once this render is done: a field that gets the focus renders anew itself.
     queueMicrotask(() => {
-      setByButton(false);
+      setOutside(false);
       toRefusal(line.current);
     });
   }, [refusals]);
@@ -140,7 +140,7 @@ export function ChangeDialog({
     setPressed(button);
     setHeight(form.current?.offsetHeight);
     setAnswer(true);
-    setByButton(!(document.activeElement instanceof HTMLInputElement));
+    setOutside(!(document.activeElement instanceof HTMLInputElement));
     // Who has closed the dialog meanwhile isn't told here.
     send().then(
       () => {
@@ -180,6 +180,9 @@ export function ChangeDialog({
         role="presentation"
         className={cx(styles['form'])}
         onKeyDownCapture={onKeyDown}
+        onFocusCapture={(e) => {
+          if (sent.current) setOutside(!(e.target instanceof HTMLInputElement));
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           go();
@@ -206,7 +209,7 @@ export function ChangeDialog({
             </p>
           ))}
         </div>
-        <GetsFocus value={byButton}>{children}</GetsFocus>
+        <GetsFocus value={isOutside}>{children}</GetsFocus>
         <div className={cx(styles['actions'])}>
           <Button onPress={onClose}>{tt('cancel')}</Button>
           <Button
