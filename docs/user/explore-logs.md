@@ -193,7 +193,7 @@ The **Log lines** card lists the lines, **newest first** by default.
 
 - **Colours** tell the parts of a line apart: names, values, numbers and words of an error. The edge of a row has the colour of its level, and errors and warnings are tinted.
 
-- **On a phone** the order and **Wrap lines** are in **Display**, the sliders button. A line shows its level and time (with the day when the range is longer than one), and two
+- **On a phone** the order and **Wrap lines** are in **Display**, the sliders button. A line shows its level, its time if its text has none (with the day when the range is longer than one), and two
   rows of its text; with **Wrap lines** all of it. A pattern has two rows of its own under its numbers, and **Baseline** and **Sort** are in **Display** too.
 - **Order**: **Newest first** or **Oldest first**. Changing it runs the query again in that order.
 - **Wrap lines** wraps long lines onto several rows. It changes nothing that is loaded.
@@ -227,7 +227,7 @@ The **Log lines** card lists the lines, **newest first** by default.
   shows at most 100 rows and scrolls inside itself beyond that; with **Wrap lines** on, each row
   wraps too. **Filter lines**, the fields tree and the Inspector still use the line as written.
 - **Dedupe** (in **Display**) folds runs of the same line, one after another, into one row with a
-  count such as **×12** after its time. **Exact** folds lines that are exactly the same;
+  count such as **×12** before its text. **Exact** folds lines that are exactly the same;
   **Numbers** also folds lines that differ only in their numbers (`took 12ms` and `took 15ms`);
   **Signature** folds lines that differ only in their words and numbers, keeping the punctuation
   (`user=alice logged in` and `user=bob logged in`). **Off** shows every line. Only neighbouring
@@ -247,10 +247,23 @@ The **Log lines** card lists the lines, **newest first** by default.
   together and repeated context lines fold together, but a match never folds into a context line.
   Clearing the filter (**×** or **Escape**) sets Context lines back to **None**. Context lines are
   not kept in the address.
-- Each line starts with a coloured bar and a three-letter level glyph, then the time and the
-  line. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
+- Each line starts with a coloured bar and a three-letter level glyph, then the line as it
+  was written. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the
   glyph.
+- **Time.** A line that begins with its own time shows that one alone, exactly as written: it is not put into your time zone,
+  so beside lines without one it can be in another. Any other line has the time it was stored with in front, in your time
+  zone. An opened line has the stored time in the Inspector, also when the list doesn't show it.
+  - A time counts at the very start or after a level, a thread in brackets, a process or the address of an access log
+    (`2026-01-01T12:00:00Z …`, `INFO  [main] 2026-01-01 12:00:00 …`, `Jan  1 12:00:00 …`, `10.0.0.7 - - [01/Jan/2026:12:00:00 +0000] "GET …`),
+    and in a time field among the first of a JSON or logfmt line (`{"time":"…"`, `level=info ts=…`).
+  - It has to be in sight: within the first 60 letters, and in a narrow list, such as a board's panel, within the part of
+    the line that fits beside its labels. A list that is made wider or narrower follows.
+  - It has to be the stored time, to half a minute, in some time zone. Otherwise it is something else, such as how long a
+    step took or when a certificate ends, and both show. By chance such a time can still fit, about one in fifteen: then the
+    row shows that one alone, and the Inspector has the stored time.
+  - A time without its day (`12:00:00 INFO …`) is enough in a time range of a day at most. In a longer one the stored time
+    stays in front, which has the day.
 - **Expanding a line.** A line that is JSON (an object or an array) or logfmt (`key=value` pairs,
   such as `level=info msg="cache refresh" took=3.20ms`) has a **›** after its level glyph. Press it
   to show the line's fields under it, one per row; press it again to hide them. It never opens the
