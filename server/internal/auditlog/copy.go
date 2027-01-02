@@ -1,10 +1,12 @@
 package auditlog
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -42,6 +44,7 @@ const (
 	copyAhead   = time.Minute      // an entry may be so far ahead of the database's clock and keep its time
 	copyCounted = 100_000          // entries that were too old are counted up to here
 	copyQuiet   = time.Hour        // how long the same isn't said again
+	copyTried   = 10               // entries tried one by one after one that is refused
 )
 
 // errCopyPolicy: what the policy masks would be missing in the copy for good.
@@ -57,7 +60,7 @@ type Copier struct {
 	part               copyLimits
 	entries, requests  *prometheus.CounterVec
 	started            bool
-	most               int // lines of a request, since one was too large; 0: no such
+	size               int // bytes of the lines of a request, since one was too large; 0: no such
 	failing            bool
 	saidWait, saidTime time.Time
 
@@ -158,7 +161,7 @@ func (c *Copier) round(ctx context.Context) time.Duration {
 		c.log.InfoContext(ctx, "audit_copy_sent", "help", "the copy of the audit log goes on")
 	}
 	if st.Oldest.IsZero() {
-		c.most = 0
+		c.size = 0
 	}
 	if st.Oldest.IsZero() || st.Busy {
 		return c.part.every
@@ -270,18 +273,22 @@ func (c *Copier) batch(ctx context.Context, claim uuid.UUID, cur store.AuditCopy
 	if len(lines) == 0 {
 		return c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error { return tx.ReleaseAuditCopy(ctx, claim) })
 	}
-	n, size := 0, 0
-	for n < len(lines) && (n == 0 || size+len(lines[n].body) <= c.part.body && (c.most == 0 || n < c.most)) {
-		size += len(lines[n].body)
-		n++
-	}
+	n := fitting(lines, min(c.part.body, cmp.Or(c.size, c.part.body)))
 	for {
 		err = c.send(ctx, claim, lines[:n])
-		if !errors.Is(err, otlplogs.Refused{Status: 413}) || n == 1 {
+		var refused otlplogs.Refused
+		if !errors.As(err, &refused) {
 			break
 		}
-		n /= 2
-		c.most = n
+		if n == 1 {
+			return c.pass(ctx, claim, lines, err)
+		}
+		if refused.Status != http.StatusRequestEntityTooLarge {
+			n /= 2
+			continue
+		}
+		c.size = bytesOf(lines[:n]) / 2 // also for the next ones
+		n = min(n-1, fitting(lines, c.size))
 	}
 	var partly otlplogs.Partly
 	if err != nil && !errors.As(err, &partly) {
@@ -290,12 +297,72 @@ func (c *Copier) batch(ctx context.Context, claim uuid.UUID, cur store.AuditCopy
 	first, last := lines[0], lines[n-1]
 	c.entries.WithLabelValues("sent").Add(float64(n - partly.Rejected))
 	if partly.Rejected > 0 {
-		c.skipped(ctx, partly.Rejected, "refused", first.at, last.at, "first_id", first.at.UnixMicro(), "last_id", last.at.UnixMicro())
+		c.skipped(ctx, partly.Rejected, "refused", first.at, last.at, "first_id", entryID(first.at), "last_id", entryID(last.at))
 	}
 	// The claim runs on for the pace, which so holds for all servers.
 	return c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		return tx.AdvanceAuditCopy(ctx, claim, last.at, last.id, partly.Rejected, c.part.pace)
 	})
+}
+
+// pass gets past the first line, which is refused alone. Those after it are tried in order, one by one: once one is taken it was for the lines before that one, and those that are refused again are
+// skipped. If none is, it may be the source, or what is in front of it, and nothing is skipped; nor is the newest line of the log before there is another.
+func (c *Copier) pass(ctx context.Context, claim uuid.UUID, lines []entryLine, refusal error) error {
+	for i := 1; i <= copyTried; i++ {
+		if i == len(lines) { // large changes are read one at a time
+			more, err := c.read(ctx, lines[i-1].at)
+			if err != nil {
+				return err
+			}
+			if lines = append(lines, more...); i == len(lines) {
+				break
+			}
+		}
+		var refused otlplogs.Refused
+		switch err := c.send(ctx, claim, lines[i:i+1]); {
+		case errors.As(err, &refused):
+			continue
+		case err != nil:
+			return err
+		}
+		c.size = 0 // a line that is too large by itself says nothing of the others
+		// Once more, in case the source has only just come to its senses.
+		ids, sent := []string{}, 1
+		for j, l := range lines[:i] {
+			if c.send(ctx, claim, lines[j:j+1]) == nil {
+				sent++
+			} else {
+				ids = append(ids, entryID(l.at))
+			}
+		}
+		if err := c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+			return tx.AdvanceAuditCopy(ctx, claim, lines[i].at, lines[i].id, len(ids), c.part.pace)
+		}); err != nil {
+			return err
+		}
+		c.entries.WithLabelValues("sent").Add(float64(sent))
+		if len(ids) > 0 {
+			c.skipped(ctx, len(ids), "refused", lines[0].at, lines[i-1].at, "ids", ids, "error", refusal.Error())
+		}
+		return nil
+	}
+	return refusal
+}
+
+// fitting is how many of the lines have at most so many bytes, and at least 1.
+func fitting(lines []entryLine, bytes int) int {
+	n := 1
+	for size := len(lines[0].body); n < len(lines) && size+len(lines[n].body) <= bytes; n++ {
+		size += len(lines[n].body)
+	}
+	return n
+}
+
+func bytesOf(lines []entryLine) (n int) {
+	for _, l := range lines {
+		n += len(l.body)
+	}
+	return n
 }
 
 // skipped counts entries that are never sent, and says so.

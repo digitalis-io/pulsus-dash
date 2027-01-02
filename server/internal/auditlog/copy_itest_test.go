@@ -477,7 +477,9 @@ func TestAuditCopyPartly(t *testing.T) {
 
 		// Of one line alone, and of all of them, nothing can be said but that the source won't have them: they wait.
 		for _, a := range []pulsusfake.LogsAnswer{{Status: 413}, {Rejected: 4}} {
-			next(func(n int) pulsusfake.LogsAnswer { a.Rejected = min(a.Rejected, n); return a })
+			next(func(n int) pulsusfake.LogsAnswer {
+				return pulsusfake.LogsAnswer{Status: a.Status, Rejected: min(a.Rejected, n)}
+			})
 			e.many(4, time.Now(), time.Microsecond)
 			lines := len(e.src.Lines())
 			e.until("it waits", func() bool { return e.cursor("failures") >= "2" })
@@ -617,18 +619,36 @@ func TestAuditCopyPoisonLarge(t *testing.T) {
 	copyClusters(t, func(t *testing.T, e *copyEnv) {
 		first := e.copier(time.Hour)
 		first.stop()
+		bad := e.write(1, time.Now())
 		e.write(1, time.Now())
-		e.write(1, time.Now())
-		e.src.Answer = func(n int, _ []pulsusfake.LogLine) pulsusfake.LogsAnswer {
-			if n == 1 {
+		e.src.Answer = func(_ int, lines []pulsusfake.LogLine) pulsusfake.LogsAnswer {
+			if strings.Contains(lines[0].Body, strconv.FormatInt(bad.UnixMicro(), 10)) {
 				return pulsusfake.LogsAnswer{Status: 400}
 			}
 			return pulsusfake.LogsAnswer{}
 		}
-		e.copier(time.Hour, func(p *copyLimits) { p.diffs = 1 }) // each is too large to be read with another
+		c := e.copier(time.Hour, func(p *copyLimits) { p.diffs = 1 }) // each is too large to be read with another
 		e.until("it is skipped", func() bool { return e.cursor("skipped") == "1" })
 		if lines, _ := e.got(); len(lines) != 1 {
 			t.Errorf("%d lines", len(lines))
+		}
+		c.stop()
+
+		// A source that refused everything and takes lines again while they are tried loses none.
+		e.write(0, time.Now())
+		e.write(0, time.Now())
+		asked := len(e.src.Heads())
+		e.src.Answer = func(n int, _ []pulsusfake.LogLine) pulsusfake.LogsAnswer {
+			if n <= asked+2 { // both, and the first
+				return pulsusfake.LogsAnswer{Status: 400}
+			}
+			return pulsusfake.LogsAnswer{}
+		}
+		e.copier(time.Hour)
+		e.until("both are sent", e.has(3))
+		e.until("the mark is at the end", func() bool { return e.cursor("last_at = (SELECT max(at) FROM audit_events)") == "true" })
+		if lines, times := e.got(); len(lines) != 3 || len(times) != 3 || e.cursor("skipped") != "1" {
+			t.Errorf("%d lines of %d entries, %s skipped", len(lines), len(times), e.cursor("skipped"))
 		}
 	})
 }

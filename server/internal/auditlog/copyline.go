@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -46,6 +47,9 @@ const (
 	copyFactBytes = 4 << 10
 )
 
+// entryID is an entry's id, as in the API.
+func entryID(at time.Time) string { return strconv.FormatInt(at.UnixMicro(), 10) }
+
 // copyTime is the time of an entry, with all that is stored of it.
 const copyTime = "2006-01-02T15:04:05.000000Z"
 
@@ -57,7 +61,7 @@ func copyLine(v core.AuditView, org core.OrgID, hash []byte) (string, error) {
 		}
 		return u.String()
 	}
-	l := copied{ID: strconv.FormatInt(v.At.UnixMicro(), 10), At: v.At.UTC().Format(copyTime), Org: org.String(), Action: v.Action, Change: v.Change, Who: v.Actor.Name, WhoKind: v.Actor.Kind, WhoID: id(v.Actor.ID),
+	l := copied{ID: entryID(v.At), At: v.At.UTC().Format(copyTime), Org: org.String(), Action: v.Action, Change: v.Change, Who: v.Actor.Name, WhoKind: v.Actor.Kind, WhoID: id(v.Actor.ID),
 		Token: v.Actor.TokenName, TokenID: id(v.Actor.Token), Kind: v.ResourceKind, Name: v.Name, Resource: v.ResourceID, Subject: id(v.Subject), Version: v.Version, Values: v.Values, HasDiff: v.HasDiff,
 		RequestID: v.RequestID, Hash: hex.EncodeToString(hash)}
 	if l.Who == "" && (v.Actor.Kind == core.ActorLocal || v.Actor.Kind == core.ActorSystem) {
