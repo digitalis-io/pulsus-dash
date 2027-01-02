@@ -98,6 +98,7 @@
 | [0104](0104-what-changed-in-a-board-is-worked-out-at-the-save.md) | What changed in a board is worked out once, at the save, and kept as facts beside the version | Proposed |
 | [0105](0105-one-frame-for-the-query-pages.md) | One frame of four columns for metrics, logs and traces; the text is the only model, and no language lies between the three | Proposed |
 | [0106](0106-the-audit-log-tells-everything-to-administrators.md) | The audit log tells every action in full to administrators, in Personal areas too; reading it opens nothing | Proposed |
+| [0107](0107-the-audit-log-goes-out-as-lines.md) | The audit log goes out as lines in the server's log or a file, which the machine's collector takes; the server sends nothing itself; amends 0012 | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

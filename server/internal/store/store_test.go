@@ -88,8 +88,8 @@ func TestMigrationFiles(t *testing.T) {
 			t.Errorf("%s has a -- +goose Down section (T11-012)", e.Name())
 		}
 	}
-	if got := SchemaLatest(); got != 59 {
-		t.Errorf("SchemaLatest() = %d, want 59", got)
+	if got := SchemaLatest(); got != 60 {
+		t.Errorf("SchemaLatest() = %d, want 60", got)
 	}
 }
 

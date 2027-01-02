@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.60-rc · 2027-01-01 |
+| **Version** | 1.61-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -43,7 +43,7 @@ services. The product specification pushes several hard requirements onto that p
 - **One deployment fronts several PulsusDB clusters and tenants** (ENT-027).
 - **Dash-derived state lives in PostgreSQL**, never in PulsusDB (decision D2,
   [ADR-0012](../adr/0012-derived-state-in-postgres.md)). Dash writes to PulsusDB only its own
-  self-telemetry and, when configured, the audit export.
+  self-telemetry.
 
 This document fixes the crate layout, the process roles, the PulsusDB client, caching, scaling,
 tenancy, backpressure, self-observability, configuration, the authentication plumbing (M-UI6, D12),
@@ -82,7 +82,7 @@ and the external API surface. Two components get their own documents: the scene 
 | Requirement | Satisfied by (§) | Verification (T05 gate) |
 |---|---|---|
 | [PRN-012](../product/01-vision-and-principles.md#prn-012--observability-signals-only-not-general-bi) | §4.3, §4.13, T06-025 | `itest:datasource-types`: the datasource API accepts only `pulsusdb` (and, once enabled, `prometheus-api` read-only); any other type is refused with `invalid` |
-| [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.8, §6, T06-017, T06-016 | `itest:no-pulsusdb-writes`: full storyboard run against seeded PulsusDB with an ingest proxy; the only writes observed are self-telemetry to the self tenant and the configured audit export |
+| [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.8, §6, T06-017, T06-016 | `itest:no-pulsusdb-writes`: full storyboard run against seeded PulsusDB with an ingest proxy; the only writes observed are self-telemetry to the self tenant |
 | [AUD-041](../product/01a-audiences-and-perspectives.md#aud-041--show-data-trust) | §4.3 (Completeness, data age) | `itest:completeness-trailer`: seeded `truncated=true` and gapped responses produce a trailer with `truncated`, `data_age_ms` and gap ranges, forwarded to the viewport |
 | [VIZ-027](../product/05-visualisation-catalogue.md#viz-027--coverage-meter-on-every-viewport) | §4.3 (Completeness) | `itest:completeness-trailer` (as above), plus `itest:422-narrow-hint` |
 | [PRF-026](../product/09-performance-contract.md#prf-026--show-cached-marked-stale) | §4.4 (tile keys shared with IndexedDB) | `prop:resultkey-tiles`: browser and BFF derive identical tile boundaries for the same query; `e2e:reopen-cached-hatched` (T04 co-owns) |
@@ -193,8 +193,8 @@ produce for display (anomaly index, pyramids) are filtered by the viewer's scope
                                ▼                             │ HTTP/2 + bincode, §5.4)       ▼
                         PulsusDB clusters ◄──────────────────┼──── role=worker ×M ─── dash-jobs leases
                          (reads; writes only                 │      catalogue refresh, change feed, anomaly
-                          self-telemetry +                   │      sweep, baselines, fallback pyramid builder
-                          optional audit export)             │
+                          self-telemetry)                    │      sweep, baselines, fallback pyramid builder
+                                                             │
                                ├──── role=evaluator ×K ──────┤      (one fenced leader + standbys, T16)
                                ├──── role=notifier ×J ───────┤      (delivery queue in Postgres, T16)
                                └──── role=ai ×A ─────────────┘      (RCA stage 1/2 runs, model calls, T15 (draft))
@@ -585,7 +585,7 @@ CREATE TABLE members (instance uuid PRIMARY KEY, name text NOT NULL, roles text[
 - **Singleton jobs per tenant:** catalogue refresh (60 s), change-feed sweep (60 s), anomaly sweep
   (30 s; scores written to Postgres at 5-minute resolution, ADR-0012), fallback pyramid builder (per
   level cadence, only while R4 is absent; tiles to Postgres, T07 §4.12), baseline recompute (hourly),
-  RCA stage-1 kick-off (event-driven from T16 transitions), audit export.
+  RCA stage-1 kick-off (event-driven from T16 transitions).
 
 #### T06-015 — Leases with fencing tokens
 **MUST** — Singleton and sharded jobs MUST hold a Postgres lease. Every side-effecting write a job
@@ -654,9 +654,9 @@ wiring).
   (ALR-084, T16) and served back through the virtual sources (T07 §4.11). The draft's OTLP write-back
   into the customer tenant is removed (D2).
 
-#### T06-017 — Dash writes to PulsusDB only self-telemetry and the audit export
-**MUST** — The only write requests Dash sends to PulsusDB MUST be (a) its self-telemetry, to the
-self tenant, and (b) the audit export when an operator configures PulsusDB as its target. Alert
+#### T06-017 — Dash writes to PulsusDB only self-telemetry
+**MUST** — The only write requests Dash sends to PulsusDB MUST be its self-telemetry, to the
+self tenant; the audit log goes out as lines that a collector takes ([ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md)). Alert
 history, alert state, baselines, anomaly scores, change events and fallback pyramids MUST NOT be
 written to PulsusDB (ADR-0012). No feature other than self-telemetry MAY depend on PulsusDB ingest
 being enabled; alerting in particular MUST work when ingest rejects Dash's writes (ALR-087).
@@ -693,7 +693,6 @@ pub struct DashConfig {
     pub cache: CacheConfig { l1_bytes: u64 /*512 MiB*/, tile_points: u32 /*1024*/ },
     pub limits: LimitsConfig,                     // §4.10 defaults; per-tenant overrides in Postgres
     pub telemetry: TelemetryConfig { self_org_id: String, sample: f32, otlp_endpoint: Option<Url> },
-    pub audit_export: Option<AuditExportConfig>,  // OTLP target: PulsusDB tenant or SIEM collector
     pub ai: AiConfig,                             // T15 (draft)
     pub auth: AuthConfig,                         // §4.11; T10 (draft)
 }
@@ -1054,7 +1053,7 @@ clusters are supported for one minor version ([T19](T19-deployment.md)).
   [T05](T05-testing-and-performance.md)), one per client method (`itest:pulsusdb-contract`). Golden
   JSON→Arrow conversions use PulsusDB's own fixtures where possible.
 - **No writes:** an ingest-recording proxy in front of PulsusDB during the storyboard and alerting
-  suites asserts that the only writes are self-telemetry and the configured audit export
+  suites asserts that the only writes are self-telemetry
   (`itest:no-pulsusdb-writes`, `itest:alerting-no-ingest`).
 - **Fault injection:** `toxiproxy` between Dash and PulsusDB (latency, resets, 503 bursts) checks the
   retry budget, the limiter and degradation. Postgres failover is checked with Patroni nightly.
@@ -1080,7 +1079,7 @@ clusters are supported for one minor version ([T19](T19-deployment.md)).
 | M-UI6 | OIDC auth with built-in roles and sessions (D12); per-tenant quotas UI, data-access audit, audit export, SAML/SCIM (T10 (draft)), multi-cluster fairness tuning |
 
 Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_arrow_accept`
-(switched on per cluster when R1 ships), `audit_export`.
+(switched on per cluster when R1 ships).
 
 ## 12. Alternatives considered
 
@@ -1171,3 +1170,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.58-rc | 2027-01-01 | §5.1: attributes of traces and their values in the lists of any size (T07-041) |
 | 1.59-rc | 2027-01-01 | #992: T06-023 what the audit log has of refusals |
 | 1.60-rc | 2027-01-01 | #60: §4.11 the third wrong password holds an account and address back ([ADR-0089](../adr/0089-local-users-beside-oidc.md) item 4) |
+| 1.61-rc | 2027-01-02 | §4.9 no `audit_export`: the audit log goes out as lines, `log.audit`, and T06-017 has no exception for it (ADR-0107) |

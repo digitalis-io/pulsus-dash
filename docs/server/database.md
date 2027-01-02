@@ -1639,6 +1639,20 @@ How long an organisation keeps its [audit log](retention.md#the-audit-log) (ENT-
 
 It takes a lock on `audit_events`, `audit_chain_heads`, `retention_policies` and `install_state` together, which every transaction reads. It tries for 1.2 s at a time and lets the others pass in between, for about 50 s; if it gets none, `migrate` fails and has changed nothing.
 
+## Schema (migration 60)
+
+How far the [lines of the audit log](../operations/audit-lines.md) are (ENT-019). Additive: one table, which stays empty while `log.audit` is off.
+
+| Column of `audit_line_cursors` | What it is |
+|---|---|
+| `org_id` | The key |
+| `last_at` | Every entry up to this time has its line, or is from before the lines began; `-infinity` if the log was empty then |
+| `claim`, `claim_until` | The server that writes the next lines, and until when the others leave them to it |
+
+- `pulsus_app` may read, insert and update, not delete.
+- A server of the release before doesn't know the table. What it writes into the log gets its lines from those beside it (`TestAuditLinesOldBinary`).
+- There is no Down section; the reverse drops the table. The lines then begin anew at the head of the log.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

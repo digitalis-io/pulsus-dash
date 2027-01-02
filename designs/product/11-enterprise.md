@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2027-01-02 |
+| **Version** | 1.14-rc · 2027-01-02 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -271,12 +271,11 @@ only Sam's silences are listed.
 #### ENT-019 — SIEM export
 **MUST** · M-UI6 · Admin
 
-The audit log MUST be exportable to a SIEM over syslog or OTLP logs. The OTLP sink MAY be a PulsusDB
-tenant chosen by the operator; this is the only product data, besides Dash's self-telemetry, that
-Dash writes to PulsusDB, and only when configured.
+An operator MUST be able to get the audit log to a SIEM, a PulsusDB or any other store of logs, through the log collector of the machine: the server writes each entry as one line, into its own log or a file, and MUST NOT send it anywhere itself
+([ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md), [guide](../../docs/operations/audit-lines.md)). It MUST be off unless configured, as the lines have names and network addresses, also of what is in Personal areas, and the short facts of a board's changes; exact changes stay in PostgreSQL.
+No change MUST ever wait for a line or fail by it, every entry from the start on MUST get its line, and a line that comes twice MUST be known by the entry's id.
 
-*Acceptance:* Given an OTLP export sink configured, when an audit event is written, then it arrives at
-the sink; with no sink configured, Dash writes no audit data to PulsusDB.
+*Acceptance:* Given the lines are turned on, when an audit event is written, then its line is in the server's log or the file; when they are off, no line is written anywhere.
 
 ## 6. What lives in PostgreSQL
 
@@ -475,6 +474,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.11-rc | 2027-01-01 | #992: ENT-018 how long the log is kept |
 | 1.12-rc | 2027-01-01 | #992: ENT-018 the check of the log |
 | 1.13-rc | 2027-01-02 | ENT-018 administrators see every action in full, of Personal areas too (ADR-0106) |
+| 1.14-rc | 2027-01-02 | ENT-019 the server writes the audit log as lines for the collector of the machine, and sends nothing itself (ADR-0107) |
 
 ## Resolved during formalisation
 
@@ -483,7 +483,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
    PulsusDB. Both removed: history is time-partitioned in Postgres with 13-month retention (Table 6.1,
    6.2, ENT-020); large artefacts go to optional object storage (ENT-021).
 2. **SIEM export.** "OTLP logs → PulsusDB itself" kept only as an operator-configured sink, the
-   permitted exception to D2 (ENT-019).
+   permitted exception to D2 (ENT-019); not needed since ADR-0107.
 3. **Metrics data scopes (O1).** Stated as the outcome requirement (ENT-006) plus option B behaviour
    (ENT-007), marked pending.
 4. **"Request access" target.** The draft said it "notifies the owning team" without saying who
