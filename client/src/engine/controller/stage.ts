@@ -82,3 +82,9 @@ export interface ControllerDeps {
   /** `brush`, `commit`, `select` and `hover` go out through it. */
   emit: Emit;
 }
+
+/** The time camera's: a geomap's has no hover of a pointer that rests. */
+export interface FrameDeps extends ControllerDeps {
+  /** The point of the canvas where the mouse rests; null: not on it, or under something else. */
+  pointerOn(canvas: HTMLCanvasElement): Point | null;
+}

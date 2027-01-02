@@ -14,6 +14,7 @@ export const DEVICE_KEYS = [
   'pulsus-dash.queryFolds',
   'pulsus-dash.queryWidth',
   'pulsus-dash.traceBox',
+  'pulsus-dash.pointer',
 ] as const;
 
 /** Whose the keys below are. In both storages, since each tab has a `sessionStorage` of its own. */

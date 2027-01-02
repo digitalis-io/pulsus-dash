@@ -63,7 +63,8 @@ import type {
   VisSpec,
 } from '../api';
 import { FrameController } from '../controller/controller';
-import type { BarHooks, Point, Stage, StageModel } from '../controller/stage';
+import type { BarHooks, FrameDeps, Point, Stage, StageModel } from '../controller/stage';
+import { pointerOn } from '../pointerRest';
 import { BarInput } from './barInput';
 import { BarMotion } from './barMotion';
 import { BAR_FONT } from './layout';
@@ -132,6 +133,8 @@ export interface Canvas2DOptions {
   clearTimer?: (id: number) => void;
   /** Default: one `windowWheelLatch(globalThis)` per page, created at the first `createFrame`. */
   wheelLatch?: WheelLatch;
+  /** Where the mouse rests over the canvas; default the page's (`pointerRest.ts`). */
+  pointerOn?: FrameDeps['pointerOn'];
   /** The geomap scene module (plan #234 Part 2 §3.1); default `loadGeoModule`. */
   loadGeo?: () => Promise<GeoModule>;
   /**
@@ -196,6 +199,7 @@ interface Resolved {
   setTimer: (cb: () => void, ms: number) => number;
   clearTimer: (id: number) => void;
   wheelLatch: WheelLatch;
+  pointerOn: FrameDeps['pointerOn'];
   loadGeo: () => Promise<GeoModule>;
   media: (query: string) => boolean;
   /** `media` was given (tests): motion follows it alone. */
@@ -249,6 +253,7 @@ export class Canvas2DEngine implements ChartEngine {
           clearTimeout(id);
         }),
       wheelLatch: o.wheelLatch ?? defaultLatch(),
+      pointerOn: o.pointerOn ?? pointerOn,
       loadGeo: o.loadGeo ?? loadGeoModule,
       media: o.media ?? pageMedia,
       ownMedia: o.media !== undefined,
@@ -515,6 +520,7 @@ class Canvas2DFrame implements ChartFrame {
         setTimer: r.setTimer,
         clearTimer: r.clearTimer,
         wheelLatch: r.wheelLatch,
+        pointerOn: r.pointerOn,
         emit: this.emit.bind(this),
       },
       hooks,

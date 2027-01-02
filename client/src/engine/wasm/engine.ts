@@ -338,7 +338,9 @@ function showStatus(s: number, mode: 'mt' | 'st', adapter?: string): void {
 async function nameAdapter(d: DOMStringMap): Promise<void> {
   const gpu = (navigator as { gpu?: GPU }).gpu;
   const a = await gpu?.requestAdapter().catch(() => null);
-  const name = [a?.info.vendor, a?.info.architecture].filter((x) => x).join(' ');
+  // Older browsers have no `info`.
+  const info = a?.info;
+  const name = [info?.vendor, info?.architecture].filter((x) => x).join(' ');
   // Unless another tier has come meanwhile.
   if (d['dashStatus'] === '1' && d['dashAdapter'] === '') d['dashAdapter'] = name;
 }

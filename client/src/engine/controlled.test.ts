@@ -228,9 +228,11 @@ describe('ControlledFrame (plan #68 C2a2)', () => {
         pointer(canvas, type, 320, 108);
         expect(at(inner)).toEqual(P);
         f.setView('3d', 'cut');
+        vi.advanceTimersByTime(1_000);
         expect(canvas.dataset['zone']).toBeUndefined();
         pointer(canvas, 'pointerleave', -10, -10);
         f.setView('2d', 'cut');
+        vi.advanceTimersByTime(1_000);
         f.setTheme('light');
         inner.show({ ...S1 });
         expect(at(inner), type).toEqual({ kind: 'none' });

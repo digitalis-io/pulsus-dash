@@ -67,6 +67,7 @@ import { lineAutoDomain } from './canvas2d/draw';
 import { REVEAL_ARM_MS, sameKeys, sameSeries } from './controller/morph';
 import { FrameController } from './controller/controller';
 import { ViewController, type ViewClock } from './controller/view';
+import { pointerOn } from './pointerRest';
 import { windowZone } from './zones';
 
 /** A pointer that moves less than this between down and up is a click, CSS px. */
@@ -82,7 +83,7 @@ const PAN_KEYS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
-import type { ControllerDeps, Stage } from './controller/stage';
+import type { FrameDeps, Stage } from './controller/stage';
 import type { EngineFrame } from './wasm/frame';
 import { sameButColours } from './specSeries';
 // Reduced motion (VL-016 as amended): the Motion preference over the system setting; the morph cuts.
@@ -146,7 +147,7 @@ export class ControlledFrame implements ChartFrame {
     canvas: HTMLCanvasElement,
     init: FrameInit,
     private readonly inner: EngineFrame,
-    deps: Partial<Omit<ControllerDeps, 'emit'>> & {
+    deps: Partial<Omit<FrameDeps, 'emit'>> & {
       defer?: (cb: () => void) => void;
       requestFrame?: (cb: () => void) => number;
       cancelFrame?: (id: number) => void;
@@ -227,6 +228,7 @@ export class ControlledFrame implements ChartFrame {
         setTimer: this.setTimer,
         clearTimer: this.clearTimer,
         wheelLatch: deps.wheelLatch ?? defaultLatch(),
+        pointerOn: deps.pointerOn ?? pointerOn,
         emit: (e, ev) => {
           this.emit(e, ev);
         },

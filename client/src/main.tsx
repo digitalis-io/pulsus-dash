@@ -19,6 +19,7 @@ import {
   resolveTheme,
   safeStorage,
 } from './theme/theme';
+import { followPointer } from './engine/pointerRest';
 import { installMotion } from './theme/motion';
 import { installPatterns } from './theme/chartPatterns';
 import { applyPlatform } from './theme/platform';
@@ -33,6 +34,8 @@ installMotion();
 // The "Patterns on charts" preference (T21-003 as amended 2026-11-30): data-patterns before the
 // first render; forced colours or more contrast turn patterns on.
 installPatterns();
+// Where the mouse is, for charts that are drawn under it while it rests.
+followPointer();
 
 // The platform UI face (VL-010, ADR-0035): on a failure the root keeps Inter.
 try {
