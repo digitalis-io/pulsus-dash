@@ -186,7 +186,12 @@ type Bootstrap struct {
 type Log struct {
 	Level  string `yaml:"level"`
 	Format string `yaml:"format"`
+	// Audit is where the audit log goes as lines (ENT-019): nowhere if "", LogStream, or the absolute path of a file.
+	Audit string `yaml:"audit"`
 }
+
+// LogStream is the server's own log, for Log.Audit.
+const LogStream = "stream"
 
 // SelfTelemetry is what the server tells of itself to a PulsusDB (T19-011): where it goes, and what.
 type SelfTelemetry struct {

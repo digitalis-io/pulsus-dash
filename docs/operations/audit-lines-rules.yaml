@@ -1,0 +1,53 @@
+# Two alert rules over the lines of the audit log, to import on the Rules page (docs/operations/audit-lines.md#alert-rules). They come in paused.
+# Put the labels that your collector gives the lines in place of {service_name="pulsus-dash"}, in both.
+---
+apiVersion: "dash.pulsus.io/v1"
+kind: "AlertRule"
+metadata:
+  uid: "audit-board-deleted"
+  folder: "root"
+spec:
+  annotations:
+    description: "The label name is the board, and who is the person that deleted it. Deleted boards can be brought back."
+    summary: "A board was deleted"
+  condition:
+    op: "above"
+    ref: "A"
+    type: "threshold"
+    value: 0
+  for: "0"
+  interval: "1m"
+  kind: "threshold"
+  ownerTeam: "operations"
+  queries:
+    - lang: "logql"
+      ref: "A"
+      text: "sum by (name, who) (count_over_time({service_name=\"pulsus-dash\"} | json msg=\"msg\", action=\"action\", name=\"name\", who=\"who\" | msg=\"audit\" | action=\"board.delete\" [5m]))"
+  severity: "SEV3"
+  title: "A board was deleted"
+---
+# Counted over all servers together. "or vector(0)" makes it 0 when nobody was refused, so that it isn't missing data.
+apiVersion: "dash.pulsus.io/v1"
+kind: "AlertRule"
+metadata:
+  uid: "audit-refused-sign-ins"
+  folder: "root"
+spec:
+  annotations:
+    description: "More than 20 sign-ins were refused within 5 minutes. The audit log says from which addresses."
+    summary: "Many sign-ins were refused"
+  condition:
+    op: "above"
+    ref: "A"
+    type: "threshold"
+    value: 20
+  for: "0"
+  interval: "1m"
+  kind: "threshold"
+  ownerTeam: "operations"
+  queries:
+    - lang: "logql"
+      ref: "A"
+      text: "sum(sum_over_time({service_name=\"pulsus-dash\"} | json msg=\"msg\", action=\"action\", count=\"count\" | msg=\"audit\" | action=\"sign_in.refused\" | unwrap count [5m])) or vector(0)"
+  severity: "SEV2"
+  title: "Many refused sign-ins"

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -139,6 +140,9 @@ func (c *Config) validate() error {
 	}
 	if !slices.Contains(logFormats, c.Log.Format) {
 		return &Error{Key: "log.format", Msg: errLogFormat}
+	}
+	if a := c.Log.Audit; a != "" && a != LogStream && (!filepath.IsAbs(a) || filepath.Clean(a) != a) {
+		return &Error{Key: "log.audit", Msg: `must be "", stream or the absolute path of a file`}
 	}
 	return nil
 }
