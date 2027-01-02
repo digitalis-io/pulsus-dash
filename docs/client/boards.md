@@ -49,9 +49,9 @@ widget never reaches anything on this page.
 
 - **Its height.** `--tree-height` in `Sidebar.module.css`: 45 % of the menu, less where the entries of Query and Alerts would leave the view,
   and never under three rows. The sidebar counts those entries (`data-entries`, `--entries`), so a new one needs nothing here.
-  With today's seven the menu itself scrolls in windows lower than 557 px; with ten it would below 641 px. Starred and Recent
+  With today's seven the menu itself scrolls in windows lower than 555 px; with ten it would below 639 px. Starred and Recent
   come after them and may be out of view.
-- **A height of the person's own** (`BoardsHeight.tsx`). The line under the tree is the kit's `WidthEdge` with `isHeight`, in the 8 px gap above the
+- **A height of the person's own** (`BoardsHeight.tsx`). The line under the tree is the kit's `WidthEdge` with `isHeight`, in the 6 px gap above the
   Service map. While there is such a height, `[data-sidebar-groups]` has `data-own` and `--boards-height`: the tree is that high, with few rows too,
   and `[data-sidebar-rest]`, all entries below it, scrolls by itself. The style holds it between three rows and what leaves the entries below
   five (`--rest-least`), so a lower window hides neither; the height itself stays as it was chosen, and `null` is the usual one. The edge measures the

@@ -284,7 +284,7 @@ pub enum Route {
   ARIA tree pattern, nested, with one tab stop; a board's row holds a real link. The tree is a lazy
   chunk that loads when the browser is idle, and the space of its rows is kept from the last visit.
   It has at most the height left by the groups below it and scrolls by itself, with edges that fade.
-  The line under it, in the 8 px gap above the Service map, is a window splitter, the kit's `WidthEdge` turned (IA-021): with a height
+  The line under it, in the 6 px gap above the Service map, is a window splitter, the kit's `WidthEdge` turned (IA-021): with a height
   of the person's own the tree is as high as that, with few rows too, and the entries below scroll in the rest. The tree keeps three rows
   (84 px) at least, the gap and the entries below it five (140 px); ↑ and ↓ move it by 8 px, with Shift by 32 px, Home and End go to the
   bounds, Enter and a double click to the usual height. The collapsed rail and the phone's sheet have neither the line nor that height.

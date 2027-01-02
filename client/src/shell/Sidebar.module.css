@@ -112,6 +112,9 @@
 }
 
 .groups {
+  /* Under the boards, for their edge: as little as it needs, so that one more entry has room at 640 px. */
+  --boards-gap: calc(var(--space-1) + var(--space-0-5));
+
   position: relative;
   /* The board tree's height goes by the menu's (#877). */
   container-type: size;
@@ -123,7 +126,7 @@
 
 /* What is below the boards, clear of them: their edge is in the gap (`BoardsHeight`). */
 .apart {
-  margin-top: var(--space-2);
+  margin-top: var(--boards-gap);
 }
 
 /* The boards have a height of the person's own: they keep it, and what is below them scrolls in the rest. */
@@ -141,7 +144,7 @@
 
 .groups[data-own] > .rest {
   flex: 1 1 0;
-  min-height: calc(var(--rest-least) - var(--space-2));
+  min-height: calc(var(--rest-least) - var(--boards-gap));
   overflow-y: auto;
 }
 
@@ -178,7 +181,7 @@
      the entries of Query and Alerts (`--entries`, counted by the sidebar, with their two headings,
      the gap, and Boards itself) leave the view. */
   --tree-rest: calc(
-    var(--size-control) * (var(--entries) + 1) + var(--space-2) + var(--space-5) * 2 +
+    var(--size-control) * (var(--entries) + 1) + var(--boards-gap) + var(--space-5) * 2 +
       var(--font-size-xs) * var(--line-height-normal) * 2
   );
   --tree-height: max(calc(var(--size-control) * 3), min(45cqh, calc(100cqh - var(--tree-rest))));

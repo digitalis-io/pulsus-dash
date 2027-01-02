@@ -21,7 +21,8 @@ const box = async (l: Locator) => {
   if (b === null) throw new Error('not drawn');
   return b;
 };
-const heightOf = async (page: Page): Promise<number> => (await box(area(page))).height;
+/** In whole px, as the edge says it: the usual height may have a part of one. */
+const heightOf = async (page: Page): Promise<number> => Math.round((await box(area(page))).height);
 /** At the foot of the menu, whatever is above. */
 async function footInView(page: Page): Promise<void> {
   await expect(link(page, 'Admin')).toBeInViewport({ ratio: 1 });
