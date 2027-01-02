@@ -142,8 +142,8 @@ describe('unit:label-order', () => {
     const long = { pod: `${POD}0`, id: `${ID}a` };
     // The pod is enough.
     expect(briefs(long, { pod: `${POD}1`, id: `${ID}b` })).toEqual([
-      'payments-ch…-x2k90',
-      'payments-ch…-x2k91',
+      'payments-…-x2k90',
+      'payments-…-x2k91',
     ]);
     // Two containers of one pod, among others.
     const two = briefs(
@@ -159,8 +159,8 @@ describe('unit:label-order', () => {
     const pods = ['0', '1'].map((k) => ({ kubernetes_pod_name: `${POD}${k}`, uid: k }));
     const r = resultOf(...pods);
     expect(shortNames(seriesRows(r), r).map((x) => x.brief)).toEqual([
-      'payments-ch…-x2k90',
-      'payments-ch…-x2k91',
+      'payments-…-x2k90',
+      'payments-…-x2k91',
     ]);
   });
 

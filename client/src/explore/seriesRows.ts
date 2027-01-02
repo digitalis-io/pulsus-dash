@@ -200,7 +200,7 @@ export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readon
 }
 
 /** The letters of a value in `brief`: of the only label, or of each of several. */
-const BRIEF_ONE = 18;
+const BRIEF_ONE = 16;
 const BRIEF_EACH = 12;
 
 /** The first of `differ`, in the order in which they are named, that tell `all` apart together. */

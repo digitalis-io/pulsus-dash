@@ -108,7 +108,7 @@ export function rowHover(p: Pick<SeriesTableProps, 'emphasisKey' | 'onRowHover'>
 /** The letters at the end of a long label that always show. */
 const END = 8;
 /** A name or a label as short as this has room in any table. */
-const SHORT = 18;
+const SHORT = 16;
 const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 /** Before the comma of each label but the first. */
 const LABELS = /(?=, )/;
