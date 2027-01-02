@@ -3,12 +3,14 @@
  * with its colour, mean, last, max and min (mean by #64 Part B and min by #888 for the board legend); sorting and the
  * isolation toggle. Explore and the board legend render them (`charts/SeriesTable`).
  */
-import type { Mark } from '../data/frames';
+import type { Labels, Mark } from '../data/frames';
 import { MAX_SERIES } from '../engine/canvas2d/limits';
 import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import type { ExploreResult } from '../vis/autovis';
+import { t } from '../i18n/t';
 import { seriesDisplayName } from '../vis/legendFormat';
 import { SCALAR_KEY, scalarSeries } from '../vis/framePlan';
+import { inOrder, METRIC, shownValues } from '../vis/labelOrder';
 import { compensatedMean } from '../vis/mean';
 import { settleColours } from '../vis/settleColours';
 
@@ -17,6 +19,8 @@ export interface SeriesRow {
   readonly name: string;
   /** What tells it from the others, where there is little room (`shortNames`); else its name. */
   readonly short?: string;
+  /** The least that tells it from the others, for a narrow row. */
+  readonly brief?: string;
   readonly colourIndex: number | null;
   /** The last non-NaN value; `null` when none. */
   readonly last: number | null;
@@ -155,13 +159,14 @@ export function problemRows(
     : out.map((r) => {
         if (!lead.has(r.key)) return r;
         const short = r.short === undefined ? {} : { short: `⚠ ${r.short}` };
-        return { ...r, name: `⚠ ${r.name}`, ...short };
+        const brief = r.brief === undefined ? {} : { brief: `⚠ ${r.brief}` };
+        return { ...r, name: `⚠ ${r.name}`, ...short, ...brief };
       });
 }
 
 /**
- * The rows with what tells their series apart: the value of the one label that differs, or all that differ. The name stays
- * whole for whoever asks.
+ * The rows with what tells their series apart: the value of the one label that differs, or all that differ, in the order and
+ * with the cuts of the tooltip's card (`inOrder`). The name stays whole for whoever asks.
  */
 export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readonly SeriesRow[] {
   if (r.kind !== 'series' || r.series.length < 2) return rows;
@@ -169,19 +174,55 @@ export function shortNames(rows: readonly SeriesRow[], r: ExploreResult): readon
   const names = new Set(r.series.flatMap((s) => Object.keys(s.labels)));
   for (const n of names) values.set(n, new Set(r.series.map((s) => s.labels[n] ?? '')));
   const differ = [...names].filter((n) => (values.get(n)?.size ?? 0) > 1);
-  const [one] = differ;
-  if (one === undefined) return rows;
+  if (differ.length === 0) return rows;
+  const all = r.series.map((s) => s.labels);
   const by = new Map(r.series.map((s) => [s.key, s.labels]));
+  const shown = shownValues(all);
+  const few = fewestApart(all, differ);
+  const most = few.length > 1 ? BRIEF_EACH : BRIEF_ONE;
+  const brief = shownValues(all, most);
+  const nameOf = (n: string): string => (n === METRIC ? t('chart.tooltip.metric') : n);
   return rows.map((row) => {
     const labels = by.get(row.key);
     if (labels === undefined) return row;
-    const short =
-      differ.length === 1
-        ? (labels[one] ?? '')
-        : differ
-            .filter((n) => labels[n] !== undefined)
-            .map((n) => `${n}: ${labels[n] ?? ''}`)
-            .join(', ');
-    return short === '' ? row : { ...row, short };
+    const named = (l: { readonly name: string; readonly value: string }): string =>
+      differ.length === 1 ? l.value : `${nameOf(l.name)}: ${l.value}`;
+    const short = inOrder(labels, differ, shown).map(named).join(', ');
+    if (short === '') return row;
+    // Without their names, which would push the ends of the values out.
+    const own = few.map((name) => brief(name, labels[name] ?? '') || '–');
+    return {
+      ...row,
+      short,
+      brief: own.join(', '),
+    };
   });
+}
+
+/** The letters of a value in `brief`: of the only label, or of each of several. */
+const BRIEF_ONE = 16;
+const BRIEF_EACH = 12;
+
+/** The first of `differ`, in the order in which they are named, that tell `all` apart together. */
+function fewestApart(all: readonly Labels[], differ: readonly string[]): string[] {
+  const names = new Map<string, boolean>();
+  // Long in one of them, a label is among the last for all.
+  for (const l of all)
+    for (const x of inOrder(l, differ, (_, v) => v))
+      names.set(x.name, x.isLong || names.get(x.name) === true);
+  const order = inOrder(Object.fromEntries(differ.map((n) => [n, 'x'])), differ, (_, v) => v)
+    .map((l) => l.name)
+    .sort((a, b) => Number(names.get(a)) - Number(names.get(b)));
+  const out: string[] = [];
+  let apart = 1;
+  let of = all.map(() => '');
+  for (const n of order) {
+    const next = of.map((k, i) => `${k}${JSON.stringify(all[i]?.[n] ?? '')}`);
+    const { size } = new Set(next);
+    if (size === apart) continue;
+    out.push(n);
+    [apart, of] = [size, next];
+    if (size === all.length) break;
+  }
+  return out;
 }

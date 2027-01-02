@@ -159,6 +159,52 @@
   text-overflow: ellipsis;
 }
 
+/* The end of the first label always shows, if need be alone: what has no room goes at the start. */
+.rowParts {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.rowParts > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowParts > :last-child {
+  margin-inline-end: auto;
+}
+
+.rowParts > [data-name-end],
+.rowParts > [data-name-next] {
+  flex: none;
+}
+
+.rowParts > [data-name-next] {
+  max-width: 40%;
+}
+
+/* Only the room that is left. */
+.rowParts > [data-name-rest] {
+  flex: 1 1 0;
+}
+
+[data-name-brief] {
+  display: none;
+}
+
+@media (width < 700px) {
+  [data-has-brief] {
+    display: none;
+  }
+
+  [data-name-brief] {
+    display: inline;
+  }
+}
+
 .swatch1,
 .swatch2,
 .swatch3,

@@ -25,12 +25,13 @@ const centreX = (v: GeoView): number => camOf(v).u * worldPx(v.zoom);
 
 /** A left drag from (500,256) moving +10 px every 10 ms for 100 ms, released while moving. */
 function fling(k: CtlKit): void {
-  pointer(k.canvas, 'pointerdown', 500, 256);
+  const at = () => ({ at: k.clock.now() });
+  pointer(k.canvas, 'pointerdown', 500, 256, at());
   for (let i = 1; i <= 10; i++) {
     k.clock.advance(10);
-    pointer(k.canvas, 'pointermove', 500 + 10 * i, 256);
+    pointer(k.canvas, 'pointermove', 500 + 10 * i, 256, at());
   }
-  pointer(k.canvas, 'pointerup', 600, 256);
+  pointer(k.canvas, 'pointerup', 600, 256, at());
 }
 
 describe('unit:geo-keys-engine', () => {
@@ -198,6 +199,46 @@ describe('unit:geo-inertia', () => {
     expect(moved).toBeCloseTo(2 / 0.0194, 6);
     expect(k.run(200)).toBe(false);
     expect(k.commits).toHaveLength(1);
+  });
+
+  it('a fling has the speed of the pointer, however late the page hears of it', () => {
+    const inTime = ctlKit();
+    fling(inTime);
+    inTime.run(1000);
+    const path = Array.from({ length: 10 }, (_, i) => [510 + 10 * i, 256, 10 * (i + 1)] as const);
+    // The page is busy before it hears of the lift.
+    const late = ctlKit();
+    pointer(late.canvas, 'pointerdown', 500, 256, { at: 0 });
+    for (const [x, y, at] of path) {
+      late.clock.advance(10);
+      pointer(late.canvas, 'pointermove', x, y, { at });
+    }
+    late.clock.advance(400);
+    pointer(late.canvas, 'pointerup', 600, 256, { at: 100 });
+    late.run(1000);
+    close(late.ctl.view, inTime.ctl.view);
+    // It hears of everything at once, and of the moves as one.
+    const once = ctlKit();
+    pointer(once.canvas, 'pointerdown', 500, 256, { at: 0 });
+    once.clock.advance(900);
+    pointer(once.canvas, 'pointermove', 600, 256, { at: 100, of: path });
+    pointer(once.canvas, 'pointerup', 600, 256, { at: 100 });
+    once.run(1000);
+    close(once.ctl.view, inTime.ctl.view);
+  });
+
+  it('a pointer that rests before it lifts flings nothing, also when the page is late', () => {
+    const k = ctlKit();
+    pointer(k.canvas, 'pointerdown', 500, 256, { at: 0 });
+    k.clock.advance(900);
+    pointer(k.canvas, 'pointermove', 560, 256, { at: 40 });
+    k.clock.advance(20);
+    pointer(k.canvas, 'pointermove', 600, 256, { at: 60 });
+    pointer(k.canvas, 'pointerup', 600, 256, { at: 400 });
+    const v = k.ctl.view;
+    expect(k.commits.map((c) => c.gesture)).toEqual(['pan']);
+    k.run(400);
+    expect(k.ctl.view).toEqual(v);
   });
 
   it('a pointer-down during the decay stops it there; the gesture still commits once', () => {

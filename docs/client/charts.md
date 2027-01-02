@@ -1266,7 +1266,8 @@ isolation keeps it. The PromQL page sets `single` on its lines, bars and heatmap
   `instance`, then by name), then the shared ones in `text-muted`; `id`, `image`, `name` and `uid` over 40 characters, or
   a path, last. Values lose their middle over 72 characters, those four over 40, and never their end, which may be all that tells two
   pods apart: they wrap, and where the card has no room for all rows, whole labels are left out (`fitLabels`). The values window
-  (**C**) has the same order (`DetailLabel.key`). The head is what stands round the label set in the row's name (the query's letter, `1d earlier`) and
+  (**C**) has the same order (`DetailLabel.key`), and so has a row of the metrics page's table (`shortNames`): order and cuts are `inOrder` and `shownValues` in `vis/labelOrder.ts`. No two different values of a label ever read the same: where the cut in the middle would make them so, the part that differs stays, of very long values the first place that does. The card keeps its first label even where there isn't room for all its rows. Below 700 px a row has its `brief`, the values of the fewest labels that tell all rows apart, without the labels' names. In a long
+  first label of a row the last 8 letters are a part of their own that always shows (`RowName`). Boards name a series without a legend format by its whole label set, as before. The head is what stands round the label set in the row's name (the query's letter, `1d earlier`) and
   the metric when metrics differ or there is a letter; a legend's own name stays as it is.
 - **Pairs.** `TooltipSpec.pairs` (key to key, both ways) names a line's own line of another time; its value is a row.
 - **Same value.** `sameValue` counts the other unstacked lines with the same drawn value on the same axis.

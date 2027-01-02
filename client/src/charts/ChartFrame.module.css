@@ -548,6 +548,14 @@
   display: none;
 }
 
+/* The first label where the card has no room for all of it (`fitLabels`). */
+.labels span[style*='--lines'] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+}
+
 /* A value is drawn whole, in as many rows as it needs: `fitLabels` rather leaves labels out than cuts one. */
 .labels span {
   overflow-wrap: anywhere;

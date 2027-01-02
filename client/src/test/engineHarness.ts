@@ -253,6 +253,10 @@ export function pointer(
     shiftKey?: boolean;
     pointerType?: string;
     pointerId?: number;
+    /** When the finger was there, ms; default 0. */
+    at?: number;
+    /** The moves that the browser gives as this one: x, y and when. */
+    of?: readonly (readonly [x: number, y: number, at: number])[];
   } = {},
 ): Event {
   const init = {
@@ -273,6 +277,17 @@ export function pointer(
     type === 'dblclick' || type === 'contextmenu'
       ? new MouseEvent(type, init)
       : new PointerEvent(type, init);
+  const timed = (ev: Event, at: number): Event =>
+    Object.defineProperty(ev, 'timeStamp', { value: at });
+  timed(e, o.at ?? 0);
+  const { of } = o;
+  if (of !== undefined)
+    Object.defineProperty(e, 'getCoalescedEvents', {
+      value: () =>
+        of.map(([cx, cy, at]) =>
+          timed(new PointerEvent(type, { ...init, clientX: cx, clientY: cy }), at),
+        ),
+    });
   target.dispatchEvent(e);
   return e;
 }

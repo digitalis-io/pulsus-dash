@@ -63,6 +63,43 @@ describe('SeriesTable', () => {
     cleanup();
   });
 
+  it('a long name is one text for a screen reader, its first label with its end apart for the eye', () => {
+    const pod = 'payments-checkout-service-7d9f8b6c5-x2k90';
+    const rows = [
+      { ...row(0), short: `pod: ${pod}, container: web, id: /a…b, node: n1`, brief: 'x2k90, web' },
+      { ...row(1), short: 'pod: a, db: b' },
+      row(2),
+    ];
+    for (const onIsolate of [vi.fn(), null]) {
+      render(<SeriesTable {...props({ rows, onIsolate, beside: true })} />);
+      const cells = [...document.querySelectorAll('tbody td:first-child')];
+      const heard = cells.map((c) => {
+        const copy = c.cloneNode(true) as Element;
+        for (const e of copy.querySelectorAll('[aria-hidden="true"]')) e.remove();
+        return [...copy.querySelectorAll('span')].filter((e) => e.children.length === 0);
+      });
+      expect(heard[0]?.map((e) => e.textContent)).toEqual([rows[0]?.short]);
+      expect(cells[1]?.textContent).toBe(rows[1]?.short);
+      const ends = [...document.querySelectorAll('[data-name-end]')];
+      expect(ends.map((e) => e.textContent)).toEqual(['c5-x2k90']);
+      expect(ends[0]?.nextSibling?.textContent).toBe(', container: web');
+      expect(document.querySelector('[data-name-rest]')?.textContent).toBe(', id: /a…b, node: n1');
+      expect(document.querySelector('[data-name-brief]')?.textContent).toBe('x2k90, web');
+      cleanup();
+    }
+  });
+
+  it('a name from right to left is never taken apart, and each label is a text of its own', () => {
+    const name = 'שירות-תשלומים-ארוך-מאוד-באזור-אירופה';
+    const rows = [{ ...row(0), short: `pod: ${name}, container: web` }];
+    render(<SeriesTable {...props({ rows, beside: true })} />);
+    expect(document.querySelector('[data-name-end]')).toBeNull();
+    expect([...document.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual([
+      `pod: ${name}`,
+      'container: web',
+    ]);
+  });
+
   it('sorting, isolation and dimming', () => {
     const p = props({
       sort: { column: 'max', direction: 'descending' },

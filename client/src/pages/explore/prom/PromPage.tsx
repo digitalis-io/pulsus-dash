@@ -506,7 +506,12 @@ function PromView(): JSX.Element {
             });
       const named = seriesRows(shown.result, null, marks).map((r) => {
         const short = merged.short.get(r.key);
-        return short === undefined ? r : { ...r, short };
+        const brief = merged.brief.get(r.key);
+        return {
+          ...r,
+          ...(short === undefined ? {} : { short }),
+          ...(brief === undefined ? {} : { brief }),
+        };
       });
       return problemRows(named, sort, undefined);
     }
