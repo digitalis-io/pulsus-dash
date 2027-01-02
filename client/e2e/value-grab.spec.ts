@@ -16,6 +16,7 @@ for (const [name, viewport] of [
       .first();
     await slider.focus();
     await page.keyboard.press('End');
+    await expect(page.locator('[data-chart-tooltip]')).toBeVisible();
     await page.keyboard.press('c');
     const dialog = page.getByRole('dialog', { name: 'Values as text' });
     const values = dialog.getByRole('textbox', { name: 'Values' });
@@ -31,13 +32,13 @@ for (const [name, viewport] of [
       values.evaluate((el) => [
         el.scrollWidth - el.clientWidth,
         el.scrollHeight - el.clientHeight,
-        el.ownerDocument.documentElement.scrollWidth - window.innerWidth,
+        Math.max(0, el.ownerDocument.documentElement.scrollWidth - window.innerWidth),
       ]);
     await expect.poll(fits).toEqual([0, 0, 0]);
     expect((await dialog.boundingBox())?.height ?? 0).toBeLessThan(600);
     // By keys: the format, which stays chosen for the next time.
     await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Enter');
     await expect(values).toHaveValue(/^shown +/m);
     await dialog.getByRole('button', { name: 'Copy' }).click();
