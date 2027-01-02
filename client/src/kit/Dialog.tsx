@@ -30,6 +30,8 @@ export interface ModalDialogProps {
    * the exit plays: false keeps it open, and `onOpenChange` is not called. Omitted: it closes.
    */
   onCloseRequest?: () => boolean;
+  /** Asked at a press beside the dialog: false keeps it open. Omitted: it closes. */
+  closesOnPressOutside?: () => boolean;
   /**
    * `wide`: most of the viewport (a full-screen panel). `editor`: a fixed-size editing window,
    * 800 × 720 px, capped to the viewport less 24 px a side; it neither moves nor resizes.
@@ -99,6 +101,7 @@ export function ModalDialog({
   size = 'default',
   origin,
   onCloseRequest,
+  closesOnPressOutside,
   tag,
   material = 'solid',
   icon,
@@ -154,6 +157,9 @@ export function ModalDialog({
       }}
       isDismissable={isDismissable}
       isKeyboardDismissDisabled={!isDismissable}
+      {...(closesOnPressOutside === undefined
+        ? {}
+        : { shouldCloseOnInteractOutside: closesOnPressOutside })}
       className={cx(styles['overlay'])}
     >
       <Modal

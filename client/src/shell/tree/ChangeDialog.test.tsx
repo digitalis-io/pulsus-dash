@@ -2,7 +2,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { expect, describe, it } from 'vitest';
+import { afterEach, expect, describe, it, vi } from 'vitest';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { ChangeDialog, Failure } from './ChangeDialog';
@@ -12,19 +12,25 @@ interface Said {
   readonly folder?: string;
   readonly text?: string;
   readonly question?: string;
+  /** What it shows is read anew. */
+  readonly isLoading?: boolean;
 }
 
 /** A dialog whose answers come when the test says so. */
 function open(first: Said = {}) {
   let refuse: (next: Said) => void = () => undefined;
+  let say: (next: Said) => void = () => undefined;
+  const onClose = vi.fn();
   function Dialog() {
     const [said, setSaid] = useState(first);
+    say = setSaid;
     return (
       <ChangeDialog
         title="Change"
         icon="plus"
         primary={said.question === undefined ? 'Save' : 'Save all the same'}
         question={said.question ?? null}
+        isLoading={said.isLoading ?? false}
         send={() =>
           new Promise((_done, fail) => {
             refuse = (next) => {
@@ -34,7 +40,7 @@ function open(first: Said = {}) {
           })
         }
         onSent={() => undefined}
-        onClose={() => undefined}
+        onClose={onClose}
       >
         <TextField label="Name" error={said.name ?? null} defaultValue="A" />
         <Select
@@ -51,6 +57,12 @@ function open(first: Said = {}) {
   render(<Dialog />);
   return {
     user: userEvent.setup(),
+    onClose,
+    say: (next: Said) => {
+      act(() => {
+        say(next);
+      });
+    },
     /** The server takes longer than the frame after which a dialog looks for a lost focus. */
     refuse: async (next: Said) => {
       await frames();
@@ -72,7 +84,38 @@ const enabled = async (name: string) => {
   return button(name);
 };
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('unit:change-dialog', () => {
+  it('is as high as it was at the press while it is sent and what it shows is read anew', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
+    const { user, refuse, say } = open();
+    const form = (await button('Save')).closest('form');
+    expect(form?.style.minHeight).toBe('');
+    await user.click(await button('Save'));
+    expect(form?.style.minHeight).toBe('300px');
+    await refuse({ question: 'Ben saved it.', isLoading: true });
+    expect(form?.style.minHeight).toBe('300px');
+    say({ question: 'Ben saved it.' });
+    expect(form?.style.minHeight).toBe('');
+  });
+
+  it('the second click of a double click, beside what has become lower, closes nothing', async () => {
+    const { user, refuse, onClose } = open();
+    await user.click(await button('Save'));
+    const ground = document.querySelector('[data-modal-scrim]');
+    if (ground === null) throw new Error('no ground');
+    await refuse({ question: 'Others will see it.' });
+    await user.click(ground);
+    await enabled('Save all the same');
+    await frames();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(ground);
+    await expect.poll(() => onClose.mock.calls.length).toBe(1);
+  });
+
   it('the pressed button keeps the focus while it is sent, and sends nothing twice', async () => {
     const { user } = open();
     const save = await button('Save');
@@ -112,6 +155,24 @@ describe('unit:change-dialog', () => {
     await refuse({ text: 'Failed again' });
     expect(screen.getByRole('alert')).toHaveTextContent('Failed again');
     expect(screen.getByRole('alert')).not.toHaveAttribute('aria-live');
+  });
+
+  it('who goes into a field while it is sent hears of the refusal there, and who goes on from there gets it', async () => {
+    const { user, refuse } = open();
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.click(await button('Save'));
+    await user.click(name);
+    await refuse({ text: 'Failed' });
+    expect(name).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed');
+    expect(screen.getByRole('alert')).not.toHaveAttribute('aria-live');
+    await user.keyboard('{Enter}');
+    act(() => {
+      screen.getByRole('button', { name: 'Cancel' }).focus();
+    });
+    await refuse({ text: 'Failed again' });
+    expect(screen.getByText('Failed again')).toHaveFocus();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('who sent it by Enter stays in the field, unless another one is refused', async () => {

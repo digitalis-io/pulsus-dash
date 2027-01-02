@@ -198,6 +198,7 @@ export function RestoreDialog(p: RestoreDialogProps) {
       primary={primary}
       question={asks.length === 0 ? null : asks.join(' ')}
       disabled={data === undefined || data.same || preview.isFetching}
+      isLoading={preview.isFetching}
       send={send}
       {...(body === false ? {} : { body: { label: tbh('restore.what'), content: body } })}
       onSent={p.onClose}
