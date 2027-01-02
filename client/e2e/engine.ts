@@ -109,19 +109,9 @@ export const NATIVE = {
   other: { max: 0.01, tileMax: 0.05 },
 } as const;
 
-/** The page draws on the tier's adapter. WebGPU gives `data-dash-adapter` no name, so the page is asked. */
-export async function expectAdapter(page: Page, tier: Tier): Promise<void> {
-  if (tier.engine === 'wasm-webgl2') {
-    await expect(page.locator('html')).toHaveAttribute('data-dash-adapter', tier.adapter);
-    return;
-  }
-  const name = await page.evaluate(async () => {
-    const a = await (navigator as { gpu?: GPU }).gpu?.requestAdapter();
-    const i = a?.info;
-    return i === undefined ? '' : [i.vendor, i.architecture, i.device, i.description].join(' ');
-  });
-  expect(name).toMatch(tier.adapter);
-}
+/** The page draws on the tier's adapter. */
+export const expectAdapter = (page: Page, tier: Tier): Promise<void> =>
+  expect(page.locator('html')).toHaveAttribute('data-dash-adapter', tier.adapter);
 
 /** The engine has drawn the frame: a key pressed on it before that is lost. */
 export const drawn = (f: Locator): Promise<void> =>
