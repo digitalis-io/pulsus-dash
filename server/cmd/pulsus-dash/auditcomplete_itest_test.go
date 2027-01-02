@@ -33,7 +33,7 @@ import (
 // unrecorded is the tables whose rows may change without an entry, and why; "table.column" is a column that may. Every other table, a new one too, is what people decide.
 var unrecorded = map[string]string{
 	"stars": "a preference that nobody else sees", "recent_views": "a preference that nobody else sees", "audit_chain_heads": "the log itself", "sign_in_failures": "who failed to sign in, which the sums of the log tell",
-	"goose_db_version": "the schema", "members": "the servers that run", "push_subscription_state": "the last contact with a device", "job_leases": "the leases of the servers", "capability_activation": "what all servers can do by now", "delivery_activation": "since when messages are sent",
+	"goose_db_version": "the schema", "audit_chain_cuts": "the daily run of the log's keeping: what it dropped is older than the class, which has its entry", "install_state.audit_run_at": "that run", "install_state.audit_run_since": "that run", "install_state.audit_held": "that run", "members": "the servers that run", "push_subscription_state": "the last contact with a device", "job_leases": "the leases of the servers", "capability_activation": "what all servers can do by now", "delivery_activation": "since when messages are sent",
 	"api_tokens.last_used_at": "a request's", "api_tokens.last_used_ip": "a request's", "sessions.idle_expires_at": "a request's",
 }
 
@@ -55,13 +55,16 @@ var byServer = func() map[string]string {
 	return out
 }()
 
+// byPeople is the columns of those tables that are what somebody decided, whoever writes them.
+var byPeople = []string{"incidents.acked_at", "incidents.acked_by", "incidents.unacked_at", "incidents.resolved_by"}
+
 // ownKeys is the actions by which the server makes its own keys when it first needs them, at whatever moment that is.
 var ownKeys = []string{"secret.set", "secret.create"}
 
 // noDiff is the actions that say all there is to say by themselves.
 var noDiff = []string{"board.delete", "board.undelete", "alert_rule.delete", "contact_point.delete", "user.password_change", "session.open", "token.revoke"}
 
-// audit_probe has each row that changes: its name for people, which is that of what it belongs to, its key, for whom the transaction is, and when.
+// audit_probe has each row that changes, before and after: its name for people, which is that of what it belongs to and the former one when that changes, its key, for whom the transaction is, and when.
 const auditProbe = `
 CREATE TABLE audit_probe (n bigserial, tbl text, op text, cols text[], was jsonb, now jsonb, name text, key text, viewer text, at timestamptz DEFAULT clock_timestamp(), tx xid8 DEFAULT pg_current_xact_id());
 CREATE TABLE audit_refuse (x int);
@@ -71,7 +74,7 @@ BEGIN
   INSERT INTO audit_probe (was, now, tbl, op, viewer, cols, key, name) VALUES (CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) END, CASE WHEN TG_OP <> 'DELETE' THEN j END, regexp_replace(TG_TABLE_NAME, '_(r\d+|def)?(_\d{4}_.*)?$', ''), CASE TG_OP WHEN 'INSERT' THEN '+' WHEN 'UPDATE' THEN '~' ELSE '-' END, coalesce(current_setting('pulsus.viewer', true), ''),
     CASE WHEN TG_OP = 'UPDATE' THEN (SELECT array_agg(n.key ORDER BY n.key) FROM jsonb_each(j) n JOIN jsonb_each(to_jsonb(OLD)) o USING (key) WHERE n.value IS DISTINCT FROM o.value) END,
     (SELECT string_agg(j->>a.attname, '/' ORDER BY a.attnum) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey) WHERE i.indrelid = TG_RELID AND i.indisprimary AND a.attname <> 'org_id'),
-    coalesce(j->>'uid', 'INC-' || (j->>'number'), CASE TG_TABLE_NAME WHEN 'notification_templates' THEN j->>'name' WHEN 'api_tokens' THEN j->>'id' END, (SELECT b.uid FROM boards b WHERE b.id::text = j->>'board_id'), (SELECT r.uid FROM alert_rules r WHERE r.id::text = j->>'rule_id'),
+    coalesce(CASE WHEN TG_OP = 'UPDATE' THEN to_jsonb(OLD)->>'uid' END, j->>'uid', 'INC-' || (j->>'number'), CASE TG_TABLE_NAME WHEN 'notification_templates' THEN j->>'name' WHEN 'api_tokens' THEN j->>'id' END, (SELECT b.uid FROM boards b WHERE b.id::text = j->>'board_id'), (SELECT r.uid FROM alert_rules r WHERE r.id::text = j->>'rule_id'),
       (SELECT c.uid FROM contact_points c WHERE c.id::text = coalesce(j->>'owner_id', j->>'contact_point_id')), (SELECT s.uid FROM silences s WHERE s.id::text = j->>'silence_id'), j->>'domain', j->>'user_id', j->>'id', ''));
   RETURN NULL;
 END $$;
@@ -112,7 +115,7 @@ type auditCaller struct {
 type auditStep struct {
 	route, args, query, body string
 	etag                     string            // the path whose ETag is sent
-	save                     map[string]string // name: where it is in the answer
+	save                     map[string]string // name: where it is in the answer, or the SELECT that gives it afterwards
 	want                     []string          // the entries: action kind:id, and the version of a board
 	rows                     string            // the rows that change: + made, ~ changed, - gone, then table:name, as auditEnv.changed has them; with a ? behind it, if it was there to change
 	kind                     string            // the type of a body that isn't JSON
@@ -137,28 +140,40 @@ func (e *auditEnv) mark() string {
 	return storetest.QueryString(e.t, e.db.SuperURL, "SELECT coalesce(max(n), 0)::text FROM audit_probe")
 }
 
-// changed is the rows that changed since a mark and that must not without an entry: those of transactions that have none, and those of the requests and commands that have one, each as "+table:name", "~table:name" or "-table:name". What the server
-// does for itself beside them is in neither, if it may do it or has an entry of its own.
-func (e *auditEnv) changed(since string) (silent, rows []string) {
-	for _, r := range storetest.QueryRows(e.t, e.db.SuperURL, `SELECT DISTINCT p.op, p.tbl, p.name, p.key, p.viewer, coalesce(array_to_string(p.cols, ','), ''), to_char(p.at, 'HH24:MI:SS.MS'), coalesce(x.own, false)::text, (x.tx IS NOT NULL)::text, p.n::text, p.tx::text
+// changed is the rows that changed since a mark and that must not without an entry: those of transactions that have none, and those of the requests and commands that have one. What the server
+// does for itself beside them is in neither, if it may do it or has an entry of its own: for a key that it makes, that is the rows of keys.
+func (e *auditEnv) changed(since string) (silent []string, rows []auditRow) {
+	at := map[string]int{}
+	for _, r := range storetest.QueryRows(e.t, e.db.SuperURL, `SELECT p.op, p.tbl, p.name, coalesce(p.key, ''), p.viewer, coalesce(array_to_string(p.cols, ','), ''), to_char(p.at, 'HH24:MI:SS.MS'), coalesce(x.own, false)::text, (x.tx IS NOT NULL)::text, p.n::text, p.tx::text,
+		coalesce(p.was::text, 'null'), coalesce(p.now::text, 'null')
 		FROM audit_probe p LEFT JOIN (SELECT a.tx, bool_and(e.actor_kind = 'system' AND e.action = ANY (string_to_array($2, ' '))) AS own FROM audit_probe a JOIN audit_events e ON a.key LIKE '%' || e.id::text WHERE a.tbl = 'audit_events' GROUP BY a.tx) x ON x.tx = p.tx
-		WHERE p.n > $1::text::bigint AND p.tbl <> 'audit_events' ORDER BY 1, 2, 3, 4`, since, strings.Join(ownKeys, " ")) {
+		WHERE p.n > $1::text::bigint AND p.tbl <> 'audit_events' ORDER BY p.n`, since, strings.Join(ownKeys, " ")) {
+		cols := strings.Split(r[5], ",")
+		own := func(c string) bool { return r[0] == "~" && slices.Contains(byPeople, r[1]+"."+c) }
 		may := func(name string) bool { return unrecorded[name] != "" || r[4] == "system" && byServer[name] != "" }
-		if may(r[1]) || r[0] == "~" && !slices.ContainsFunc(strings.Split(r[5], ","), func(c string) bool { return c != "" && !may(r[1]+"."+c) }) {
+		if may(r[1]) && !slices.ContainsFunc(cols, own) || r[0] == "~" && !slices.ContainsFunc(cols, func(c string) bool { return c != "" && !may(r[1]+"."+c) }) {
 			continue
 		}
-		row := r[0] + r[1] + ":" + r[2]
+		row := auditRow{op: r[0], table: r[1], name: r[2], key: r[3], tx: r[10]}
+		if err := errors.Join(json.Unmarshal([]byte(r[11]), &row.was), json.Unmarshal([]byte(r[12]), &row.now)); err != nil {
+			e.t.Fatal(err)
+		}
 		switch {
 		case r[8] != "true":
 			silent = append(silent, fmt.Sprintf("%s (%s) at %s for %q, beside %s", row, r[5], r[6], r[4], e.during(r[9])))
-		case r[7] != "true" && !slices.Contains(rows, row+"|"+r[3]):
-			rows = append(rows, row+"|"+r[3]) // one row may change twice
+			continue
+		case r[7] == "true" && (r[1] == "secrets" || r[1] == "data_keys"):
+			continue
 		}
+		id := row.op + row.table + "|" + row.key
+		if i, ok := at[id]; ok { // one row may change twice
+			rows[i].now = row.now
+			continue
+		}
+		at[id] = len(rows)
+		rows = append(rows, row)
 	}
-	for i, x := range rows {
-		rows[i], _, _ = strings.Cut(x, "|")
-	}
-	slices.Sort(rows)
+	slices.SortStableFunc(rows, func(a, b auditRow) int { return strings.Compare(a.String(), b.String()) })
 	return silent, rows
 }
 
@@ -187,10 +202,15 @@ type auditBegin struct {
 	name string
 }
 
-// entries is the log since a time in microseconds, without the server's own keys: action, kind:id, version, actor, token, address, request, subject, whether its diff says something.
-func (e *auditEnv) entries(since string) [][]string {
+// entries is the log since a time in microseconds: action, kind:id, version, actor, token, address, request, subject, whether its diff says something, the diff, and the transaction. Without the keys that the server makes for
+// itself, which may fall into any request, but with them if keys is true: a command makes none by the way.
+func (e *auditEnv) entries(since string, keys bool) [][]string {
+	skip := strings.Join(ownKeys, " ")
+	if keys {
+		skip = ""
+	}
 	return storetest.QueryRows(e.t, e.db.SuperURL, `SELECT action, coalesce(resource_kind, '') || ':' || coalesce(resource_id, ''), coalesce(subject_version::text, ''), actor_kind, coalesce(actor_id::text, ''), coalesce(token_id::text, ''),
-		coalesce(host(ip), ''), coalesce(request_id, ''), coalesce(subject_id::text, ''), coalesce(diff::text NOT IN ('null', '[]', '{}', '""'), false)::text FROM audit_events WHERE NOT (actor_kind = 'system' AND action = ANY (string_to_array($2, ' '))) AND (extract(epoch FROM at) * 1e6)::bigint > $1::text::bigint AND action NOT LIKE '%.refused' ORDER BY at`, since, strings.Join(ownKeys, " "))
+		coalesce(host(ip), ''), coalesce(request_id, ''), coalesce(subject_id::text, ''), coalesce(diff::text NOT IN ('null', '[]', '{}', '""'), false)::text, coalesce(diff::text, 'null'), coalesce((SELECT a.tx::text FROM audit_probe a WHERE a.tbl = 'audit_events' AND a.key LIKE '%' || audit_events.id::text), '') FROM audit_events WHERE NOT (actor_kind = 'system' AND action = ANY (string_to_array($2, ' '))) AND (extract(epoch FROM at) * 1e6)::bigint > $1::text::bigint AND action NOT LIKE '%.refused' ORDER BY at`, since, skip)
 }
 
 func (e *auditEnv) last() string {
@@ -253,7 +273,7 @@ func (e *auditEnv) run(x auditStep, viewer auditCaller) {
 		if status < least || status > most {
 			e.errorf("%s, %s: %d %s, want %d to %d", name, what, status, answer, least, most)
 		}
-		if got := e.entries(last); len(got) > 0 {
+		if got := e.entries(last, false); len(got) > 0 {
 			e.errorf("%s, %s: left the entries %v", name, what, got)
 		}
 		if silent, rows := e.changed(mark); len(silent)+len(rows) > 0 {
@@ -303,6 +323,10 @@ func (e *auditEnv) run(x auditStep, viewer auditCaller) {
 		t.FailNow() // what comes after it needs it
 	}
 	for k, where := range x.save {
+		if strings.HasPrefix(where, "SELECT ") {
+			e.vars[k] = storetest.QueryString(t, e.db.SuperURL, e.fill(where))
+			continue
+		}
 		var v any
 		if err := json.Unmarshal(b, &v); err != nil {
 			t.Fatalf("%s: %v %s", name, err, b)
@@ -319,7 +343,7 @@ func (e *auditEnv) run(x auditStep, viewer auditCaller) {
 		}
 	}
 	var got, want []string
-	for _, r := range e.entries(last) {
+	for _, r := range e.entries(last, false) {
 		e.all[r[0]] = true
 		got = append(got, strings.TrimSpace(r[0]+" "+r[1]+" "+r[2]))
 		if e.left[x.route] == nil {
@@ -340,21 +364,27 @@ func (e *auditEnv) run(x auditStep, viewer auditCaller) {
 	if !slices.EqualFunc(got, want, entryIs) {
 		e.errorf("%s left\n%q, want\n%q", name, got, want)
 	}
-	e.rows(name, mark, x.rows)
+	e.rows(name, mark, x.rows, e.entries(last, false), x.private && !x.told)
 }
 
-// rows holds what a step or a command changed against the rows that it says.
-func (e *auditEnv) rows(name, mark, rows string) {
+// rows holds what a step or a command changed against the rows that it says and the entries that it left, which are all in one transaction.
+func (e *auditEnv) rows(name, mark, rows string, entries [][]string, private bool) {
 	e.t.Helper()
 	silent, got := e.changed(mark)
+	if os.Getenv("DASH_AUDIT_ROWS_OUT") == "1" && len(got)+len(entries) > 0 {
+		e.t.Logf("%s changes %q", name, got)
+		for _, en := range entries {
+			e.t.Logf("	and says %s %s %.2000s", en[0], en[1], en[10])
+		}
+	}
 	want := strings.Fields(e.fill(rows))
 	slices.SortStableFunc(want, func(a, b string) int { return cmp.Compare(strings.Count(a, "*"), strings.Count(b, "*")) }) // whoever has a name first
 	left, missing := slices.Clone(got), []string{}
 	for _, x := range want {
 		maybe, some := strings.CutSuffix(x, "?")
 		if some {
-			left = slices.DeleteFunc(left, func(g string) bool { return entryIs(g, maybe) })
-		} else if i := slices.IndexFunc(left, func(g string) bool { return entryIs(g, x) }); i >= 0 {
+			left = slices.DeleteFunc(left, func(g auditRow) bool { return g.is(maybe) })
+		} else if i := slices.IndexFunc(left, func(g auditRow) bool { return g.is(x) }); i >= 0 {
 			left = slices.Delete(left, i, i+1)
 		} else {
 			missing = append(missing, x)
@@ -363,6 +393,17 @@ func (e *auditEnv) rows(name, mark, rows string) {
 	if len(silent)+len(left)+len(missing) > 0 {
 		e.errorf("%s changed more than it says: %q, without an entry: %q, and not: %q", name, left, silent, missing)
 	}
+	txs := map[string]bool{}
+	for _, g := range got {
+		txs[g.tx] = true
+	}
+	for _, en := range entries {
+		txs[en[11]] = true
+	}
+	if len(txs) > 1 {
+		e.errorf("%s is in %d transactions, so a part of it can be left: %q and %q", name, len(txs), got, entries)
+	}
+	(&auditDone{e: e, name: name, rows: got, entries: entries, private: private}).told()
 }
 
 // subject: of the kinds whose uid can pass on, the entry has the id of the thing that had it then.
@@ -497,10 +538,10 @@ func (e *auditEnv) reading() {
 		if why := unanswered[route]; (code > 399) != (why != "") { // a link answers by sending on
 			e.errorf("%s: %d %.300s, and unanswered says %q", route, code, b, why)
 		}
-		if got := e.entries(last); len(got) > 0 {
+		if got := e.entries(last, false); len(got) > 0 {
 			e.errorf("%s left the entries %v", route, got)
 		}
-		e.rows(route, mark, "")
+		e.rows(route, mark, "", nil, false)
 	}
 }
 
@@ -512,10 +553,10 @@ func (e *auditEnv) command(name string, want func() []string, rows string, run f
 		storetest.Exec(t, e.db.SuperURL, "INSERT INTO audit_refuse VALUES (1)")
 		mark, last := e.begin(name + ", while no entry can be written")
 		err := run()
-		if got := e.entries(last); err == nil || len(got) > 0 {
+		if got := e.entries(last, true); err == nil || len(got) > 0 {
 			e.errorf("%s, while no entry can be written: %v, and left the entries %v", name, err, got)
 		}
-		e.rows(name+", while no entry can be written", mark, "")
+		e.rows(name+", while no entry can be written", mark, "", nil, false)
 		storetest.Exec(t, e.db.SuperURL, "DELETE FROM audit_refuse")
 	}
 	mark, last := e.begin(name)
@@ -523,7 +564,7 @@ func (e *auditEnv) command(name string, want func() []string, rows string, run f
 		e.errorf("%s: %v", name, err)
 	}
 	var got, wanted []string
-	for _, r := range e.entries(last) {
+	for _, r := range e.entries(last, true) {
 		got = append(got, r[0]+" "+r[1])
 		if e.all[r[0]] = true; strings.Join(r[3:8], "") != "system" {
 			e.errorf("%s: %s is by %q", name, r[0], r[3:8])
@@ -535,7 +576,7 @@ func (e *auditEnv) command(name string, want func() []string, rows string, run f
 	if !slices.EqualFunc(got, wanted, entryIs) {
 		e.errorf("%s left\n%q, want\n%q", name, got, wanted)
 	}
-	e.rows(name, mark, rows)
+	e.rows(name, mark, rows, e.entries(last, true), false)
 }
 
 // auditCLI is a command that is run, with what it reads, and the entries and rows that it leaves.
@@ -558,20 +599,20 @@ func (e *auditEnv) commands(kek string) {
 	both, lost := writeConfig(t, yml+"  extra_key_refs: [\"file:"+kek+"\"]\n"), writeConfig(t, strings.Replace(yml, next, kek, 1))
 	for _, x := range []auditCLI{
 		{e.cfg, "users add --email cmd@example.org --name Cam --role viewer --password-stdin", benPass, []string{"user.create user:$cmd"}, "+user_passwords:$cmd +users:$cmd"},
-		{e.cfg, "users set-role --email cmd@example.org --role editor", "", []string{"user.update user:$cmd"}, "~users:$cmd"},
-		{e.cfg, "users set-password --email cmd@example.org --password-stdin", benPass + " 2", []string{"user.password_reset user:$cmd"}, "~user_passwords:$cmd ~users:$cmd"},
+		{e.cfg, "users set-role --email cmd@example.org --role editor", "", []string{"user.update user:$cmd"}, "~users:$cmd(role)"},
+		{e.cfg, "users set-password --email cmd@example.org --password-stdin", benPass + " 2", []string{"user.password_reset user:$cmd"}, "~user_passwords:$cmd(hash) ~users:$cmd"},
 		{e.cfg, "users unlock --email cmd@example.org", "", []string{"user.unlock user:$cmd"}, ""},
 		{e.cfg, "service-accounts add --name cmd --role viewer", "", []string{"service_account.create service_account:$robot"}, "+service_accounts:$robot"},
-		{e.cfg, "service-accounts set-role --name cmd --role editor", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot"},
-		{e.cfg, "service-accounts disable --name cmd", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot"},
-		{e.cfg, "service-accounts enable --name cmd", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot"},
+		{e.cfg, "service-accounts set-role --name cmd --role editor", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot(role)"},
+		{e.cfg, "service-accounts disable --name cmd", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot(active)"},
+		{e.cfg, "service-accounts enable --name cmd", "", []string{"service_account.update service_account:$robot"}, "~service_accounts:$robot(active)"},
 		{e.cfg, "tokens add --service-account cmd --name made --role viewer", "", []string{"token.create token:$made"}, "+api_tokens:$made"},
-		{e.cfg, "tokens revoke --id $made", "", []string{"token.revoke token:$made"}, "~api_tokens:$made"},
-		{e.cfg, "sign-in off --confirm default", "", []string{"sign_in.off organisation:$org"}, "-sessions:* -sessions:$account ~install_state:"},
-		{e.cfg, "sign-in on --yes --despite-warnings", "", []string{"sign_in.on organisation:$org"}, "~install_state:"},
-		{both, "secrets rewrap", "", []string{"secret.kek_rewrap data_key:$next"}, "~data_keys:$key"},
+		{e.cfg, "tokens revoke --id $made", "", []string{"token.revoke token:$made"}, "~api_tokens:$made(revoked_at)"},
+		{e.cfg, "sign-in off --confirm default", "", []string{"sign_in.off organisation:$org"}, "-sessions:$admin -sessions:$account ~install_state:(sign_in_since)"},
+		{e.cfg, "sign-in on --yes --despite-warnings", "", []string{"sign_in.on organisation:$org"}, "~install_state:(sign_in_since)"},
+		{both, "secrets rewrap", "", []string{"secret.kek_rewrap data_key:$next"}, "~data_keys:$key(kek_ref)"},
 		{both, "secrets check --grace 1s", "", nil, ""},
-		{lost, "secrets recover --lost-kek $next", "", []string{"secret.dek_retire data_key:$key"}, "~data_keys:$key"},
+		{lost, "secrets recover --lost-kek $next", "", []string{"secret.dek_retire data_key:$key"}, "~data_keys:$key(retired_at)"},
 		{e.cfg, "migrate", "", nil, ""},
 		{e.cfg, "users list", "", nil, ""},
 		{e.cfg, "service-accounts list", "", nil, ""},
@@ -649,7 +690,7 @@ func (e *auditEnv) would(what, tells, sql, undo string, do func()) {
 // watched is what reviewers got past this test with, each of which it has to tell.
 func (e *auditEnv) watched(viewer auditCaller) {
 	users := api + "/users"
-	rename := auditStep{route: "PATCH " + users + "/{id}", args: "$account", etag: users + "#$account", body: `{"name":"Kim $n"}`, want: []string{"user.update user:$account"}, rows: "~users:$account"}
+	rename := auditStep{route: "PATCH " + users + "/{id}", args: "$account", etag: users + "#$account", body: `{"name":"Kim $n"}`, want: []string{"user.update user:$account"}, rows: "~users:$account(display_name)"}
 	e.vars["account"] = storetest.QueryString(e.t, e.db.SuperURL, "SELECT id::text FROM users WHERE email = 'viewer@example.org'")
 	step := func(n string) func() { return func() { e.vars["n"] = n; e.run(rename, viewer) } }
 	const on = " FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION audit_mutant()"
@@ -658,22 +699,48 @@ func (e *auditEnv) watched(viewer auditCaller) {
 	}
 	const undo = "DROP FUNCTION audit_mutant() CASCADE"
 	step("one")() // as it is nothing is told, or the test has failed by now
-	e.would("another user who is changed beside the first", "\"~users:$user\"", fn("UPDATE users SET display_name = display_name || '!' WHERE email LIKE 'kim%' AND id <> NEW.id;")+"CREATE TRIGGER audit_mutant AFTER UPDATE ON users"+on, undo, step("two"))
+	e.would("another user who is changed beside the first", "~users:$user(display_name)", fn("UPDATE users SET display_name = display_name || '!' WHERE email LIKE 'kim%' AND id <> NEW.id;")+"CREATE TRIGGER audit_mutant AFTER UPDATE ON users"+on, undo, step("two"))
 	e.would("an entry that says nothing", "user.update has a diff: false", fn("NEW.diff := '[]';")+"CREATE TRIGGER audit_mutant BEFORE INSERT ON audit_events"+on, undo, step("three"))
 	e.would("an entry of somebody else", "left\n", fn("NEW.resource_id := NEW.actor_id::text;")+"CREATE TRIGGER audit_mutant BEFORE INSERT ON audit_events"+on, undo, step("four"))
 	e.would("an incident that a request changes without an entry", "~incidents:", "SELECT 1", "DELETE FROM audit_probe WHERE tbl = 'incidents' AND viewer = '00000000-0000-0000-0000-000000000001'", func() {
 		mark, _ := e.begin("an incident by hand")
 		storetest.Exec(e.t, e.db.SuperURL, "DO $$ BEGIN PERFORM set_config('pulsus.viewer', '00000000-0000-0000-0000-000000000001', true); UPDATE incidents SET last_activity_at = last_activity_at + interval '1 second'; END $$")
-		e.rows("an incident by hand", mark, "")
+		e.rows("an incident by hand", mark, "", nil, false)
 	})
+	e.would("a rename that also gives another role", "(display_name,role): no entry tells of role, which was viewer and is editor", fn("NEW.role := 'editor';")+"CREATE TRIGGER audit_mutant BEFORE UPDATE ON users"+on,
+		undo+"; SET LOCAL session_replication_role = replica; UPDATE users SET role = 'viewer' WHERE id = '"+e.vars["account"]+"'", step("five"))
+	e.would("a diff with more than was changed", "says that role is", fn(`NEW.diff := '{"name": true, "role": ["viewer", "admin"]}';`)+"CREATE TRIGGER audit_mutant BEFORE INSERT ON audit_events"+on, undo, step("six"))
+	e.would("a diff with a made-up title", "says that title is made up, and it is Seven", fn(`NEW.diff := '[{"op": "replace", "path": "/title", "value": "made up"}]';`)+"CREATE TRIGGER audit_mutant BEFORE INSERT ON audit_events"+on, undo, func() {
+		const saved = api + "/saved-queries"
+		e.run(auditStep{route: "PATCH " + saved + "/{uid}", args: "k-$w", etag: saved + "/k-$w", body: `{"title":"Seven"}`, want: []string{"saved_query.update saved_query:k-$w"}, rows: "~saved_queries:k-$w(title)"}, viewer)
+	})
+	entry := func(action string) string {
+		return `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT org_id, 13, max(at) + interval '1 microsecond', gen_random_uuid(), 'system', '` + action + `', sha256('x') FROM audit_events GROUP BY org_id;`
+	}
+	const renamed = "UPDATE users SET display_name = display_name || '.' WHERE email = 'viewer@example.org'"
+	byHand := func(sql ...string) func() {
+		return func() {
+			mark, last := e.begin("something by hand")
+			for _, x := range sql {
+				storetest.Exec(e.t, e.db.SuperURL, x)
+			}
+			e.rows("something by hand", mark, "", e.entries(last, false), false)
+		}
+	}
+	e.would("somebody who is changed while the server makes a key", "~users:$account(display_name)", "SELECT 1", "SELECT 1", byHand(entry("secret.set")+renamed))
+	e.would("a change in two transactions", "is in 2 transactions", "SELECT 1", "SELECT 1", byHand(entry("user.update")+renamed, entry("user.update")+renamed))
+	e.would("a key that a command makes by the way", "secret.set", "SELECT 1", "SELECT 1", func() {
+		e.command("a command by hand", nil, "", func() error { storetest.Exec(e.t, e.db.SuperURL, entry("secret.set")); return nil })
+	})
+	e.would("who takes an incident without an entry, in the server's name", "(acked_by)", "SELECT 1", "DELETE FROM audit_probe WHERE tbl = 'incidents' AND viewer = 'system' AND cols = '{acked_by}'",
+		byHand("DO $$ BEGIN PERFORM set_config('pulsus.viewer', 'system', true); UPDATE incidents SET acked_by = gen_random_uuid(); END $$"))
 	// The server's own keys and a session that goes on may fall into any step.
 	mark, last := e.begin("the server's own")
-	storetest.Exec(e.t, e.db.SuperURL, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT org_id, 13, max(at) + interval '1 microsecond', gen_random_uuid(), 'system', 'secret.set', sha256('x') FROM audit_events GROUP BY org_id;
-		UPDATE sessions SET idle_expires_at = idle_expires_at + interval '1 second'`)
-	if got := e.entries(last); len(got) > 0 {
+	storetest.Exec(e.t, e.db.SuperURL, entry("secret.set")+`UPDATE sessions SET idle_expires_at = idle_expires_at + interval '1 second'`)
+	if got := e.entries(last, false); len(got) > 0 {
 		e.errorf("the server's own key counts as an entry of the step beside it: %v", got)
 	}
-	e.rows("the server's own", mark, "")
+	e.rows("the server's own", mark, "", nil, false)
 }
 
 // entryIs compares an entry with what is wanted, which may end in a star for an id that the server made.
@@ -691,24 +758,24 @@ func auditSteps() []auditStep {
 	return []auditStep{
 		{route: "POST " + folders, body: `{"uid":"f-$w","title":"Folder $w","parent":"root"}`, want: []string{"folder.create folder:f-$w"}, rows: "+folders:f-$w"},
 		{route: "POST " + folders, body: `{"uid":"g-$w","title":"Other $w","parent":"root"}`, want: []string{"folder.create folder:g-$w"}, rows: "+folders:g-$w"},
-		{route: "PATCH " + folders + "/{uid}", args: "f-$w", etag: folders + "/f-$w", body: `{"title":"Renamed $w"}`, want: []string{"folder.rename folder:f-$w"}, rows: "~folders:f-$w"},
-		{route: "PATCH " + folders + "/{uid}", args: "g-$w", etag: folders + "/g-$w", body: `{"parent":"f-$w"}`, want: []string{"folder.move folder:g-$w"}, rows: "~folders:g-$w"},
-		{route: "PATCH " + folders + "/{uid}", args: "g-$w", etag: folders + "/g-$w", body: `{"title":"Both $w","parent":"root"}`, want: []string{"folder.rename folder:g-$w", "folder.move folder:g-$w"}, rows: "~folders:g-$w"},
-		{route: "PATCH " + folders + "/{uid}", args: "g-$w", etag: folders + "/g-$w", body: `{"parent":"f-$w"}`, want: []string{"folder.move folder:g-$w"}, rows: "~folders:g-$w"},
+		{route: "PATCH " + folders + "/{uid}", args: "f-$w", etag: folders + "/f-$w", body: `{"title":"Renamed $w"}`, want: []string{"folder.rename folder:f-$w"}, rows: "~folders:f-$w(title)"},
+		{route: "PATCH " + folders + "/{uid}", args: "g-$w", etag: folders + "/g-$w", body: `{"parent":"f-$w"}`, want: []string{"folder.move folder:g-$w"}, rows: "~folders:g-$w(parent_id)"},
+		{route: "PATCH " + folders + "/{uid}", args: "g-$w", etag: folders + "/g-$w", body: `{"title":"Both $w","parent":"root"}`, want: []string{"folder.rename folder:g-$w", "folder.move folder:g-$w"}, rows: "~folders:g-$w(parent_id,title)"},
+		{route: "PATCH " + folders + "/{uid}", args: "g-$w", etag: folders + "/g-$w", body: `{"parent":"f-$w"}`, want: []string{"folder.move folder:g-$w"}, rows: "~folders:g-$w(parent_id)"},
 		{route: "POST " + boards, body: `{"uid":"m-$w","spec":` + auditPane + `,"import":{"key":"uid:$w","hash":"$hash","name":"a.json","converter":1,"report":{"panels":[]}}}`, want: []string{"board.create board:m-$w 1"}, rows: "+board_imports:m-$w +board_versions:m-$w +boards:m-$w"},
 		{route: "POST " + boards, body: `{"uid":"b-$w","spec":` + auditPane + `,"folder":"g-$w"}`, want: []string{"board.create board:b-$w 1"}, rows: "+board_versions:b-$w +boards:b-$w"},
 		{route: "PUT " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", body: `{"spec":{"title":"Changed","panels":[],"sections":[]}}`, want: []string{"board.update board:b-$w 2"}, rows: "+board_versions:b-$w ~boards:b-$w"},
 		{route: "POST " + boards + "/{uid}/versions/{n}/restore", args: "b-$w 1", etag: boards + "/b-$w", body: `{"message":"back"}`, want: []string{"board.restore board:b-$w 3"}, rows: "+board_versions:b-$w ~boards:b-$w"},
-		{route: "PUT " + boards + "/{uid}/folder", args: "b-$w", body: `{"folder":"f-$w"}`, want: []string{"board.move board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w"},
-		{route: "DELETE " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", want: []string{"board.delete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w"},
-		{route: "POST " + api + "/deleted-boards/{uid}/restore", args: "b-$w", body: `{}`, want: []string{"board.undelete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w"},
-		{route: "DELETE " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", want: []string{"board.delete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w"},
-		{route: "POST " + boards, body: `{"uid":"b-$w","spec":` + auditPane + `,"folder":"g-$w"}`, want: []string{"board.uid.free board:b-$w", "board.create board:b-$w 1"}, rows: "+board_versions:b-$w +boards:b-$w ~boards:*"},
-		{route: "DELETE " + folders + "/{uid}", args: "f-$w", etag: folders + "/f-$w", want: []string{"folder.delete folder:f-$w"}, rows: "~boards:* ~folders:f-$w ~folders:g-$w"},
-		{route: "POST " + folders, body: `{"uid":"f-$w","title":"Again $w","parent":"root"}`, want: []string{"folder.uid.free folder:f-$w", "folder.create folder:f-$w"}, rows: "+folders:f-$w ~folders:*"},
+		{route: "PUT " + boards + "/{uid}/folder", args: "b-$w", body: `{"folder":"f-$w"}`, want: []string{"board.move board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w(folder_id)"},
+		{route: "DELETE " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", want: []string{"board.delete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w(deleted_at)"},
+		{route: "POST " + api + "/deleted-boards/{uid}/restore", args: "b-$w", body: `{}`, want: []string{"board.undelete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w(deleted_at)"},
+		{route: "DELETE " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", save: map[string]string{"gone": "SELECT id::text FROM boards WHERE uid = 'b-$w'"}, want: []string{"board.delete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w(deleted_at)"},
+		{route: "POST " + boards, body: `{"uid":"b-$w","spec":` + auditPane + `,"folder":"g-$w"}`, want: []string{"board.uid.free board:b-$w", "board.create board:b-$w 1"}, rows: "+board_versions:b-$w +boards:b-$w ~boards:b-$w(uid)"},
+		{route: "DELETE " + folders + "/{uid}", args: "f-$w", etag: folders + "/f-$w", want: []string{"folder.delete folder:f-$w"}, rows: "~boards:$gone(folder_id) ~folders:f-$w(deleted_at) ~folders:g-$w(parent_id)"},
+		{route: "POST " + folders, body: `{"uid":"f-$w","title":"Again $w","parent":"root"}`, want: []string{"folder.uid.free folder:f-$w", "folder.create folder:f-$w"}, rows: "+folders:f-$w ~folders:f-$w(uid)"},
 
 		{route: "POST " + saved, body: `{"uid":"q-$w","title":"Query $w","area":"shared","spec":` + auditSave + `}`, want: []string{"saved_query.create saved_query:q-$w"}, rows: "+saved_queries:q-$w"},
-		{route: "PATCH " + saved + "/{uid}", args: "q-$w", etag: saved + "/q-$w", body: `{"title":"Other $w"}`, want: []string{"saved_query.update saved_query:q-$w"}, rows: "~saved_queries:q-$w"},
+		{route: "PATCH " + saved + "/{uid}", args: "q-$w", etag: saved + "/q-$w", body: `{"title":"Other $w"}`, want: []string{"saved_query.update saved_query:q-$w"}, rows: "~saved_queries:q-$w(title)"},
 		{route: "POST " + saved, body: `{"uid":"k-$w","title":"Kept $w","area":"shared","spec":` + auditSave + `}`, want: []string{"saved_query.create saved_query:k-$w"}, rows: "+saved_queries:k-$w"},
 		{route: "DELETE " + saved + "/{uid}", args: "q-$w", etag: saved + "/q-$w", want: []string{"saved_query.delete saved_query:q-$w"}, rows: "-saved_queries:q-$w"},
 		{route: "POST " + api + "/annotations", body: `{"at":$now,"kind":"deploy","text":"$w"}`, save: map[string]string{"note": "id"}, want: []string{"annotation.create annotation:$note"}, rows: "+annotations:$note"},
@@ -716,8 +783,8 @@ func auditSteps() []auditStep {
 
 		{route: "POST " + boards, body: `{"uid":"l-$w","spec":` + auditPane + `}`, want: []string{"board.create board:l-$w 1"}, rows: "+board_versions:l-$w +boards:l-$w"},
 		{route: "POST " + rules, query: "?paused=true", body: `{"uid":"r-$w","spec":` + auditRule + `}`, want: []string{"alert_rule.create alert_rule:r-$w"}, rows: "+alert_rule_versions:r-$w +alert_rules:r-$w +rule_pause_spans:r-$w"},
-		{route: "POST " + rules + "/{uid}/resume", args: "r-$w", etag: rules + "/r-$w", want: []string{"alert_rule.resume alert_rule:r-$w"}, rows: "~alert_rules:r-$w ~rule_pause_spans:r-$w"},
-		{route: "POST " + rules + "/{uid}/pause", args: "r-$w", etag: rules + "/r-$w", want: []string{"alert_rule.pause alert_rule:r-$w"}, rows: "+rule_pause_spans:r-$w ~alert_rules:r-$w"},
+		{route: "POST " + rules + "/{uid}/resume", args: "r-$w", etag: rules + "/r-$w", want: []string{"alert_rule.resume alert_rule:r-$w"}, rows: "~alert_rules:r-$w(paused) ~rule_pause_spans:r-$w"},
+		{route: "POST " + rules + "/{uid}/pause", args: "r-$w", etag: rules + "/r-$w", want: []string{"alert_rule.pause alert_rule:r-$w"}, rows: "+rule_pause_spans:r-$w ~alert_rules:r-$w(paused)"},
 		{route: "PUT " + rules + "/{uid}", args: "r-$w", etag: rules + "/r-$w", body: `{"spec":` + strings.Replace(auditRule, "0.5", "0.6", 1) + `}`, want: []string{"alert_rule.update alert_rule:r-$w"}, rows: "+alert_rule_versions:r-$w ~alert_rules:r-$w"},
 		{route: "POST " + rules + "/{uid}/links", args: "r-$w", etag: rules + "/r-$w", body: `{"board":"l-$w","panel":"p","refs":["A"]}`, want: []string{"alert_rule.pin alert_rule:r-$w"}, rows: "+alert_rule_links:r-$w +alert_rule_versions:r-$w ~alert_rules:r-$w"},
 		{route: "PUT " + boards + "/{uid}", args: "l-$w", etag: boards + "/l-$w", body: `{"spec":` + strings.Replace(auditPane, `"text":"up"`, `"text":"up > 0"`, 1) + `}`, want: []string{"board.update board:l-$w 2"}, rows: "+board_versions:l-$w ~alert_rule_links:r-$w ~boards:l-$w"},
@@ -726,37 +793,37 @@ func auditSteps() []auditStep {
 		{route: "POST " + rules + "/{uid}/links", args: "r-$w", etag: rules + "/r-$w", body: `{"board":"l-$w","newPanel":true}`, want: []string{"board.update board:l-$w 3", "alert_rule.pin alert_rule:r-$w"}, rows: "+alert_rule_links:r-$w +alert_rule_versions:r-$w +board_versions:l-$w ~alert_rules:r-$w ~boards:l-$w"},
 		{route: "POST " + rules + "/batch", body: `{"rules":[{"spec":` + strings.Replace(auditRule, "Rule", "First", 1) + `},{"spec":` + strings.Replace(auditRule, "Rule", "Second", 1) + `}]}`,
 			want: []string{"alert_rule.create alert_rule:*", "alert_rule.create alert_rule:*"}, rows: "+alert_rule_versions:* +alert_rule_versions:* +alert_rules:* +alert_rules:*"},
-		{route: "DELETE " + rules + "/{uid}", args: "r-$w", etag: rules + "/r-$w", want: []string{"alert_rule.delete alert_rule:r-$w"}, rows: "-alert_rule_links:r-$w ~alert_rules:r-$w ~rule_pause_spans:r-$w?"},
-		{route: "POST " + rules, body: `{"uid":"r-$w","spec":` + auditRule + `}`, want: []string{"alert_rule.restore alert_rule:r-$w"}, rows: "+alert_rule_deletions:r-$w +alert_rule_versions:r-$w ~alert_rules:r-$w ~alert_instances:r-$w?"},
+		{route: "DELETE " + rules + "/{uid}", args: "r-$w", etag: rules + "/r-$w", want: []string{"alert_rule.delete alert_rule:r-$w"}, rows: "-alert_rule_links:r-$w ~alert_rules:r-$w(deleted_at) ~rule_pause_spans:r-$w?"},
+		{route: "POST " + rules, body: `{"uid":"r-$w","spec":` + auditRule + `}`, want: []string{"alert_rule.restore alert_rule:r-$w"}, rows: "+alert_rule_deletions:r-$w +alert_rule_versions:r-$w ~alert_rules:r-$w(deleted_at,paused) ~alert_instances:r-$w?"},
 		{route: "POST " + rules + "/{uid}/links", args: "r-$w", etag: rules + "/r-$w", body: `{"board":"l-$w","panel":"p","refs":["A"]}`, want: []string{"alert_rule.pin alert_rule:r-$w"}, rows: "+alert_rule_links:r-$w +alert_rule_versions:r-$w ~alert_rules:r-$w"},
 		{route: "POST " + rules + "/import", file: rules + "/export", was: "Rule $w", is: "Imported $w", want: []string{"alert_rule.import.update alert_rule:r-$w"}, rows: "+alert_rule_links:r-$w +alert_rule_versions:r-$w -alert_rule_links:r-$w ~alert_rules:r-$w"},
 		{route: "POST " + rules + "/import", file: rules + "/export", was: "r-$w", is: "i-$w", want: []string{"alert_rule.import.create alert_rule:i-$w"}, rows: "+alert_rule_links:i-$w +alert_rule_versions:i-$w +alert_rules:i-$w +rule_pause_spans:i-$w"},
-		{route: "DELETE " + rules + "/{uid}", args: "i-$w", etag: rules + "/i-$w", want: []string{"alert_rule.delete alert_rule:i-$w"}, rows: "-alert_rule_links:i-$w ~alert_rules:i-$w ~rule_pause_spans:i-$w"},
-		{route: "POST " + rules + "/import", file: rules + "/export", was: "r-$w", is: "i-$w", same: true, want: []string{"alert_rule.import.restore alert_rule:i-$w"}, rows: "+alert_rule_deletions:i-$w +alert_rule_links:i-$w +alert_rule_versions:i-$w +rule_pause_spans:i-$w ~alert_rules:i-$w ~alert_instances:i-$w?"},
+		{route: "DELETE " + rules + "/{uid}", args: "i-$w", etag: rules + "/i-$w", want: []string{"alert_rule.delete alert_rule:i-$w"}, rows: "-alert_rule_links:i-$w ~alert_rules:i-$w(deleted_at) ~rule_pause_spans:i-$w"},
+		{route: "POST " + rules + "/import", file: rules + "/export", was: "r-$w", is: "i-$w", same: true, want: []string{"alert_rule.import.restore alert_rule:i-$w"}, rows: "+alert_rule_deletions:i-$w +alert_rule_links:i-$w +alert_rule_versions:i-$w +rule_pause_spans:i-$w ~alert_rules:i-$w(deleted_at) ~alert_instances:i-$w?"},
 		{route: "POST " + rules + "/import", file: rules + "/export", was: "Imported $w", is: "Twice $w", want: []string{"alert_rule.import.update alert_rule:i-$w", "alert_rule.import.update alert_rule:r-$w"}, rows: "+alert_rule_links:i-$w +alert_rule_links:r-$w +alert_rule_versions:i-$w +alert_rule_versions:r-$w -alert_rule_links:i-$w -alert_rule_links:r-$w ~alert_rules:i-$w ~alert_rules:r-$w"},
 
-		{route: "POST " + points, body: hook("1", ""), want: []string{"secret.set secret:*", "contact_point.create contact_point:cp-${w}1"}, rows: "+contact_points:cp-${w}1 +data_keys:*? +notify_integration_hosts:cp-${w}1 +secrets:cp-${w}1 ~contact_points:cp-${w}1"},
-		{route: "POST " + points, body: hook("2", "$default"), want: []string{"secret.set secret:*", "contact_point.create contact_point:cp-${w}2"}, rows: "+contact_points:cp-${w}2 +notify_integration_hosts:cp-${w}2 +notify_route_state:? +secrets:cp-${w}2 ~contact_points:cp-${w}2 ~notify_route_state:?"},
-		{route: "PUT " + points + "/{uid}", args: "cp-${w}1", etag: points + "/cp-${w}1", body: hook("1", ""), same: true, want: []string{"secret.replace secret:*", "contact_point.update contact_point:cp-${w}1"}, rows: "~contact_points:cp-${w}1 ~notify_integration_hosts:cp-${w}1 ~secrets:cp-${w}1"},
-		{route: "PUT " + points + "/{uid}", args: "cp-${w}1", etag: points + "/cp-${w}1", body: strings.Replace(hook("1", ""), `"uid":"hook"`, `"uid":"other"`, 1), want: []string{"secret.delete secret:*", "secret.set secret:*", "contact_point.update contact_point:cp-${w}1"}, rows: "+notify_integration_hosts:cp-${w}1 +secrets:cp-${w}1 -notify_integration_hosts:cp-${w}1 -secrets:cp-${w}1 ~contact_points:cp-${w}1"},
-		{route: "POST " + points + "/{uid}/roles/{role}", args: "cp-${w}1 default", body: `{"from":"$holder"}`, want: []string{"contact_point.update contact_point:$holder", "contact_point.update contact_point:cp-${w}1"}, rows: "~contact_points:cp-${w}1 ~contact_points:$holder ~notify_integration_hosts:cp-${w}1 ~notify_integration_hosts:$holder ~notify_route_state:"},
+		{route: "POST " + points, body: hook("1", ""), want: []string{"secret.set secret:*", "contact_point.create contact_point:cp-${w}1"}, rows: "+contact_points:cp-${w}1 +data_keys:*? +notify_integration_hosts:cp-${w}1 +secrets:cp-${w}1 ~contact_points:cp-${w}1(integrations)"},
+		{route: "POST " + points, body: hook("2", "$default"), want: []string{"secret.set secret:*", "contact_point.create contact_point:cp-${w}2"}, rows: "+contact_points:cp-${w}2 +notify_integration_hosts:cp-${w}2 +notify_route_state:? +secrets:cp-${w}2 ~contact_points:cp-${w}2(integrations) ~notify_route_state:?"},
+		{route: "PUT " + points + "/{uid}", args: "cp-${w}1", etag: points + "/cp-${w}1", body: hook("1", ""), same: true, want: []string{"secret.replace secret:*", "contact_point.update contact_point:cp-${w}1"}, rows: "~contact_points:cp-${w}1 ~notify_integration_hosts:cp-${w}1 ~secrets:cp-${w}1(ciphertext)"},
+		{route: "PUT " + points + "/{uid}", args: "cp-${w}1", etag: points + "/cp-${w}1", body: strings.Replace(hook("1", ""), `"uid":"hook"`, `"uid":"other"`, 1), want: []string{"secret.delete secret:*", "secret.set secret:*", "contact_point.update contact_point:cp-${w}1"}, rows: "+notify_integration_hosts:cp-${w}1 +secrets:cp-${w}1 -notify_integration_hosts:cp-${w}1 -secrets:cp-${w}1 ~contact_points:cp-${w}1(integrations)"},
+		{route: "POST " + points + "/{uid}/roles/{role}", args: "cp-${w}1 default", body: `{"from":"$holder"}`, want: []string{"contact_point.update contact_point:$holder", "contact_point.update contact_point:cp-${w}1"}, rows: "~contact_points:cp-${w}1(is_default) ~contact_points:$holder(is_default) ~notify_integration_hosts:cp-${w}1 ~notify_integration_hosts:$holder ~notify_route_state:"},
 		{route: "POST " + points + "/{uid}/integrations/{integration}/test", args: "cp-${w}1 other", want: []string{"contact_point.test contact_point:cp-${w}1"}, rows: "+delivery_jobs:cp-${w}1"},
-		{route: "DELETE " + points + "/{uid}", args: "cp-${w}2", etag: points + "/cp-${w}2", want: []string{"secret.delete secret:*", "contact_point.delete contact_point:cp-${w}2"}, rows: "-secrets:cp-${w}2 ~contact_points:cp-${w}2"},
-		{route: "POST " + points, body: hook("2", ""), want: []string{"secret.set secret:*", "contact_point.uid.free contact_point:cp-${w}2", "contact_point.create contact_point:cp-${w}2"}, rows: "+contact_points:cp-${w}2 +notify_integration_hosts:cp-${w}2 +secrets:cp-${w}2 ~contact_points:* ~contact_points:cp-${w}2"},
+		{route: "DELETE " + points + "/{uid}", args: "cp-${w}2", etag: points + "/cp-${w}2", want: []string{"secret.delete secret:*", "contact_point.delete contact_point:cp-${w}2"}, rows: "-secrets:cp-${w}2 ~contact_points:cp-${w}2(deleted_at)"},
+		{route: "POST " + points, body: hook("2", ""), want: []string{"secret.set secret:*", "contact_point.uid.free contact_point:cp-${w}2", "contact_point.create contact_point:cp-${w}2"}, rows: "+contact_points:cp-${w}2 +notify_integration_hosts:cp-${w}2 +secrets:cp-${w}2 ~contact_points:cp-${w}2(integrations) ~contact_points:cp-${w}2(uid)"},
 		{route: "POST " + templates, body: `{"name":"t$w","body":"{{ define \"t$w\" }}a{{ end }}"}`, want: []string{"notification_template.create notification_template:t$w"}, rows: "+notification_templates:t$w"},
-		{route: "PUT " + templates + "/{name}", args: "t$w", etag: templates + "/t$w", body: `{"body":"{{ define \"t$w\" }}b{{ end }}"}`, want: []string{"notification_template.update notification_template:t$w"}, rows: "~notification_templates:t$w"},
+		{route: "PUT " + templates + "/{name}", args: "t$w", etag: templates + "/t$w", body: `{"body":"{{ define \"t$w\" }}b{{ end }}"}`, want: []string{"notification_template.update notification_template:t$w"}, rows: "~notification_templates:t$w(body)"},
 		{route: "POST " + templates, body: `{"name":"k$w","body":"{{ define \"k$w\" }}a{{ end }}"}`, want: []string{"notification_template.create notification_template:k$w"}, rows: "+notification_templates:k$w"},
 		{route: "DELETE " + templates + "/{name}", args: "t$w", etag: templates + "/t$w", want: []string{"notification_template.delete notification_template:t$w"}, rows: "-notification_templates:t$w"},
 		{route: "PUT " + api + "/alerting/notification-policy", etag: api + "/alerting/notification-policy", body: `{"receiver":"cp-${w}1","groupWait":"1s"}`, want: []string{"notification_policy.$first notification_policy:$org"}, rows: "+notification_policies:"},
 		{route: "POST " + api + "/alerting/notification-policy/import", etag: api + "/alerting/notification-policy", file: api + "/alerting/notification-policy/export", was: "group_wait: 1s", is: "group_wait: 2s", want: []string{"notification_policy.import notification_policy:$org"}, rows: "+notification_policies:"},
 		{route: "POST " + silences, body: `{"uid":"s-$w","scope":{"rules":["r-$w"]},"schedule":{"minutes":60},"reason":"work"}`, want: []string{"silence.create silence:s-$w"}, rows: "+silence_windows:s-$w +silences:s-$w"},
-		{route: "PUT " + silences + "/{uid}", args: "s-$w", etag: silences + "/s-$w", body: `{"scope":{"rules":["r-$w"]},"schedule":{"minutes":90},"reason":"more work"}`, want: []string{"silence.update silence:s-$w"}, rows: "~silence_windows:s-$w ~silences:s-$w"},
-		{route: "POST " + silences + "/{uid}/extend", args: "s-$w", etag: silences + "/s-$w", body: `{"minutes":30}`, want: []string{"silence.extend silence:s-$w"}, rows: "~silence_windows:s-$w ~silences:s-$w"},
-		{route: "POST " + silences + "/{uid}/end", args: "s-$w", etag: silences + "/s-$w", body: `{"which":"all"}`, want: []string{"silence.end silence:s-$w"}, rows: "~silence_windows:s-$w ~silences:s-$w"},
+		{route: "PUT " + silences + "/{uid}", args: "s-$w", etag: silences + "/s-$w", body: `{"scope":{"rules":["r-$w"]},"schedule":{"minutes":90},"reason":"more work"}`, want: []string{"silence.update silence:s-$w"}, rows: "~silence_windows:s-$w ~silences:s-$w(last_end,reason,schedule)"},
+		{route: "POST " + silences + "/{uid}/extend", args: "s-$w", etag: silences + "/s-$w", body: `{"minutes":30}`, want: []string{"silence.extend silence:s-$w"}, rows: "~silence_windows:s-$w ~silences:s-$w(last_end,schedule)"},
+		{route: "POST " + silences + "/{uid}/end", args: "s-$w", etag: silences + "/s-$w", body: `{"which":"all"}`, want: []string{"silence.end silence:s-$w"}, rows: "~silence_windows:s-$w ~silences:s-$w(ended_at,last_end)"},
 		{route: "POST " + silences, body: `{"uid":"w-$w","scope":{"rules":["r-$w"]},"schedule":{"minutes":60},"reason":"work"}`, want: []string{"silence.create silence:w-$w"}, rows: "+silence_windows:w-$w +silences:w-$w"},
-		{route: "POST " + silences + "/{uid}/end", args: "w-$w", etag: silences + "/w-$w", body: `{"which":"window"}`, want: []string{"silence.end silence:w-$w"}, rows: "~silence_windows:w-$w ~silences:w-$w"},
+		{route: "POST " + silences + "/{uid}/end", args: "w-$w", etag: silences + "/w-$w", body: `{"which":"window"}`, want: []string{"silence.end silence:w-$w"}, rows: "~silence_windows:w-$w ~silences:w-$w(ended_at,last_end)"},
 		{route: "PUT " + api + "/redaction-policy", etag: api + "/redaction-policy", body: `{"schemaVersion":1,"protectedKeys":["k$w"]}`, want: []string{"redaction_policy.$first redaction_policy:$org"}, rows: "${new}redaction_policies:"},
-		{route: "PUT " + api + "/retention/{domain}", args: "alert_history", body: `{"class":$class}`, want: []string{"retention_policy.update retention_policy:alert_history"}, rows: "+retention_policies:alert_history? ~retention_policies:alert_history"},
+		{route: "PUT " + api + "/retention/{domain}", args: "alert_history", body: `{"class":$class}`, want: []string{"retention_policy.update retention_policy:alert_history"}, rows: "+retention_policies:alert_history? ~retention_policies:alert_history(converged_at,rclass)"},
 		{route: "GET " + api + "/audit/export", query: "?format=jsonl&from=$now", want: []string{"audit.export organisation:$org"}, rows: ""},
 	}
 }
@@ -768,10 +835,10 @@ func auditRoles() []auditStep {
 		return `{"uid":"cp-p1","name":"On call p1"` + more + `,"integrations":[{"uid":"other","kind":"webhook","settings":{"url":{"value":"$hook/x"}}}]}`
 	}
 	return []auditStep{
-		{route: "PUT " + points + "/{uid}", args: "cp-p1", etag: points + "/cp-p1", body: save(`,"isFallback":true`), want: []string{"secret.replace secret:*", "contact_point.update contact_point:cp-p1"}, rows: "~contact_points:cp-p1 ~notify_integration_hosts:cp-p1 ~secrets:cp-p1"},
-		{route: "POST " + points + "/{uid}/roles/{role}", args: "cp-p2 fallback", body: `{"from":"cp-p1"}`, want: []string{"contact_point.update contact_point:cp-p1", "contact_point.update contact_point:cp-p2"}, rows: "~contact_points:cp-p1 ~contact_points:cp-p2 ~notify_integration_hosts:cp-p1 ~notify_integration_hosts:cp-p2"},
-		{route: "PUT " + points + "/{uid}", args: "cp-p1", etag: points + "/cp-p1", body: save(`,"isHeartbeat":true`), want: []string{"secret.replace secret:*", "contact_point.update contact_point:cp-p1"}, rows: "~contact_points:cp-p1 ~notify_integration_hosts:cp-p1 ~secrets:cp-p1"},
-		{route: "POST " + points + "/{uid}/roles/{role}", args: "cp-t1 heartbeat", body: `{"from":"cp-p1"}`, want: []string{"contact_point.update contact_point:cp-p1", "contact_point.update contact_point:cp-t1"}, rows: "~contact_points:cp-p1 ~contact_points:cp-t1 ~notify_integration_hosts:cp-p1 ~notify_integration_hosts:cp-t1"},
+		{route: "PUT " + points + "/{uid}", args: "cp-p1", etag: points + "/cp-p1", body: save(`,"isFallback":true`), want: []string{"secret.replace secret:*", "contact_point.update contact_point:cp-p1"}, rows: "~contact_points:cp-p1(is_fallback) ~notify_integration_hosts:cp-p1 ~secrets:cp-p1(ciphertext)"},
+		{route: "POST " + points + "/{uid}/roles/{role}", args: "cp-p2 fallback", body: `{"from":"cp-p1"}`, want: []string{"contact_point.update contact_point:cp-p1", "contact_point.update contact_point:cp-p2"}, rows: "~contact_points:cp-p1(is_fallback) ~contact_points:cp-p2(is_fallback) ~notify_integration_hosts:cp-p1 ~notify_integration_hosts:cp-p2"},
+		{route: "PUT " + points + "/{uid}", args: "cp-p1", etag: points + "/cp-p1", body: save(`,"isHeartbeat":true`), want: []string{"secret.replace secret:*", "contact_point.update contact_point:cp-p1"}, rows: "~contact_points:cp-p1(is_heartbeat) ~notify_integration_hosts:cp-p1 ~secrets:cp-p1(ciphertext)"},
+		{route: "POST " + points + "/{uid}/roles/{role}", args: "cp-t1 heartbeat", body: `{"from":"cp-p1"}`, want: []string{"contact_point.update contact_point:cp-p1", "contact_point.update contact_point:cp-t1"}, rows: "~contact_points:cp-p1(is_heartbeat) ~contact_points:cp-t1(is_heartbeat) ~notify_integration_hosts:cp-p1 ~notify_integration_hosts:cp-t1"},
 	}
 }
 
@@ -782,7 +849,7 @@ func auditLocal() []auditStep {
 		{route: "POST " + api + "/folders", body: `{"uid":"f-$w","title":"Folder $w","parent":"root"}`, want: []string{"folder.create folder:f-$w"}, rows: "+folders:f-$w"},
 		{route: "POST " + boards, body: `{"uid":"b-$w","spec":` + auditPane + `,"folder":"f-$w"}`, want: []string{"board.create board:b-$w 1"}, rows: "+board_versions:b-$w +boards:b-$w"},
 		{route: "PUT " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", body: `{"spec":{"title":"Changed","panels":[],"sections":[]}}`, want: []string{"board.update board:b-$w 2"}, rows: "+board_versions:b-$w ~boards:b-$w"},
-		{route: "DELETE " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", want: []string{"board.delete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w"},
+		{route: "DELETE " + boards + "/{uid}", args: "b-$w", etag: boards + "/b-$w", want: []string{"board.delete board:b-$w"}, rows: "+board_events:b-$w ~boards:b-$w(deleted_at)"},
 		{route: "POST " + api + "/alerting/rules", query: "?paused=true", body: `{"uid":"r-$w","spec":` + auditRule + `}`, want: []string{"alert_rule.create alert_rule:r-$w"}, rows: "+alert_rule_versions:r-$w +alert_rules:r-$w +rule_pause_spans:r-$w"},
 	}
 }
@@ -791,11 +858,11 @@ func auditLocal() []auditStep {
 func auditAlerts() []auditStep {
 	const alert, incident = api + "/alerting/rules/{uid}/instances/{instance}/", api + "/alerting/incidents/{id}/"
 	return []auditStep{
-		{route: "POST " + alert + "ack", args: "fire-$w $instance", want: []string{"alert.ack alert_instance:fire-$w/$instance"}, rows: "+alert_ack_log:fire-$w +alert_ack_seq:? ~alert_ack_seq:? +alert_events:fire-$w +alert_transitions:fire-$w ~alert_instances:fire-$w"},
-		{route: "POST " + alert + "unack", args: "fire-$w $instance", want: []string{"alert.unack alert_instance:fire-$w/$instance"}, rows: "+alert_ack_log:fire-$w +alert_events:fire-$w +alert_transitions:fire-$w +alert_ack_seq:? ~alert_ack_seq:? ~alert_instances:fire-$w"},
-		{route: "POST " + incident + "ack", args: "$incident", want: []string{"incident.ack incident:$incident"}, rows: "~incidents:$incident"},
-		{route: "POST " + incident + "unack", args: "$incident", want: []string{"incident.unack incident:$incident"}, rows: "~incidents:$incident"},
-		{route: "POST " + incident + "resolve", args: "$incident", want: []string{"incident.resolve incident:$incident"}, rows: "~alert_instances:fire-$w ~incident_alerts:fire-$w ~incidents:$incident"},
+		{route: "POST " + alert + "ack", args: "fire-$w $instance", want: []string{"alert.ack alert_instance:fire-$w/$instance"}, rows: "+alert_ack_log:fire-$w +alert_ack_seq:? ~alert_ack_seq:? +alert_events:fire-$w +alert_transitions:fire-$w ~alert_instances:fire-$w(acked_at)"},
+		{route: "POST " + alert + "unack", args: "fire-$w $instance", want: []string{"alert.unack alert_instance:fire-$w/$instance"}, rows: "+alert_ack_log:fire-$w +alert_events:fire-$w +alert_transitions:fire-$w +alert_ack_seq:? ~alert_ack_seq:? ~alert_instances:fire-$w(acked_at)"},
+		{route: "POST " + incident + "ack", args: "$incident", want: []string{"incident.ack incident:$incident"}, rows: "~incidents:$incident(acked_at,acked_by)"},
+		{route: "POST " + incident + "unack", args: "$incident", want: []string{"incident.unack incident:$incident"}, rows: "~incidents:$incident(acked_at,acked_by,unacked_at)"},
+		{route: "POST " + incident + "resolve", args: "$incident", want: []string{"incident.resolve incident:$incident"}, rows: "~alert_instances:fire-$w ~incident_alerts:fire-$w ~incidents:$incident(resolved_at,resolved_by,status)"},
 	}
 }
 
@@ -804,16 +871,16 @@ func auditPeople() []auditStep {
 	const users, accounts, own = api + "/users", api + "/service-accounts", `"password":"` + benPass + `"`
 	return []auditStep{
 		{route: "POST " + users, body: `{"email":"$mail","name":"Kim","role":"editor",` + own + `}`, save: map[string]string{"user": "user.id", "temporary": "temporaryPassword"}, want: []string{"user.create user:$user"}, rows: "+user_passwords:$user +users:$user"},
-		{route: "PATCH " + users + "/{id}", args: "$user", etag: users + "#$user", body: `{"name":"Kim Lee"}`, want: []string{"user.update user:$user"}, rows: "~users:$user"},
-		{route: "PATCH " + users + "/{id}", args: "$user", etag: users + "#$user", body: `{"role":"responder",` + own + `}`, want: []string{"user.update user:$user"}, rows: "~users:$user"},
-		{route: "PATCH " + users + "/{id}", args: "$user", etag: users + "#$user", body: `{"role":"editor",` + own + `}`, want: []string{"user.update user:$user"}, rows: "~users:$user"},
-		{route: "POST " + users + "/{id}/password", args: "$user", etag: users + "#$user", body: "{" + own + "}", save: map[string]string{"temporary": "temporaryPassword"}, want: []string{"user.password_reset user:$user"}, rows: "~user_passwords:$user ~users:$user"},
+		{route: "PATCH " + users + "/{id}", args: "$user", etag: users + "#$user", body: `{"name":"Kim Lee"}`, want: []string{"user.update user:$user"}, rows: "~users:$user(display_name)"},
+		{route: "PATCH " + users + "/{id}", args: "$user", etag: users + "#$user", body: `{"role":"responder",` + own + `}`, want: []string{"user.update user:$user"}, rows: "~users:$user(role)"},
+		{route: "PATCH " + users + "/{id}", args: "$user", etag: users + "#$user", body: `{"role":"editor",` + own + `}`, want: []string{"user.update user:$user"}, rows: "~users:$user(role)"},
+		{route: "POST " + users + "/{id}/password", args: "$user", etag: users + "#$user", body: "{" + own + "}", save: map[string]string{"temporary": "temporaryPassword"}, want: []string{"user.password_reset user:$user"}, rows: "~user_passwords:$user(hash,temporary_until) ~users:$user"},
 		{route: "POST " + accounts, body: `{"name":"robot $mail","role":"viewer"}`, save: map[string]string{"account": "id"}, want: []string{"service_account.create service_account:$account"}, rows: "+service_accounts:$account"},
-		{route: "PATCH " + accounts + "/{id}", args: "$account", etag: accounts + "/$account", body: `{"name":"other $mail"}`, want: []string{"service_account.update service_account:$account"}, rows: "~service_accounts:$account"},
+		{route: "PATCH " + accounts + "/{id}", args: "$account", etag: accounts + "/$account", body: `{"name":"other $mail"}`, want: []string{"service_account.update service_account:$account"}, rows: "~service_accounts:$account(name)"},
 		{route: "POST " + accounts + "/{id}/tokens", args: "$account", body: `{"name":"x","role":"viewer",` + own + `}`, save: map[string]string{"token": "token.id"}, want: []string{"token.create token:$token"}, rows: "+api_tokens:$token"},
-		{route: "DELETE " + api + "/tokens/{id}", args: "$token", want: []string{"token.revoke token:$token"}, rows: "~api_tokens:$token"},
+		{route: "DELETE " + api + "/tokens/{id}", args: "$token", want: []string{"token.revoke token:$token"}, rows: "~api_tokens:$token(revoked_at)"},
 		{route: "POST " + api + "/me/tokens", body: `{"name":"x","role":"viewer",` + own + `}`, save: map[string]string{"token": "token.id"}, want: []string{"token.create token:$token"}, rows: "+api_tokens:$token"},
-		{route: "DELETE " + api + "/me/tokens/{id}", args: "$token", want: []string{"token.revoke token:$token"}, rows: "~api_tokens:$token"},
+		{route: "DELETE " + api + "/me/tokens/{id}", args: "$token", want: []string{"token.revoke token:$token"}, rows: "~api_tokens:$token(revoked_at)"},
 	}
 }
 
@@ -822,28 +889,28 @@ func auditPersonal() []auditStep {
 	const boards, folders, saved = api + "/boards", api + "/folders", api + "/saved-queries"
 	return []auditStep{
 		{route: "POST " + folders, body: `{"uid":"pf-$w","title":"Mine","parent":"personal"}`, want: []string{"folder.create folder:pf-$w"}, rows: "+folders:pf-$w +folders:*"},
-		{route: "PATCH " + folders + "/{uid}", args: "pf-$w", etag: folders + "/pf-$w", body: `{"title":"Mine too"}`, want: []string{"folder.rename folder:pf-$w"}, rows: "~folders:pf-$w"},
+		{route: "PATCH " + folders + "/{uid}", args: "pf-$w", etag: folders + "/pf-$w", body: `{"title":"Mine too"}`, want: []string{"folder.rename folder:pf-$w"}, rows: "~folders:pf-$w(title)"},
 		{route: "POST " + boards, body: `{"uid":"pb-$w","spec":` + auditPane + `,"folder":"personal"}`, want: []string{"board.create board:pb-$w 1"}, rows: "+board_versions:pb-$w +boards:pb-$w"},
 		{route: "PUT " + boards + "/{uid}", args: "pb-$w", etag: boards + "/pb-$w", body: `{"spec":{"title":"Changed","panels":[],"sections":[]}}`, want: []string{"board.update board:pb-$w 2"}, rows: "+board_versions:pb-$w ~boards:pb-$w"},
 		{route: "POST " + boards + "/{uid}/versions/{n}/restore", args: "pb-$w 1", etag: boards + "/pb-$w", body: `{}`, want: []string{"board.restore board:pb-$w 3"}, rows: "+board_versions:pb-$w ~boards:pb-$w"},
-		{route: "PUT " + boards + "/{uid}/folder", args: "pb-$w", body: `{"folder":"pf-$w"}`, want: []string{"board.move board:pb-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w"},
-		{route: "DELETE " + boards + "/{uid}", args: "pb-$w", etag: boards + "/pb-$w", want: []string{"board.delete board:pb-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w"},
-		{route: "POST " + api + "/deleted-boards/{uid}/restore", args: "pb-$w", body: `{}`, want: []string{"board.undelete board:pb-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w"},
-		{route: "DELETE " + folders + "/{uid}", args: "pf-$w", etag: folders + "/pf-$w", want: []string{"folder.delete folder:pf-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w ~folders:pf-$w"},
+		{route: "PUT " + boards + "/{uid}/folder", args: "pb-$w", body: `{"folder":"pf-$w"}`, want: []string{"board.move board:pb-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w(folder_id)"},
+		{route: "DELETE " + boards + "/{uid}", args: "pb-$w", etag: boards + "/pb-$w", want: []string{"board.delete board:pb-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w(deleted_at)"},
+		{route: "POST " + api + "/deleted-boards/{uid}/restore", args: "pb-$w", body: `{}`, want: []string{"board.undelete board:pb-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w(deleted_at)"},
+		{route: "DELETE " + folders + "/{uid}", args: "pf-$w", etag: folders + "/pf-$w", want: []string{"folder.delete folder:pf-$w"}, rows: "+board_events:pb-$w ~boards:pb-$w(folder_id) ~folders:pf-$w(deleted_at)"},
 		{route: "POST " + saved, body: `{"uid":"pq-$w","title":"Mine","area":"personal","spec":` + auditSave + `}`, want: []string{"saved_query.create saved_query:pq-$w"}, rows: "+saved_queries:pq-$w"},
-		{route: "PATCH " + saved + "/{uid}", args: "pq-$w", etag: saved + "/pq-$w", body: `{"title":"Mine too"}`, want: []string{"saved_query.update saved_query:pq-$w"}, rows: "~saved_queries:pq-$w"},
+		{route: "PATCH " + saved + "/{uid}", args: "pq-$w", etag: saved + "/pq-$w", body: `{"title":"Mine too"}`, want: []string{"saved_query.update saved_query:pq-$w"}, rows: "~saved_queries:pq-$w(title)"},
 		{route: "DELETE " + saved + "/{uid}", args: "pq-$w", etag: saved + "/pq-$w", want: []string{"saved_query.delete saved_query:pq-$w"}, rows: "-saved_queries:pq-$w"},
 		// To Shared and back.
 		{route: "POST " + folders, body: `{"uid":"sf-$w","title":"Moves","parent":"personal"}`, want: []string{"folder.create folder:sf-$w"}, rows: "+folders:sf-$w"},
 		{route: "POST " + boards, body: `{"uid":"sb-$w","spec":` + auditPane + `,"folder":"personal"}`, want: []string{"board.create board:sb-$w 1"}, rows: "+board_versions:sb-$w +boards:sb-$w"},
-		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"root","shares":1}`, told: true, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w"},
-		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"personal","confirm":true}`, told: true, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w"},
-		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"root","shares":0}`, told: true, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w"},
-		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"personal","confirm":true}`, told: true, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w"},
+		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"root","shares":1}`, told: true, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w(folder_id)"},
+		{route: "PUT " + boards + "/{uid}/folder", args: "sb-$w", body: `{"folder":"personal","confirm":true}`, told: true, want: []string{"board.move board:sb-$w"}, rows: "+board_events:sb-$w ~boards:sb-$w(folder_id)"},
+		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"root","shares":0}`, told: true, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w(owner_id,parent_id)"},
+		{route: "PATCH " + folders + "/{uid}", args: "sf-$w", etag: folders + "/sf-$w", body: `{"parent":"personal","confirm":true}`, told: true, want: []string{"folder.move folder:sf-$w"}, rows: "~folders:sf-$w(owner_id,parent_id)"},
 		{route: "POST " + saved, body: `{"uid":"sq-$w","title":"Moves","area":"personal","spec":` + auditSave + `}`, want: []string{"saved_query.create saved_query:sq-$w"}, rows: "+saved_queries:sq-$w"},
-		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"shared"}`, told: true, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w"},
-		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"personal"}`, told: true, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w"},
-		{route: "POST " + boards, body: `{"uid":"left-$w","spec":` + auditPane + `,"folder":"personal"}`, want: []string{"board.create board:left-$w 1"}, rows: "+board_versions:left-$w +boards:left-$w"},
+		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"shared"}`, told: true, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w(owner_id)"},
+		{route: "PATCH " + saved + "/{uid}", args: "sq-$w", etag: saved + "/sq-$w", body: `{"area":"personal"}`, told: true, want: []string{"saved_query.update saved_query:sq-$w"}, rows: "~saved_queries:sq-$w(owner_id)"},
+		{route: "POST " + boards, body: `{"uid":"left-$w","spec":` + auditPane + `,"folder":"personal"}`, save: map[string]string{"home": "SELECT id::text FROM folders WHERE owner_id = '$user' AND managed_by = 'system'"}, want: []string{"board.create board:left-$w 1"}, rows: "+board_versions:left-$w +boards:left-$w"},
 	}
 }
 
@@ -875,6 +942,7 @@ func TestAuditEveryChange(t *testing.T) {
 	}
 	p := &pipelineEnv{db: db, org: org, cfg: cfg, env: append(env, deliveryOn), rc: hook}
 	e := &auditEnv{t: t, db: db, cfg: cfg, env: env, vars: map[string]string{"hook": hook.URL, "title": "Board", "now": fmt.Sprint(time.Now().UnixMilli()), "hour": fmt.Sprint(time.Now().UnixMilli() - 3_600_000), "quarter": fmt.Sprint(time.Now().UnixMilli() - 900_000), "hash": strings.Repeat("0a", 32)}, left: map[string]map[string]bool{}, all: map[string]bool{}, seen: map[string]string{}, did: map[string]bool{}, errorf: t.Errorf}
+	e.columns()
 	begin := e.mark()
 	e.s = p.serve(t, &evaltest.FakeSource{Fn: func(r *eval.Rule, _ time.Time) (eval.Answer, error) {
 		return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "job", Value: r.UID}}, Value: 1}}}, nil
@@ -898,6 +966,7 @@ func TestAuditEveryChange(t *testing.T) {
 	waitUntil(t, 5*time.Second, "sign-in", func() bool { code, _, _ := do(t, e.s, "GET", api+"/version", nil); return code == 401 })
 	id := func(sql string) string { return storetest.QueryString(t, db.SuperURL, sql) }
 	person := auditCaller{name: "a person", kind: "user", id: id("SELECT id::text FROM users WHERE email = 'admin@example.org'"), address: "192.0.2.10", hdr: []string{"Cookie", signInAt(t, e.s.addr, "admin@example.org")}}
+	e.vars["admin"] = person.id
 	viewer := auditCaller{name: "a viewer", address: "192.0.2.30", hdr: []string{"Cookie", signInAt(t, e.s.addr, "viewer@example.org")}}
 	account := id("SELECT id::text FROM service_accounts")
 	token := auditCaller{name: "a token", kind: "service_account", id: account, token: id("SELECT id::text FROM api_tokens"), address: "192.0.2.20", hdr: []string{"Authorization", "Bearer " + secret, "X-Pulsus-User", account}}
@@ -918,6 +987,13 @@ func TestAuditEveryChange(t *testing.T) {
 	as("p")
 	e.vars["first"], e.vars["class"], e.vars["default"], e.vars["holder"], e.vars["new"] = "create", "6", `,"isDefault":true`, "cp-p2", "+"
 	all(person, auditSteps())
+	// How long the log itself is kept, which no token may change: longer, and back, which has to be confirmed.
+	all(person, []auditStep{{route: "PUT " + api + "/retention/{domain}", args: "audit", body: `{"class":25}`, want: []string{"retention_policy.update retention_policy:audit"}, rows: "+retention_policies:audit ~retention_policies:audit(rclass)"}})
+	_, _, ask := do(t, e.s, "PUT", api+"/retention/audit", []byte(`{"class":13}`), person.hdr...)
+	if m := regexp.MustCompile(`"confirm":"([^"]+)"`).FindSubmatch(ask); m != nil {
+		e.vars["confirm"] = string(m[1])
+	}
+	all(person, []auditStep{{route: "PUT " + api + "/retention/{domain}", args: "audit", body: `{"class":13,"confirm":"$confirm"}`, want: []string{"retention_policy.update retention_policy:audit"}, rows: "~retention_policies:audit(converged_at,rclass)"}})
 	as("t")
 	e.vars["first"], e.vars["class"], e.vars["default"], e.vars["holder"], e.vars["new"] = "update", "25", "", "cp-p1", "~"
 	all(token, auditSteps())
@@ -933,7 +1009,7 @@ func TestAuditEveryChange(t *testing.T) {
 		e.vars["mail"] = "kim" + w + "@example.org"
 		all(person, auditPeople())
 		leaver := auditCaller{name: "a new person", kind: "user", id: e.vars["user"], address: "192.0.2.4" + w}
-		all(leaver, []auditStep{{route: "POST /auth/password", body: `{"email":"$mail","password":"$temporary","new_password":"` + adaPass + ` new"}`, want: []string{"user.password_change user:$user", "session.open user:$user"}, rows: "+known_devices:$user +sessions:$user ~user_passwords:$user ~users:$user"}})
+		all(leaver, []auditStep{{route: "POST /auth/password", body: `{"email":"$mail","password":"$temporary","new_password":"` + adaPass + ` new"}`, want: []string{"user.password_change user:$user", "session.open user:$user"}, rows: "+known_devices:$user +sessions:$user ~user_passwords:$user(hash,temporary_until) ~users:$user"}})
 		signIn := func(pass string) {
 			_, h, _ := do(t, e.s, "POST", "/auth/password", []byte(e.fill(`{"email":"$mail","password":"`+pass+`"}`)))
 			leaver.hdr = []string{"Cookie", strings.SplitN(h.Get("Set-Cookie"), ";", 2)[0]}
@@ -944,15 +1020,15 @@ func TestAuditEveryChange(t *testing.T) {
 			mine[i].private = true
 		}
 		all(leaver, mine)
-		all(leaver, []auditStep{{route: "POST /auth/password/change", body: `{"current":"` + adaPass + ` new","new":"` + adaPass + ` newer"}`, want: []string{"user.password_change user:$user"}, rows: "+known_devices:$user +sessions:$user -sessions:$user -sessions:$user ~user_passwords:$user ~users:$user"}})
+		all(leaver, []auditStep{{route: "POST /auth/password/change", body: `{"current":"` + adaPass + ` new","new":"` + adaPass + ` newer"}`, want: []string{"user.password_change user:$user"}, rows: "+known_devices:$user +sessions:$user -sessions:$user -sessions:$user ~user_passwords:$user(hash) ~users:$user"}})
 		signIn(adaPass + " newer")
 		all(leaver, []auditStep{{route: "POST /auth/logout", body: `{"everywhere":true}`, want: []string{"session.close user:$user"}, rows: "-sessions:$user -sessions:$user"}})
 		all(person, []auditStep{
-			{route: "PATCH " + api + "/users/{id}", args: "$user", etag: api + "/users#$user", body: `{"active":false}`, want: []string{"user.update user:$user"}, rows: "-known_devices:$user -known_devices:$user -known_devices:$user -known_devices:$user ~users:$user"},
+			{route: "PATCH " + api + "/users/{id}", args: "$user", etag: api + "/users#$user", body: `{"active":false}`, want: []string{"user.update user:$user"}, rows: "-known_devices:$user -known_devices:$user -known_devices:$user -known_devices:$user ~users:$user(active)"},
 			map[string]auditStep{
 				"1": {route: "POST " + api + "/users/{id}/boards/share", args: "$user", etag: api + "/users#$user", want: []string{"user.boards_share user:$user"},
-					rows: "+board_events:left-$w +board_events:pb-$w +board_events:sb-$w ~boards:left-$w ~boards:pb-$w ~folders:pf-$w ~folders:sf-$w ~folders:* ~users:$user"},
-				"2": {route: "DELETE " + api + "/users/{id}/boards", args: "$user", etag: api + "/users#$user", want: []string{"user.boards_delete user:$user"}, rows: "~boards:left-$w ~boards:pb-$w ~boards:sb-$w ~folders:sf-$w ~users:$user"},
+					rows: "+board_events:left-$w +board_events:pb-$w +board_events:sb-$w ~boards:left-$w ~boards:pb-$w ~folders:pf-$w(owner_id) ~folders:sf-$w(owner_id) ~folders:$home(owner_id,parent_id,title) ~users:$user"},
+				"2": {route: "DELETE " + api + "/users/{id}/boards", args: "$user", etag: api + "/users#$user", want: []string{"user.boards_delete user:$user"}, rows: "~boards:left-$w(deleted_at) ~boards:pb-$w(deleted_at) ~boards:sb-$w(deleted_at) ~folders:sf-$w(deleted_at) ~users:$user"},
 			}[w],
 		})
 	}
@@ -982,7 +1058,7 @@ func TestAuditEveryChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.Close()
-	e.command("the daily purge", func() []string { return []string{"retention_policy.converge retention_policy:alert_history"} }, "~retention_policies:alert_history", func() error {
+	e.command("the daily purge", func() []string { return []string{"retention_policy.converge retention_policy:alert_history"} }, "~retention_policies:alert_history(converged_at)", func() error {
 		r, err := retention.New(app, nil, nil).Converge(store.WithSystem(itestCtx(t)))
 		if err == nil && r.Converged == 0 {
 			err = errors.New("nothing converged")

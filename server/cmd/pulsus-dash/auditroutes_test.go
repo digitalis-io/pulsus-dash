@@ -245,7 +245,7 @@ func TestAuditCommands(t *testing.T) {
 		}
 	}
 	// This test tells of a new one, wherever it is put in.
-	for with, change := range map[string][2]string{"users rename": {`"set-role"}`, `"set-role", "rename"}`}, "secrets forget": {`case "recover":`, "case \"forget\":\n\t\t\t\treturn 0\n\t\t\tcase \"recover\":"}, "undo": {"\tcase \"version\":", "\tcase \"undo\":\n\t\treturn 0\n\tcase \"version\":"}} {
+	for with, change := range map[string][2]string{"users rename": {`"unlock"}`, `"unlock", "rename"}`}, "secrets forget": {`case "recover":`, "case \"forget\":\n\t\t\t\treturn 0\n\t\t\tcase \"recover\":"}, "undo": {"\tcase \"version\":", "\tcase \"undo\":\n\t\treturn 0\n\tcase \"version\":"}} {
 		if !slices.Contains(commandsOf(t, bytes.Replace(src, []byte(change[0]), []byte(change[1]), 1)), with) {
 			t.Errorf("%q wouldn't be found", with)
 		}
