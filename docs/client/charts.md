@@ -1068,7 +1068,7 @@ The parity fixture `engine/fixtures/layer.json` (`client/scripts/engine-fixtures
 `line-thresholds` and `line-events` and on cases with thresholds above, below and inside the data,
 a NaN, 10 lines, a pinned axis, a line at the plot's top, no events, events out of view, NaN, at
 both window ends (auto and pinned) and 30 s apart, at 1118×240 and 300×150 at DPR 1 and 2 (and
-800×240 for the probe cases; the gallery pages also at 1164×240, DPR 1: the page's chart in the
+800×240 for the probe cases; the gallery pages also at 1155×240, DPR 1: the page's chart in the
 1440 px e2e viewport, which `canvas2d parity` reads, #687). Each frame records the plot, the domain, the label band, the event
 band, `layoutPlot` with it, every dashed stroke (its y, ends, pattern, offset, colour and dash runs)
 and every event stroke (its x, colour and clip), and the summary's label boxes. The Rust tests

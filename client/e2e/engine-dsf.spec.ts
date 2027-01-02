@@ -477,7 +477,8 @@ test.describe('e2e:engine-dsf', () => {
     await run(false, async () => {
       json = await hoverRows();
     });
-    expect(json).toContain('inspector_two');
+    // The card says the label that differs, and each row's value of it.
+    expect(json).toMatch(/\nseries\nk1\n\S+\nk2\n\S+\n/);
     await run(true, async () => {
       expect(await hoverRows()).toBe(json);
       const canvas = canvasOf();
