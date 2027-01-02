@@ -322,6 +322,23 @@ function filtersMember(f: readonly LabelFilter[] | undefined): {
 const scrapeMember = (ms: number | undefined): { scrape_ms?: number } =>
   ms === undefined ? {} : { scrape_ms: ms };
 
+function topMember(top: RangeRequest['top']) {
+  if (top === undefined) return {};
+  const { many, ...rest } = top;
+  if (many === undefined) return { top: rest };
+  const { series, asOfMs, eachMoment } = many;
+  return {
+    top: {
+      ...rest,
+      many: {
+        series,
+        ...(asOfMs === undefined ? {} : { as_of: asOfMs }),
+        ...(eachMoment === true ? { each_moment: true } : {}),
+      },
+    },
+  };
+}
+
 /** The range request body; the optional members only when given. */
 function rangeBody(req: RangeRequest): RangeBody {
   return {
@@ -337,7 +354,7 @@ function rangeBody(req: RangeRequest): RangeBody {
     ...(req.rangeMs === undefined ? {} : { range_ms: req.rangeMs }),
     ...(req.rank === undefined ? {} : { rank: req.rank }),
     ...(req.rank !== undefined && req.rankFinite === true ? { rank_finite: true } : {}),
-    ...(req.top === undefined ? {} : { top: req.top }),
+    ...topMember(req.top),
     ...filtersMember(req.filters),
   } as RangeBody;
 }

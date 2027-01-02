@@ -54,6 +54,21 @@ export interface LabelFilter {
   readonly value: string;
 }
 
+/** The `k` highest series by `by`, or those with the keys of `keep`. */
+export interface TopRequest {
+  readonly k: number;
+  readonly by: RankStat;
+  readonly keep?: readonly string[];
+  /** What an earlier answer said of a source that doesn't give all series: it isn't asked for them again. */
+  readonly many?: {
+    readonly series: number;
+    /** The moment of its choice: the same one gives the same series. Omitted: the end of the range. */
+    readonly asOfMs?: number;
+    /** It only chooses for each moment. */
+    readonly eachMoment?: boolean;
+  };
+}
+
 /** A range query: the raw text and the inputs the server plans it with (ADR-0021). */
 export interface RangeRequest {
   query: string;
@@ -76,8 +91,8 @@ export interface RangeRequest {
   rank?: RankStat;
   /** With `rank` (#549): rank on finite samples only, as a reducing panel's reducer; omitted = no. */
   rankFinite?: boolean;
-  /** Cuts the answer to its `k` highest series by `by`, or to those with the keys of `keep` (T07-043); omitted = all. */
-  top?: { readonly k: number; readonly by: RankStat; readonly keep?: readonly string[] };
+  /** Cuts the answer to its highest series (T07-043); omitted = all. */
+  top?: TopRequest;
   /** The fetch priority (never in the body). */
   priority?: 'high' | 'auto' | 'low';
   /**

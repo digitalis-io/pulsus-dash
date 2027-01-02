@@ -51,7 +51,7 @@ const ms = (v: number): string => formatValue(v, { kind: 'time', base: 'ms' });
 
 const COUNT = new Intl.NumberFormat('en-GB');
 
-/** How many series show, `60 of 412` of an answer that was cut; `many` where the source doesn't say how many there are. */
+/** How many series show: `60 of 412` of an answer that was cut, `60 of at least 5,000` where the source doesn't give all. */
 export function seriesCount(all: readonly RunOutcome[]): string {
   let [shown, of, isPartial, isCut] = [0, 0, false, false];
   for (const { result: r, planned } of all) {
@@ -63,7 +63,14 @@ export function seriesCount(all: readonly RunOutcome[]): string {
   }
   const n = COUNT.format(shown);
   return isCut
-    ? t('explore.status.of', { n, all: isPartial ? t('explore.status.many') : COUNT.format(of) })
+    ? t('explore.status.of', {
+        n,
+        all: isPartial
+          ? of > shown
+            ? t('explore.status.atLeast', { n: COUNT.format(of) })
+            : t('explore.status.many')
+          : COUNT.format(of),
+      })
     : n;
 }
 

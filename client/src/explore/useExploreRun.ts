@@ -28,12 +28,12 @@ import { whenFree } from '../data/whenFree';
 import { StoreBypass, type Assembled, type RangeView } from '../data/rangeStore';
 import type { PlannedQuery, RankStat } from '../data/decode';
 import { rankedKind, rankToSend, topBy, type RankBy } from '../boards/rank';
-import type { LabelFilter } from '../api/types';
+import type { LabelFilter, TopRequest } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
 import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
-import { useCut, type Answered, type Cut } from './useCut';
+import { manyOf, useCut, type Answered, type Cut } from './useCut';
 
 /** The frame plan of a string result, whatever the vis. */
 export const STRING_PLAN: FramePlan = { spec: null, data: null, notice: 'string' };
@@ -292,7 +292,11 @@ export function useExploreRun(a: RunInput): ExploreRun {
       return there?.stale.length === 0 ? there.visible.series.length : null;
     },
   });
-  const top = most === null ? undefined : { k: most, by: cut === 'store' ? by : cut };
+  const many = last?.of === askedOf ? manyOf(last.outcome.planned.top, a.window) : undefined;
+  const top: TopRequest | undefined =
+    most === null
+      ? undefined
+      : { k: most, by: cut === 'store' ? by : cut, ...(many === undefined ? {} : { many }) };
   const view = bypassed || (most !== null && cut !== 'store') ? null : planned;
   const key = useMemo(
     () =>
@@ -477,7 +481,13 @@ export function useExploreRun(a: RunInput): ExploreRun {
     if (most === null) return undefined;
     const was = shown?.planned.top;
     if (was === undefined || shown?.result.kind !== 'series') return { k: MOST_BESIDE, by };
-    return { k: was.k, by: was.by, keep: shown.result.series.map((s) => s.key) };
+    const many = manyOf(was, null);
+    return {
+      k: was.k,
+      by: was.by,
+      keep: shown.result.series.map((s) => s.key),
+      ...(many === undefined ? {} : { many }),
+    };
   }, [most, by, shown]);
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {

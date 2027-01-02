@@ -89,3 +89,11 @@ test('phone', async ({ page }) => {
   await shown(page, 'dark', '');
   await expect(page).toHaveScreenshot('phone-dark.png');
 });
+
+for (const theme of ['dark', 'light'] as const)
+  test(`more series than are shown ${theme}`, async ({ page }) => {
+    await shown(page, theme, 'stub_wide');
+    await expect(page.locator('[data-prom-result]')).toHaveScreenshot(`top-${theme}.png`, {
+      mask: [page.getByRole('status').filter({ hasText: /series · step/ })],
+    });
+  });

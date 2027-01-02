@@ -4,7 +4,8 @@
  * through the range store, part by part, as a board's is; that changes only when something else is asked.
  */
 import { useState } from 'react';
-import type { RankStat } from '../data/decode';
+import type { TopRequest } from '../api/types';
+import type { PlannedTop, RankStat } from '../data/decode';
 import type { RunOutcome } from './useExploreRun';
 
 /** By what it is cut; `store`: it is known to have few series. */
@@ -26,6 +27,22 @@ export interface CutInput {
   readonly last: Answered | null;
   /** How many series the store holds of it: null, not all of it; undefined: it can't be read through the store. */
   readonly held: () => number | null | undefined;
+}
+
+/** A choice of the source is good until the range has moved on by this part of it: until then no line comes or goes. */
+const GOOD_FOR = 1 / 4;
+
+/** What an answer said of a source that doesn't give all series, for the next one over `range`; undefined: it gave them. */
+export function manyOf(
+  top: PlannedTop | undefined,
+  range: { readonly fromMs: number; readonly toMs: number } | null,
+): TopRequest['many'] {
+  if (top?.partial !== true) return undefined;
+  const { series, asOfMs } = top;
+  if (asOfMs === undefined) return { series, eachMoment: true };
+  const isGood =
+    range === null || Math.abs(range.toMs - asOfMs) <= (range.toMs - range.fromMs) * GOOD_FOR;
+  return isGood ? { series, asOfMs } : { series };
 }
 
 const isCut = ({ planned, result: r }: RunOutcome, most: number): boolean =>

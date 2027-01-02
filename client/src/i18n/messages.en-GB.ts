@@ -1028,6 +1028,7 @@ const pageMessages = {
   'explore.status.range': '{count} series · step {step} · {duration}',
   'explore.status.instant': '{count} series · {duration}',
   'explore.status.of': '{n} of {all}',
+  'explore.status.atLeast': 'at least {n}',
   'explore.status.many': 'many',
   'explore.status.scalar': 'Scalar · {duration}',
   'explore.status.string': 'String · {duration}',

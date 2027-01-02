@@ -130,6 +130,10 @@ func toAPIPlanned(w promplan.PlannedWire) *api.PlannedQuery {
 			v := true
 			p.Top.Partial = &v
 		}
+		if t.AsOf != 0 {
+			v := t.AsOf
+			p.Top.AsOf = &v
+		}
 	}
 	return p
 }
@@ -196,6 +200,10 @@ func appendPlanned(b []byte, w promplan.PlannedWire) []byte {
 		b = strconv.AppendInt(b, int64(t.Series), 10)
 		if t.Partial {
 			b = append(b, `,"partial":true`...)
+		}
+		if t.AsOf != 0 {
+			b = append(b, `,"as_of":`...)
+			b = strconv.AppendInt(b, t.AsOf, 10)
 		}
 		b = append(b, '}')
 	}

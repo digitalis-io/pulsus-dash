@@ -34,9 +34,10 @@ export interface RankMenuProps {
 const ofCut = (p: RankMenuProps, top: PlannedTop): RankMenuProps => ({
   ...p,
   value: top.by,
-  planned: top.partial
-    ? { applied: false, by: top.by, reason: 'too_many' }
-    : { applied: true, op: 'topk', k: top.k, grouped: false, by: top.by },
+  planned:
+    top.partial && top.asOfMs === undefined
+      ? { applied: false, by: top.by, reason: 'too_many' }
+      : { applied: true, op: 'topk', k: top.k, grouped: false, by: top.by },
 });
 
 function wordsOf(p: RankMenuProps): string {

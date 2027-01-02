@@ -275,6 +275,7 @@ carries it too:
 | `partition` | present and true only when the values are the parts of a whole (#175, T22 §4.5): a top-level `count by (L)` of anything, or a top-level `sum by (L) (rate(m[…]))` or `sum by (L) (increase(m[…]))` where `m` is a counter by its metadata (a `_total` suffix alone is not enough); L is exactly one label, `without` never counts; absent otherwise and for LogQL | auto-vis row 11 picks a pie for 2–6 parts of a whole |
 | `step_ms`, `rate_window_ms` | the step planned at; the window of an applied rewrite | — |
 | `rank` | present when the request sent `rank` and the text has a `topk` or `bottomk` anywhere: the set kept, or why the text ran per step ([Stable top-k](#stable-top-k)) | the panel's and Explore's rank note |
+| `top` | present when the request sent `top` and the answer was cut ([Answers with many series](#answers-with-many-series)) | the PromQL page's "60 of 412 series" |
 
 ### Refusals
 
@@ -615,6 +616,38 @@ Measured on the development PulsusDB (ADR-0070): reading the inner expression co
 per-step query costs (1.5 s for 217 series over 6 h at 60 s), and the selection takes about 6 ms
 for 577 series × 1 008 points by p95 (`bench:stable-topk-select`,
 `go test ./internal/pulsusdb/prom -bench StableTopKSelect`).
+
+### Answers with many series
+
+Implements [T07-043](../../designs/technical/T07-scene-query-planner.md). A range request may carry `top: {k, by}`: whatever the text is, the answer has the `k` (1 to 1000) highest series by `by`, over the whole
+window, and `planned.top` says of how many. Unlike `rank` it reads nothing in the text: the text is sent as it is planned, and a top of its own is ranked first. Without `top` every series is in the answer. The PromQL page sends it; boards, alerts and programs don't unless they ask.
+
+| `gateway/top.go` | `prom/rank.go` |
+|---|---|
+| `topOf` checks the request; `topCut` cuts, and asks the source again where it has to | `SelectTop` reads a stream and holds at most `k` series; `TopAsOf` and `TopAtEach` are the texts for the source |
+
+`planned.top` is there only when something was cut:
+
+| `planned.top` | What it means |
+|---|---|
+| `{k, by, series: 412}` | the highest `k` of 412 |
+| `{…, partial: true, as_of}` | The source doesn't give all series: `series` is how many it gave, so there are more. It chose the highest itself, over a time as long as the window that ends at `as_of` (ms) |
+| `{…, partial: true}` | It refuses that too. These are from the highest of each moment: they come and go |
+
+A source doesn't give all when its answer is cut (its own limit, or `MaxPoints`, 5 million) or is larger than `DataBody` (256 MB). It is then asked, where X is the text as planned:
+
+```
+(X) and topk(k, avg_over_time((X)[window:step] @ as_of))
+```
+
+`@` fixes the choice, so each step has the same series, and the same `as_of` gives them again. When that is refused (`query_invalid`, `too_broad`) it is asked for `topk(k, X)`. `max`, `p95` and `last` go by `max_over_time`, `quantile_over_time(0.95, …)` and `last_over_time`.
+
+| Member of `top` | For |
+|---|---|
+| `many: {series, as_of?, each_moment?}` | what `planned.top` said before. The first read is left out then, so a refresh is one read, not two or three. Without `as_of` the choice is made anew, at the end of the window |
+| `keep: [key, …]` | these series instead of the highest, as the lines of a day before are read beside those of now. `planned.top` is absent then, unless `partial` |
+
+A histogram that is sent as its rate (`sum by (le)`) is never cut: it is one picture of all its buckets. Positions of errors stay those of the raw text. The log line `promql_top_at_source` counts the second reads. Tests: `unit:top-select`, `unit:top-texts`, `itest:top`, `itest:top-many`.
 
 ## LogQL planning
 

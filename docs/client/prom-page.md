@@ -130,6 +130,22 @@ its selector then, and the form says so.
 **Which lines a top keeps** (`RankMenu`, SRF-079). The server chooses one set over the whole range, by `rank` in the address, so the choice changes what is drawn. One menu in the header of the chart says it and changes it. Where the server ranks
 at each step all the same, the choice would change nothing: there are only words, with the reason as their hint. Boards keep their note and *Rank series by*.
 
+**More series than are shown** (T07-043). The page asks for `MOST_LINES` series of each query (`PromPage.tsx`); nothing else knows the number, and every word about it takes it from the answer (`planned.top.k`). To show another number, or to let people choose it, change what is given to `useRuns` as `most`.
+
+| Module | What it does |
+|---|---|
+| `explore/useExploreRun.ts`, `most` | sends `top` with each request. Absent: the answer is whole |
+| `explore/useCut.ts` | by what is cut, and how it is read. The highest of a range are known only with all of it, so one request has the whole window. An answer that had few enough series is read through the range store from the next window on, part by part, as on a board. `manyOf`: what is repeated to a source that doesn't give all series |
+| `boards/rank.ts`, `topBy` | the statistic: `rank` of the address, `last` for a kind that shows one value a line |
+| `explore/statusText.ts`, `seriesCount` | *60 of 412*, *60 of at least 5,000*, *60 of many* |
+| `explore/prom/gather.ts` | the button: whether all of them have a sum, an average, or a sum for each `le`. It is the press of **+ Function** with `again`, so it goes round the whole |
+| `pages/explore/RankMenu.tsx` | says by what it was cut; the menu is only for a top that stands in the text |
+
+- **The choice of a source** (`asOfMs`) is asked for again until the range has moved on by a quarter (`GOOD_FOR`): until then no line comes or goes, and a refresh is one read.
+- **An earlier time** asks for the series that show now by their keys (`keep`).
+- **Auto** doesn't make a heatmap of an answer that was cut, and a heatmap that somebody chose is asked for without `top`, as on a board.
+- **A change of the kind** doesn't ask again for an answer that is whole, though it would be ranked by something else.
+
 **Back within one drawing.** The router draws in a transition, so a press and the browser's Back can both be over before anything is drawn. `useTextQuery` therefore follows Back and Forward by the router itself (`Steps.went`), at once: the text and Undo are where the
 address is by the next press, also when the entry was a run of the page that was never drawn. What is drawn later is no news then. The log page has the same.
 
@@ -160,6 +176,7 @@ The server plans a panel as it plans the page. `panelOf` writes down what differ
 | The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself. Of several queries in several units: an override for each where the kind takes one (`FIELD_KIND_PROPS`), else plain numbers. While one is still being read the button waits; one without an answer must be hidden or taken out first, since its unit isn't known |
 | Several queries | `queries`, those that are shown, with the letters of the page (`refsOf`: from A on when one of them is E or F); four at most. Those on the axis on the right by an override of their query |
 | `line=` | A threshold |
+| The cut to the highest series | `topk(k, …)` round the text, and by what in `rankBy`. The rate that the server adds to a bare counter is written into it, since only a bare one gets it. A text with a top of its own stays as it is: round another one it would be chosen at each moment. The hint says so |
 | `rank` | `rankBy`; `step` for a kind that shows one value a line, where the page runs a top as written |
 | The table and its order | a legend table on the right, below where it doesn't fit |
 | Short names | `legendFormat`, only where the lines have no label but those they are grouped by |
@@ -396,6 +413,7 @@ press: all or none.
 | `unit:prom-generic` | `generic.test.ts`: no label is known by name (T09-021) |
 | `unit:applied-steps`, `prop:applied-steps` | `explore/prom/view.test.ts`, `view.property.test.ts` (what is put on is taken out again, copies stay copies, what goes from one side of a comparison goes from both, a label that is lent leaves the values as they are, and two metrics give as many lines as was said), `PromPage.steps.test.tsx` |
 | `unit:pattern-form`, `unit:two-metrics`, `unit:prom-page-line`, `unit:prom-page-rank` | `PromPage.steps.test.tsx` |
+| `unit:prom-top`, `e2e:prom-page-top` | `PromPage.top.test.tsx`: what is asked for and said of a query with many series, and that an alert, a panel and an earlier time fit it; `e2e/prom-page.spec.ts`: by keys and on a phone |
 | `unit:relabel-parts` | `explore/prom/parts.test.ts`: patterns and `$1` as the database reads them, and what can't be told here |
 | `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand` | `explore/prom/*.test.ts`, `PromPage.lists.test.tsx`: the orders, all 24 orders of four presses over both sources, what is said |
 | `unit:use-list`, `unit:metric-book` | `explore/lists/useList.test.tsx`: pages, states, old answers, numbers; `explore/prom/book.test.ts`: edits of metrics that no list has shown |

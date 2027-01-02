@@ -39,6 +39,29 @@ function decodeErrorOf(f: () => unknown): DecodeError {
 }
 
 describe('unit:decode-frames (T04-010, ADR-0014 §5)', () => {
+  it('decodes how an answer was cut to its highest series (T07-043)', () => {
+    const planned = (top: unknown) => {
+      const body = counter();
+      return decodeRange({ ...body, planned: { ...(body['planned'] as Json), top } }).planned.top;
+    };
+    expect(planned({ k: 60, by: 'mean', series: 412 })).toEqual({
+      k: 60,
+      by: 'mean',
+      series: 412,
+      partial: false,
+    });
+    expect(planned({ k: 60, by: 'last', series: 9, partial: true, as_of: 5 })).toEqual({
+      k: 60,
+      by: 'last',
+      series: 9,
+      partial: true,
+      asOfMs: 5,
+    });
+    expect(decodeErrorOf(() => planned({ k: 60, by: 'sum', series: 1 })).path).toBe(
+      '/planned/top/by',
+    );
+  });
+
   it('decodes the counter golden body onto the grid', () => {
     const r = decodeRange(counter());
     expect(r.stepMs).toBe(15000);

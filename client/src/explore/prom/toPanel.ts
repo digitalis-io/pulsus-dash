@@ -105,7 +105,7 @@ function withTop(text: string, k: number, isRated: boolean): string {
       ? `rate(${text.slice(root.from, root.to)}[$__rate_interval])`
       : text.trim();
   // A comment would hide the bracket.
-  return `topk(${String(k)}, ${rated}${text.includes('#') ? '\n' : ''})`;
+  return `topk(${String(k)}, ${rated}${rated.includes('#') ? '\n' : ''})`;
 }
 
 /** Whether a panel can have the cut of a query's answer. */

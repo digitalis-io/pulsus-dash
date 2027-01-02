@@ -43,13 +43,15 @@ export type PlannedRank =
 
 /**
  * How an answer was cut to its highest series (T07-043, OpenAPI `PlannedTop`): the `k` highest by `by` of `series`.
- * `partial`: the source didn't give all of them, so there are more, and the highest are those of each moment.
+ * `partial`: there are more than `series`, since the source doesn't give all. It chose the highest itself, over the range
+ * before `asOfMs`, or without one those of each moment.
  */
 export interface PlannedTop {
   readonly k: number;
   readonly by: RankStat;
   readonly series: number;
   readonly partial: boolean;
+  readonly asOfMs?: number;
 }
 
 /** What the server planned and sent (plan #112 §3.8, OpenAPI `PlannedQuery`). */
@@ -306,11 +308,13 @@ function decodeRank(v: unknown, path: string): PlannedRank {
 
 function decodeTop(v: unknown, path: string): PlannedTop {
   const r = object(v, path);
+  const asOf = optional(r, 'as_of', path, nonNegative);
   return {
     k: nonNegative(r['k'], `${path}/k`),
     by: oneOf(r['by'], `${path}/by`, RANK_STATS),
     series: nonNegative(r['series'], `${path}/series`),
     partial: optional(r, 'partial', path, boolean) === true,
+    ...(asOf === null ? {} : { asOfMs: asOf }),
   };
 }
 

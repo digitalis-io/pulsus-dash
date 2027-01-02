@@ -97,41 +97,6 @@ type rangeRequest struct {
 	Top *topRequest `json:"top"`
 }
 
-// topRequest is how an answer is cut: to the K highest by By, or to the series with the keys of Keep.
-type topRequest struct {
-	K    *int64   `json:"k"`
-	By   *string  `json:"by"`
-	Keep []string `json:"keep"`
-}
-
-// topOf is a request's cut, checked; nil when it asks for none.
-func topOf(r *topRequest) (*promplan.Top, *reqError) {
-	if r == nil {
-		return nil, nil //nolint:nilnil // no cut is asked for
-	}
-	if e := firstError(required("top/k", r.K != nil), required("top/by", r.By != nil)); e != nil {
-		return nil, e
-	}
-	by := promplan.RankBy(*r.By)
-	if e := firstError(rangeIf(*r.K < 1 || *r.K > promplan.MaxTop, "/top/k", "k must be between 1 and 1000"),
-		rangeIf(by == promplan.RankNone || !promplan.ValidRank(by), "/top/by", "by must be mean, max, p95 or last"),
-		rangeIf(len(r.Keep) > promplan.MaxTop, "/top/keep", "keep takes at most 1000 keys")); e != nil {
-		return nil, e
-	}
-	t := &promplan.Top{K: int(*r.K), By: by}
-	if r.Keep != nil {
-		t.Keep = make(map[uint64]struct{}, len(r.Keep))
-		for i, k := range r.Keep {
-			v, err := strconv.ParseUint(k, 16, 64)
-			if err != nil || len(k) != 16 {
-				return nil, fieldError("/top/keep/"+strconv.Itoa(i), "field.range", "a key has 16 hexadecimal digits")
-			}
-			t.Keep[v] = struct{}{}
-		}
-	}
-	return t, nil
-}
-
 type instantRequest struct {
 	Query     *string  `json:"query"`
 	At        *int64   `json:"at"`
@@ -322,12 +287,19 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	in := promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindRange, Rate: rate, StepMs: grid.Step,
 		RangeMs: rangeMs, ScrapeMs: scrapeMs, Filters: req.Filters, Rank: rank}
+	known := top != nil && top.Many != nil
+	if known {
+		in.Rank = promplan.RankNone // a top of the text can't be ranked either
+	}
 	pr, e := q.planFor(ctx, w, tenant, in)
 	if e != nil || pr == nil {
 		if e != nil {
 			writeReqError(w, e)
 		}
 		return
+	}
+	if known && rank != promplan.RankNone && pr.planned.HasTop() {
+		pr.planned = pr.planned.Declined(rank, promplan.DeclineTooMany, top.Many.Series)
 	}
 	// A histogram that is drawn as its rate is one picture of all its buckets.
 	if pr.planned.Histogram && pr.planned.RateApplied {
@@ -341,13 +313,20 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		}
 		return q.d.PulsusDB.QueryRange(ctx, pr.rc, rq)
 	}
-	rs, err := read(pr.planned)
-	if err != nil {
-		q.failPlanned(w, r, err, pr.planned)
-		return
+	var rs *pulsusdb.ResultStream
+	defer func() {
+		if rs != nil {
+			_ = rs.Close()
+		}
+	}()
+	var src frameSource
+	if top == nil || top.Many == nil {
+		if rs, err = read(pr.planned); err != nil {
+			q.failPlanned(w, r, err, pr.planned)
+			return
+		}
+		src = rs
 	}
-	defer func() { _ = rs.Close() }()
-	var src frameSource = rs
 	if ranked := pr.planned.Rank; ranked != nil {
 		// Stable top-k (§4.1, T07-032): all of X is read, the set kept, then streamed. One
 		// timeout_ms bounds the read and any fallback.
@@ -382,20 +361,21 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if top != nil {
-		out, planned, again, err := cutTop(src, pr.planned, *top, func(p promplan.Planned) (*pulsusdb.ResultStream, error) {
-			_ = rs.Close() // its slot is needed
-			return read(p)
-		})
-		pr.planned = planned
-		if again != nil {
-			defer func() { _ = again.Close() }()
-			q.d.Logger.InfoContext(ctx, "promql_top_at_source", "tenant", pr.rc.Tenant.Binding.Slug, "series", planned.Top.Series, "request_id", pr.rc.RequestID)
-		}
-		if err != nil {
+		cut := topCut{top: *top, grid: grid, read: func(p promplan.Planned) (promplan.Stream, error) {
+			if rs != nil {
+				_ = rs.Close() // its slot is needed
+			}
+			var err error
+			rs, err = read(p)
+			return rs, err
+		}}
+		if src, pr.planned, err = cut.of(src, pr.planned); err != nil {
 			q.failPlanned(w, r, err, pr.planned)
 			return
 		}
-		src = out
+		if t := pr.planned.Top; t != nil && t.Partial {
+			q.d.Logger.InfoContext(ctx, "promql_top_at_source", "tenant", pr.rc.Tenant.Binding.Slug, "series", t.Series, "each_moment", t.AsOf == 0, "request_id", pr.rc.RequestID)
+		}
 	}
 	first, err := nextSeries(src)
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -408,38 +388,6 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.stream(w, r, pr.rc, h, src, grid, first, "promql_stream_aborted")
-}
-
-// cutTop cuts src to top (T07-043) and says so in the plan. Where the source doesn't give all series
-// the highest can't be told from those it gives: it is asked once more, for the highest of each
-// moment, and the cut is of those. again is that second answer, to be closed by the caller; nil: none.
-func cutTop(src promplan.Stream, p promplan.Planned, top promplan.Top,
-	read func(promplan.Planned) (*pulsusdb.ResultStream, error)) (out promplan.Stream, planned promplan.Planned, again *pulsusdb.ResultStream, err error) {
-	out, n, err := promplan.SelectTop(src, top)
-	if err != nil && !pulsusdb.IsBodyCap(err) || top.Keep != nil {
-		return out, p, nil, err
-	}
-	partial := err != nil || out.Completeness().Truncated
-	if partial {
-		at, ok := p.AtSource(top.K)
-		if !ok {
-			if err != nil {
-				return nil, p, nil, err
-			}
-		} else {
-			at.Top = &promplan.TopWire{K: top.K, By: string(top.By), Series: n, Partial: true}
-			rs, err := read(at)
-			if err != nil {
-				return nil, at, nil, err
-			}
-			out, _, err = promplan.SelectTop(rs, top)
-			return out, at, rs, err
-		}
-	}
-	if n > top.K || partial {
-		p.Top = &promplan.TopWire{K: top.K, By: string(top.By), Series: n, Partial: partial}
-	}
-	return out, p, nil, nil
 }
 
 // rangeGrid is the range route's grid: at the client's ladder step when it sent one (the range

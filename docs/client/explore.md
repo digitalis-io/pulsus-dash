@@ -229,7 +229,7 @@ the PromQL series whose labels equal every filter and does not filter its log st
 (`rankToSend(params.vis, params.rank, q)` for a `rankedKind`, [panels: stable top-k](panels.md#stable-top-k-543)):
 `auto` ranks (a range Auto result is never a stat), `line`, `bars`, `heatmap` and `stateTimeline`
 rank, and `stat`, `barchart` and `pie` send none (the reducing kinds rank on boards only, #549). `exploreRunKey` holds the rank after the step
-(`['data', 'explore', tenant, q, kind, rate, from, to, step, rank]`, then the filters), and a ranked
+(`['data', 'explore', tenant, q, kind, rate, from, to, step, rank]`, then the filters; with `most`, which the PromQL page gives, `[rank, cut]` in the place of `rank`, [more series than are shown](prom-page.md)), and a ranked
 run bypasses the range store. The PromQL page shows both in one menu ([Which lines a top keeps](prom-page.md)); "Sent query" shows `planned.query`, the inner expression or the fallback text.
 
 ## API

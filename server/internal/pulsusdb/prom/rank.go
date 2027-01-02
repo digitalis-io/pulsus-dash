@@ -418,15 +418,27 @@ type Top struct {
 	By RankBy
 	// Keep, when not nil, are the keys of the series to keep instead: the ones of another range.
 	Keep map[uint64]struct{}
+	// Many is set when it is known that the source doesn't give all series.
+	Many *Many
 }
 
-// TopWire is the wire form of a cut (OpenAPI PlannedTop): Series were there, or, when Partial, more
-// than the source gives, and those kept are the highest of each moment.
+// Many is what is known of a source that doesn't give all series: how many it gave, the moment its
+// choice is of (0: none yet), or that it only chooses for each moment.
+type Many struct {
+	Series     int
+	AsOf       int64
+	EachMoment bool
+}
+
+// TopWire is the wire form of a cut (OpenAPI PlannedTop): Series were there. Partial: there are more,
+// since the source doesn't give all; it chose the highest itself, over the range before AsOf, or
+// without AsOf those of each moment.
 type TopWire struct {
 	K       int    `json:"k"`
 	By      string `json:"by"`
 	Series  int    `json:"series"`
 	Partial bool   `json:"partial,omitempty"`
+	AsOf    int64  `json:"as_of,omitempty"`
 }
 
 // SelectTop reads s to its end and keeps t's series, in upstream order, with s's completeness; n is
@@ -466,10 +478,28 @@ func inOrder(cs []candidate) []*pulsusdb.Series {
 	return ss
 }
 
-// AtSource is p with the source choosing the k highest of each moment, for a text whose series it
-// doesn't give whole; false when that text would be too long to send.
-func (p Planned) AtSource(k int) (Planned, bool) {
-	prefix, suffix := "topk("+strconv.Itoa(k)+", ", "\n)" // after a comment too
+// HasTop reports whether the text has a topk or bottomk anywhere.
+func (p Planned) HasTop() bool { return readSpine(p.Query).has }
+
+// TopAtEach is p with the source choosing the k highest of each moment; false when that text would
+// be too long to send.
+func (p Planned) TopAtEach(k int) (Planned, bool) {
+	return p.around("topk("+strconv.Itoa(k)+", ", "\n)") // after a comment too
+}
+
+// overTime is the function that works out a statistic over a range.
+var overTime = map[RankBy]string{RankMean: "avg_over_time(", RankMax: "max_over_time(", RankLast: "last_over_time(", RankP95: "quantile_over_time(0.95, "}
+
+// TopAsOf is p with the source choosing t's highest over the rangeMs before asOf: the same series at
+// each step, and for as long as asOf is the same. false when that text would be too long to send.
+func (p Planned) TopAsOf(t Top, asOf, rangeMs, stepMs int64) (Planned, bool) {
+	at := strconv.FormatFloat(float64(asOf)/1000, 'f', 3, 64)
+	return p.around("(", "\n) and topk("+strconv.Itoa(t.K)+", "+overTime[t.By]+"("+p.Query+
+		"\n)["+FormatDuration(max(rangeMs, stepMs))+":"+FormatDuration(stepMs)+"] @ "+at+"))")
+}
+
+// around is p with more text round it, which positions of errors aren't about.
+func (p Planned) around(prefix, suffix string) (Planned, bool) {
 	n := len(p.Query)
 	if len(prefix)+n+len(suffix) > MaxSentBytes {
 		return p, false

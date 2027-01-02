@@ -3,7 +3,7 @@ import { ApiError, type ApiErrorKind } from '../api/types';
 import { plannedAs } from '../test/exploreTestKit';
 import { EMPTY_COMPLETENESS, fixture } from '../test/histogramFixtures';
 import type { ExploreResult } from '../vis/autovis';
-import { errorView, outcomeText, refusalText } from './statusText';
+import { errorView, outcomeText, refusalText, seriesCount } from './statusText';
 import type { RunOutcome } from './useExploreRun';
 
 const outcome = (result: ExploreResult): RunOutcome => ({
@@ -109,6 +109,24 @@ describe('statusText', () => {
     expect(
       outcomeText(outcome({ kind: 'string', value: 'x', completeness: EMPTY_COMPLETENESS })),
     ).toBe('String · 120 ms');
+  });
+
+  it('how many series an answer that was cut is of (T07-043)', () => {
+    const cut = (series: number, partial: boolean) => {
+      const o = outcome({
+        kind: 'series',
+        source: 'range',
+        series: two,
+        stepMs: 5000,
+        completeness: EMPTY_COMPLETENESS,
+      });
+      const top = { k: 2, by: 'mean', series, partial } as const;
+      return { ...o, planned: { ...o.planned, top } };
+    };
+    expect(outcomeText(cut(1412, false))).toBe('2 of 1,412 series · step 5 s · 120 ms');
+    expect(seriesCount([cut(1412, true)])).toBe('2 of at least 1,412');
+    expect(seriesCount([cut(0, true)])).toBe('2 of many');
+    expect(seriesCount([cut(1412, false), cut(8, true)])).toBe('4 of at least 1,420');
   });
 
   it('refusal texts', () => {
