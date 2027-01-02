@@ -260,6 +260,7 @@ select. What is the same for all stands once above. **Copy series** takes each s
 in a column of its own, with the values.
 
 - A row names the labels in the order of the chart's card: `pod`, `container`, `namespace` and `instance` first, a long `id` or `image` last and without its middle. It stays on one line: where there is no room, a long pod loses its middle, never its end. Point at the row to read all of it.
+- On a phone there is one number beside the name: the one that the rows are sorted by, **Now** at first. **All labels** has all three.
 - The highest value now is on top. **Now**, **Average**, **Highest** and the number of series sort the table;
   the same header again reverses the order.
 - Numbers have the unit that the source gives for the metric, or the one its name ends in: `_bytes`, `_seconds` or
