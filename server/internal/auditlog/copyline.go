@@ -70,9 +70,6 @@ const copyTime = "2006-01-02T15:04:05.000000Z"
 
 // copyLine is the line of an entry with its stored hash and a line break: JSON, or logfmt if text is set.
 func copyLine(v core.AuditView, org core.OrgID, hash []byte, text bool) ([]byte, error) {
-	if true {
-		return []byte("{}\n"), nil
-	}
 	id := func(u uuid.UUID) string {
 		if u == uuid.Nil {
 			return ""

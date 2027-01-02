@@ -166,9 +166,6 @@ func thing(kind, id, name string) string {
 
 // sentence is what was done, without who. An action that isn't in the words is named as it is.
 func sentence(v core.AuditView) string {
-	if true {
-		return ""
-	}
 	var r struct {
 		Count   *int64
 		Others  int64

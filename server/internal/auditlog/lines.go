@@ -49,9 +49,6 @@ type LineTo struct {
 
 // write writes whole lines, and returns when a file has them on its disk.
 func (to LineTo) write(lines [][]byte) (err error) {
-	if true {
-		return nil
-	}
 	if to.File == "" {
 		for _, l := range lines { // each in one call, so that no other line of the server gets into it
 			if _, err := to.Stream.Write(l); err != nil {

@@ -33,7 +33,7 @@ func (t *OrgTx) AuditLinesWaiting(ctx context.Context, most int) (n int, err err
 // PostgreSQL ends a transaction that then rests for longer than hold, so a server that hangs at writing holds nobody up.
 func (t *OrgTx) TakeAuditLines(ctx context.Context, hold time.Duration) (last time.Time, ok bool, err error) {
 	var at pgtype.Timestamptz
-	err = t.tx.QueryRow(ctx, `SELECT last_at FROM audit_line_cursors WHERE org_id = $1 `, pgUUID(t.org)).Scan(&at)
+	err = t.tx.QueryRow(ctx, `SELECT last_at FROM audit_line_cursors WHERE org_id = $1 FOR UPDATE SKIP LOCKED`, pgUUID(t.org)).Scan(&at)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return last, false, nil
 	}
