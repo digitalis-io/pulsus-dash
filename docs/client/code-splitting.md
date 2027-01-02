@@ -175,7 +175,7 @@ The words and the colours together (brotli, `http` build, the initial chunk and 
 
 | | Before | After |
 |---|---|---|
-| Initial JS | 216 136 | 196 149 |
+| Initial JS | 216 136 | 196 216 |
 | The Boards page | 234 529 in 23 files | 214 628 in 23 files |
 | The rules, the history of alerts, silences, users | 233 018 to 284 941 | 19 900 less each, as many files |
 | A board | 611 693 in 63 files | 612 268 in 64 files |
