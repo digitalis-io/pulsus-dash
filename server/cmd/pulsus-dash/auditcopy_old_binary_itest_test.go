@@ -31,7 +31,9 @@ func TestAuditCopyOldBinary(t *testing.T) {
 			defer stop()
 			s := startServe(t, cfg, env)
 			s.waitReady(t)
-			waitUntil(t, 10*time.Second, "the copy's start", func() bool { return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM audit_export_cursors") == 1 })
+			waitUntil(t, 10*time.Second, "the copy's start", func() bool {
+				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM audit_export_cursors") == 1
+			})
 			for i, addr := range []string{old, s.addr, old} {
 				if code, _, b := doAt(t, addr, "POST", api+"/folders", []byte(`{"title":"Folder `+string(rune('a'+i))+`","parent":"root"}`)); code != 201 {
 					t.Fatalf("a change: %d %s", code, b)

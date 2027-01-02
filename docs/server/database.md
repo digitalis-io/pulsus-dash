@@ -1639,6 +1639,23 @@ How long an organisation keeps its [audit log](retention.md#the-audit-log) (ENT-
 
 It takes a lock on `audit_events`, `audit_chain_heads`, `retention_policies` and `install_state` together, which every transaction reads. It tries for 1.2 s at a time and lets the others pass in between, for about 50 s; if it gets none, `migrate` fails and has changed nothing.
 
+## Schema (migration 60)
+
+How far the [copy of the audit log](../operations/audit-copy.md) at a PulsusDB is (ENT-019). Additive: one empty table, which stays empty while `audit_copy` is off.
+
+| Column of `audit_export_cursors` | What it is |
+|---|---|
+| `org_id`, `sink` | The key; `sink` is `pulsusdb` |
+| `last_at`, `last_id` | The last entry that is sent or skipped; `-infinity` and null if the log was empty when the copy began |
+| `started_at` | When it began |
+| `claim`, `claim_until` | The server that sends, and until when it has the copy to itself |
+| `retry_at`, `failing_since`, `failures`, `last_error` | Nobody tries before then; since when it fails, how often in a row, and why |
+| `skipped` | Entries that were never sent: too old, or not taken by the source |
+
+- `pulsus_app` may read, insert and update, not delete.
+- A server of the release before doesn't know the table. What it writes into the log is copied by those beside it (`TestAuditCopyOldBinary`).
+- There is no Down section; the reverse drops the table. The copy then begins anew at the head of the log.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

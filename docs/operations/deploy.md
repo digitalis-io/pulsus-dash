@@ -113,6 +113,7 @@ by `_`. The ones a deployment sets:
 | `bootstrap.sign_in` | `PULSUS_DASH_BOOTSTRAP_SIGN_IN` | the first `migrate`, optional | `true` by default: a new installation starts with [sign-in](sign-in.md) on. An installation that exists isn't changed by it, and an older release refuses it |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `selftelemetry.*` | `PULSUS_DASH_SELFTELEMETRY_…` | optional | the server's own profiles, off by default ([guide](self-profiles.md)) |
+| `audit_copy.*` | `PULSUS_DASH_AUDIT_COPY_…` | optional | a copy of the audit log at a PulsusDB, off by default ([guide](audit-copy.md)) |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
 | `alerting.lease.dsn_ref` | `PULSUS_DASH_ALERTING_LEASE_DSN_REF` | behind a transaction-mode pooler | a secret reference to a direct or session-mode URL for the lease connections, as `pulsus_app` ([alerting leader](#alerting-leader-and-poolers)) |
@@ -339,6 +340,8 @@ changes until you make a token**, but for one thing:
 
 Replicas of both releases serve side by side. **No token can be made while one of the older release runs.** An older replica that comes back, or going back a release, ignores
 tokens: programs that send `X-Pulsus-User` get 401 there, and with sign-in off those that don't are the local administrator.
+
+Migration 60 brings one empty table for the [copy of the audit log](audit-copy.md). Nothing changes until you turn that on, which the older release refuses as a setting: do it once every replica runs this one.
 
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch

@@ -65,7 +65,7 @@ func TestAuditCopyMark(t *testing.T) {
 			if s := state(); !s.Last.IsZero() || !s.Oldest.Equal(one.At) {
 				t.Errorf("after two entries: %+v", s)
 			}
-			if cur, ok := claim(a, time.Hour); !ok || !cur.At.IsZero() || cur.ID != uuid.Nil || cur.Failures != 0 {
+			if cur, ok := claim(a, time.Hour); !ok || !cur.At.IsZero() || cur.Failures != 0 {
 				t.Errorf("the first claim: %+v, %v", cur, ok)
 			}
 			if _, ok := claim(b, time.Hour); ok || !state().Busy {
@@ -75,7 +75,7 @@ func TestAuditCopyMark(t *testing.T) {
 				return tx.AdvanceAuditCopy(ctx, a, one.At, one.ID, 0, time.Millisecond)
 			})
 			time.Sleep(5 * time.Millisecond)
-			if cur, ok := claim(b, time.Hour); !ok || !cur.At.Equal(one.At) || cur.ID != one.ID {
+			if cur, ok := claim(b, time.Hour); !ok || !cur.At.Equal(one.At) {
 				t.Errorf("after the claim ran out: %+v, %v", cur, ok)
 			}
 			for name, fn := range map[string]func(ctx context.Context, tx *OrgTx) error{

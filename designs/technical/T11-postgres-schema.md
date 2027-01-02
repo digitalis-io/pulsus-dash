@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.90-rc · 2027-01-02 |
+| **Version** | 1.91-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -114,7 +114,7 @@ conventions of §4.0.
 | [ENT-016](../product/11-enterprise.md#ent-016--kiosk-tokens) | §4.2 `kiosks`, `kiosk_pairings` | `itest:kiosk-pairing` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email`; `itest:audit-address`; `itest:audit-gather-bounds`; `itest:audit-retention` |
 | [ENT-018](../product/11-enterprise.md#ent-018--audit-viewer) | §4.7 audit indexes on actor, action, resource | `itest:audit-filter`; `itest:audit-filter-model`; `bench:pg-audit-filter` (2 × 10⁵ events, 13 and 84 months, ≤ 50 ms); the page: `e2e:audit`, `e2e:audit-http` |
-| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.7 `audit_export_cursors` | `itest:audit-export-cursor` |
+| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.7 `audit_export_cursors`, T11-017 the copy | `itest:audit-copy-mark`; `itest:audit-copy-order`; `itest:audit-copy-catches-up`; `itest:audit-copy-partly`; `itest:audit-copy-max-age`; `itest:audit-copy-behind` |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.1 RLS on every table (from #59: `orgs`, `tenant_bindings`; from #61: `folders`, `boards`, `board_versions`, `audit_events` and its partitions, `audit_chain_heads`, `stars`, `recent_views`; from #64: `annotations`; partial, roadmap Table 2.1c); §4.11 drop-partition retention; T11-001 no extensions | `itest:rls-isolation`; `itest:retention-drop`; `itest:no-extensions` (vanilla PG 15) |
 | [ENT-021](../product/11-enterprise.md#ent-021--large-artefacts-in-optional-object-storage) | §4.15 object references with `lo_blobs` fallback | `itest:object-store-fallback` |
 | [ENT-022](../product/11-enterprise.md#ent-022--versioned-content-with-diff-and-restore) | §4.3 `<kind>` + `<kind>_versions`, diff and restore | `itest:versions-diff-restore` |
@@ -1640,7 +1640,8 @@ CREATE INDEX ON audit_events (org_id, actor_id, action, at);
 CREATE INDEX ON audit_events (org_id, token_id, at) WHERE token_id IS NOT NULL;
 CREATE INDEX ON audit_events (org_id, token_id, action, at) WHERE token_id IS NOT NULL;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM pulsus_app, pulsus_ro;
-CREATE TABLE audit_export_cursors (org_id uuid, sink text, last_at timestamptz, last_id uuid, PRIMARY KEY (org_id, sink));
+CREATE TABLE audit_export_cursors (org_id uuid, sink text CHECK (sink IN ('pulsusdb')), last_at timestamptz NOT NULL, last_id uuid, started_at timestamptz,   -- migration 60
+  claim uuid, claim_until timestamptz, retry_at timestamptz, failing_since timestamptz, failures bigint, last_error text, skipped bigint, PRIMARY KEY (org_id, sink));
 CREATE TABLE git_repos (org_id uuid, id uuid, url text, branch text, path text, direction text,
   auth_ref uuid, last_sync_sha text, last_sync_at timestamptz, PRIMARY KEY (org_id, id));
 CREATE TABLE import_jobs (org_id uuid, id uuid, kind text, status text, report jsonb, created_by uuid,
@@ -1685,8 +1686,8 @@ visible event, which may be below the retention floor (T11-010).
 - *Export (ENT-018).* `audit.export` MUST be committed before anything is read, and the export has what is older than it, page by page, by the same rule as any answer. Access MUST be asked for again at each page. A filter by a uid means one thing for the whole export. One that can't be finished MUST be cut, and every form of the file MUST say itself that it is whole, since not every way to the caller shows a cut. A server that stops cuts it at once.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
-- The SIEM exporter (ENT-019) reads by `(org_id, at, id)` after `audit_export_cursors` and is
-  at-least-once; the sink deduplicates on `id`.
+- *The copy (ENT-019).* Any server sends, one at a time by a claim in `audit_export_cursors` that runs out by the database's clock; whoever has lost it MUST NOT move the mark. Entries go in the order of `at`, each at least once, and a reader knows a line that came twice by `id`. It MUST NOT take a lock of the log or keep a transaction open while it sends. The mark passes an entry only when the
+  sink has answered for it, or when it is older than `max_age`, which the sink would drop without a word; what is skipped MUST be counted. A line has what an answer has but for the diff, with the entry's hash, and e-mail addresses masked in every text. If the redaction policy can't be used, entries that it covers wait.
 
 ### 4.8 Migrations
 
@@ -2596,7 +2597,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
   than 13 months are gone and nothing older than 13 months is visible; same for each domain.
 - `itest:retention-class-change` (built as `itest:retention-converge`, #641): shorten and lengthen an org's class; verify floor, purge and
   move.
-- `itest:no-pulsusdb-writes`: storyboard and RCA replay runs against a PulsusDB proxy that records
+- `itest:no-pulsusdb-writes`: storyboard and RCA replay runs, without `audit_copy`, against a PulsusDB proxy that records
   writes; only self-telemetry and the configured audit export appear.
 - `ci:squawk-migrations` on every migration.
 - Importer golden corpus: about 300 public dashboards in the common open dashboard JSON format across schema versions, plus alerting
@@ -2773,3 +2774,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.88-rc | 2027-01-01 | #992: T11-017 the check: events of the old form, what was cut off, a hash that was kept |
 | 1.89-rc | 2027-01-01 | #992: T11-017 refused attempts are written every minute |
 | 1.90-rc | 2027-01-02 | T11-017 what is done in Personal areas is written and read in full; T11-028, T11-031 the log is outside them (ADR-0106) |
+| 1.91-rc | 2027-01-02 | Migration 60 (ENT-019): §4.7 `audit_export_cursors` as built; T11-017 the copy of the log |
