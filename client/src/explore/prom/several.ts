@@ -41,6 +41,8 @@ export interface Merged {
   readonly lines: ReadonlyMap<string, Line>;
   /** What a line is called where there is little room. */
   readonly short: ReadonlyMap<string, string>;
+  /** The same for a narrow row (`SeriesRow.brief`). */
+  readonly brief: ReadonlyMap<string, string>;
   /** 0..7 by key. A query that comes later changes none of those before it. */
   readonly colours: ReadonlyMap<string, number>;
   readonly unitOf: (key: string) => Unit;
@@ -105,17 +107,20 @@ export function mergeAnswers(
   if (first === undefined) return null;
   const lines = new Map<string, Line>();
   const short = new Map<string, string>();
+  const brief = new Map<string, string>();
   const units = new Map<string, Unit>();
   const each = drawn.map((a) => {
     const { letter } = a;
     const shorts = new Map(
-      shortNames(seriesRows(a.result), a.result).map((r) => [r.key, r.short] as const),
+      shortNames(seriesRows(a.result), a.result).map((r) => [r.key, r] as const),
     );
     return seriesOf(a.result).map((s): SeriesFrame => {
       const key = keyOf(letter, s.key);
       lines.set(key, { at: a.at, letter, raw: s.key });
       units.set(key, a.units.value);
-      short.set(key, `${letter} · ${shorts.get(s.key) ?? nameOf(a.text)}`);
+      const row = shorts.get(s.key);
+      short.set(key, `${letter} · ${row?.short ?? nameOf(a.text)}`);
+      if (row?.brief !== undefined) brief.set(key, `${letter} · ${row.brief}`);
       const whole =
         Object.keys(s.labels).length === 0 ? nameOf(a.text) : seriesDisplayName(s, null);
       return { ...s, key, name: `${letter} · ${whole}` };
@@ -150,6 +155,7 @@ export function mergeAnswers(
     },
     lines,
     short,
+    brief,
     colours: coloursOf(taken.map((x) => x.lines)),
     unitOf: (key) => units.get(key) ?? { kind: 'none' },
     measures: drawn.map((a) => ({ at: a.at, unit: a.units.value, metric: nameOf(a.text) })),

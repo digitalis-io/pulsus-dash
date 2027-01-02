@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.9-rc · 2027-01-02 |
+| **Version** | 1.10-rc · 2027-01-02 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
@@ -531,7 +531,7 @@ sum of a run of glides is kept, so a new notch extends the run. Under reduced mo
 #### T26-063 — Touch and pen
 **MUST** — The viewport has `touch-action: pan-x pinch-zoom`; a primary touch or pen pointer
 drags the position 1:1; each move goes to the nested scroller under the press while it can scroll
-that way (at the move's start), else to the list. On release, the velocity over the last 100 ms (from the last move before them) continues as momentum
+that way (at the move's start), else to the list. On release, the velocity over the last 100 ms (from the last move before them), by the times at which the finger was there and not those at which a busy page hears of it, continues as momentum
 `v(t) = v₀ · e^(−t / 325 ms)`, at the last move's target, and stops below 0.02 px/ms, at an end (the nested scroller's boundary
 for its momentum), or on any press, wheel or key; a cancelled pointer has none.
 Momentum is kept under reduced motion: it is the platform's response to the gesture, not added
@@ -1003,4 +1003,5 @@ scrollbar when on.
 | 1.7-rc | 2026-12-16 | #379: L4's list as built: §5.6 adds `uniformPx`, `endPos`, `canScroll`, `FrameSample`, `useLogWindow.ts` and the handles' `scrollBy` and `position`; T26-061 one shared `ResizeObserver` per list into `measuredPx`, the next frame's layout; T26-062 and T26-063 the nested scroller first (the list from the next event) and native chaining (no `overscroll-behavior-y`); T26-064 keys from a row, Space inspecting with an Inspector host, focus to a visible row, Home and End jumping then gliding; T26-066 the signed clamp; the release velocity measured from the last move before the 100 ms window; a minimap drag at or past the strip's ends goes to the first or the last row (the strip as the scrollbar, T26-065); T26-020 `DERIVED_ROWS` 10⁶ in its text; §10 the L4 e2e rows Chromium only (#462) and the dedupe row without a cap note. No ADR, Postgres or wire change |
 | 1.8-rc | 2026-12-29 | T26-002 a bar takes a third of the track at most; T26-010 two rows of tools on a phone |
 | 1.9-rc | 2027-01-02 | T26-012 a line that begins with its own time shows no stored timestamp |
+| 1.10-rc | 2027-01-02 | T26-063: a fling has the finger's own times |
 | 1.6-rc | 2026-12-16 | #377: the loaded source as built: T26-041 a `pipeline` answer starts it (no interim note); T26-044 per-page codes `id × 64 + bin`, pruning on every pager change, slot reuse with the Other rescan, the status-call rules; T26-047 what "shown" means for the late fade; T26-049 the loaded summary; §5.5 `PatternIndex.prune`, `LogBuffer.heldPage`, `sparkPath(ArrayLike<number>)`, `LoadedPatterns`; §9 a status answer of another kind or length. No ADR, Postgres or wire change |

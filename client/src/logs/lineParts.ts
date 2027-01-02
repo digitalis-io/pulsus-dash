@@ -5,6 +5,7 @@
 import { createContext } from 'react';
 import { matcherOf } from '../security/matcher';
 import { textOf } from '../security/plainText';
+import { CODE } from './codes';
 
 export type PartKind = 'key' | 'value' | 'number' | 'time' | 'bad' | null;
 /** The colours that a program gives its text in a terminal, by their number there: red is 1, cyan 6. */
@@ -15,7 +16,7 @@ export interface LinePart {
   readonly kind: PartKind;
   /** It is looked for. */
   readonly lit: boolean;
-  /** A code for a terminal: it stays in the text, and nobody sees it. */
+  /** A code for a terminal: it is not drawn, and not copied. */
   readonly code?: true;
   /** What such a code says of plain text. */
   readonly ink?: Ink;
@@ -195,8 +196,6 @@ interface Stretch {
   readonly ink?: Ink;
 }
 
-// eslint-disable-next-line no-control-regex -- the codes of a terminal begin with it
-const CODE = /\u001b\[([0-?]*)[ -/]*([@-~])/g;
 const INKS: readonly (Ink | undefined)[] = [undefined, 1, 2, 3, 4, 5, 6];
 
 /** The colour after a code: another one, none any more, or as before. */

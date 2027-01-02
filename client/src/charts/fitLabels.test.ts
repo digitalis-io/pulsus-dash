@@ -45,6 +45,22 @@ describe('unit:tooltip-single fitLabels', () => {
     expect([shown(tip), more(tip)]).toEqual([4, '']);
   });
 
+  it('its first label always, in the rows there is room for', () => {
+    const tip = card([200, 20]);
+    document.body.append(tip);
+    const cell = tip.querySelector<HTMLElement>('[data-label-row] span');
+    if (cell === null) throw new Error('no cell');
+    cell.style.lineHeight = '20px';
+    fitLabels(tip, 130);
+    expect([shown(tip), more(tip)]).toEqual([1, 'and 1 more']);
+    expect(cell.style.getPropertyValue('--lines')).toBe('3');
+    // With more room it is whole again.
+    fitLabels(tip, 400);
+    expect([shown(tip), more(tip)]).toEqual([2, '']);
+    expect(cell.style.getPropertyValue('--lines')).toBe('');
+    tip.remove();
+  });
+
   it('none where there is no room; drawn again in place it keeps its room', () => {
     const tip = card([20, 20]);
     fitLabels(tip, 50);

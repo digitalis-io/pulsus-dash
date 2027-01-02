@@ -1,6 +1,7 @@
-// unit:line-parts (T09-029): a row of the log page: the text is the line with its codes, and nothing of it is there twice.
+// unit:line-parts (T09-029): a row of the log page: the text is the line without a terminal's codes, and nothing of it is there twice.
 import { render, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { withoutCodes } from './codes';
 import { LinePartsContext, LineRoomContext, litOf } from './lineParts';
 import type { LogRow } from './logBuffer';
 import { LogRowContent } from './logRow';
@@ -86,7 +87,7 @@ describe('unit:line-parts in a row', () => {
   it('the line keeps its text with what is looked for lit, and nothing is said of it twice', () => {
     for (const room of [50, 200, null]) {
       const { line, lit, text } = draw(true, room);
-      expect(line?.textContent).toBe(LINE);
+      expect(line?.textContent).toBe(withoutCodes(LINE));
       expect(lit?.textContent).toBe('timeout');
       expect(text.split('timeout')).toHaveLength(2);
     }
@@ -95,7 +96,7 @@ describe('unit:line-parts in a row', () => {
   it('in a panel nothing is lit', () => {
     const panel = draw(false, 50);
     expect(panel.lit).toBeNull();
-    expect(panel.line?.textContent).toBe(LINE);
+    expect(panel.line?.textContent).toBe(withoutCodes(LINE));
   });
 
   it('rows for which there was no time are lit in the end, all of them', async () => {

@@ -717,14 +717,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-/* A terminal's codes: a copy has them, nobody sees them. */
-.line [data-code] {
-  display: inline-block;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
 /* Plain text in the colour that such a code names. */
 .line [data-ink='1'] {
   color: var(--level-error);

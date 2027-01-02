@@ -320,20 +320,37 @@ test.describe('e2e:log-fling', () => {
       expect(box.height, 'the scroller holds a 3 000 px drag').toBeGreaterThan(3_100);
       const x = box.x + 40;
       const y0 = box.y + box.height - 20;
-      const drag = async (step: number, moves: number): Promise<number> => {
+      // The finger's own times, 16 ms apart: on a busy machine the events come later than that.
+      const drag = async (step: number, moves: number, busyMs = 0): Promise<number> => {
+        const began = Date.now() / 1_000;
+        const at = (k: number): number => began + k * 0.016;
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchStart',
+          timestamp: at(0),
           touchPoints: [{ x, y: y0 }],
         });
         for (let k = 1; k <= moves; k += 1) {
           await cdp.send('Input.dispatchTouchEvent', {
             type: 'touchMove',
+            timestamp: at(k),
             touchPoints: [{ x, y: y0 - k * step }],
           });
           await page.waitForTimeout(16);
         }
-        const end = await page.evaluate(() => performance.now());
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        // `busyMs`: the page is at work as the finger lifts, and hears of it only after that.
+        const end = await page.evaluate((ms) => {
+          const now = performance.now();
+          if (ms > 0)
+            setTimeout(() => {
+              while (performance.now() < now + ms);
+            }, 0);
+          return now;
+        }, busyMs);
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          timestamp: at(moves + 0.5),
+          touchPoints: [],
+        });
         return end;
       };
       // A slow drag: 60 moves of 50 px.
@@ -359,8 +376,17 @@ test.describe('e2e:log-fling', () => {
       await markFrames(page);
       const fast = await drag(320, 6);
       await atRest(page);
-      const moving = (await frames(page)).filter((f) => f.moved !== 0).map((f) => f.t);
-      expect(Math.max(...moving) - fast).toBeGreaterThanOrEqual(500);
+      const lastMove = async (): Promise<number> =>
+        Math.max(...(await frames(page)).filter((f) => f.moved !== 0).map((f) => f.t));
+      expect((await lastMove()) - fast).toBeGreaterThanOrEqual(500);
+      // So it does when the page is busy for 300 ms at the lift.
+      await scrollToOrd(page, 1_000);
+      await atRest(page);
+      await markFrames(page);
+      const late = await drag(320, 6, 300);
+      await page.waitForTimeout(500);
+      await atRest(page);
+      expect((await lastMove()) - late).toBeGreaterThanOrEqual(800);
     } finally {
       await context.close();
     }

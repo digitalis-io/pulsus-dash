@@ -2,6 +2,7 @@
 import { seriesName } from '../data/frames';
 import type { FrameData, HoverRow, Unit } from '../engine/api';
 import { unitLabel } from '../i18n/format';
+import { METRIC } from '../vis/labelOrder';
 import { seriesDetail } from './seriesDetail';
 import type { GrabRow } from './valueGrab';
 
@@ -9,8 +10,6 @@ import type { GrabRow } from './valueGrab';
 export function storedUnit(u: Unit): string {
   return u.kind === 'percentunit' ? 'ratio' : (unitLabel(u) ?? '');
 }
-
-const METRIC = '__name__';
 
 export function grabRow(data: FrameData | null, row: HoverRow, shown: string, unit: Unit): GrabRow {
   const base = { name: row.name, value: row.value, shown, unit: storedUnit(unit) };

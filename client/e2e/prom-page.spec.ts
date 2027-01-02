@@ -224,6 +224,39 @@ test.describe('e2e:prom-page', () => {
       for (const text of seen) expect(text).toMatch(/^payments-[^…]*-x2k9\d$/);
     });
 
+  for (const width of [1440, 600, 360, 320])
+    test(`a long pod keeps its end in its row of the table, on one line, ${String(width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, PAGE('demo', 'stub_labels'));
+      await expect(ready(page)).toBeVisible();
+      const rows = page.locator('tbody tr:has([data-name-end])');
+      await expect(rows).toHaveCount(3);
+      await rows.first().scrollIntoViewIfNeeded();
+      await expect(rows.first()).toHaveAttribute(
+        'title',
+        /^stub_labels\{.*pod="payments-.*-x2k9\d"/,
+      );
+      await expect(rows.first().locator('td')).toHaveCount(width < 700 ? 2 : 4);
+      const names = page.locator(width < 700 ? '[data-name-brief]' : '[data-name-end]');
+      const seen = new Set<string>();
+      for (const name of await names.all()) {
+        await expect(name).toHaveText(/-x2k9\d$/);
+        seen.add((await name.textContent()) ?? '');
+        const cell = name.locator('xpath=ancestor::td');
+        const [e, c] = await Promise.all([name.boundingBox(), cell.boundingBox()]);
+        if (e === null || c === null) throw new Error('not drawn');
+        expect(e.width).toBeGreaterThan(30);
+        expect(e.x).toBeGreaterThanOrEqual(c.x);
+        expect(e.x + e.width).toBeLessThanOrEqual(c.x + c.width + 1);
+        // Nothing of it is cut.
+        expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+        expect(c.height).toBeLessThan(40);
+      }
+      expect(seen.size).toBe(3);
+    });
+
   test('Group by stands in its row: 6 px from its end, 20 px high, flat and in the middle', async ({
     page,
   }) => {

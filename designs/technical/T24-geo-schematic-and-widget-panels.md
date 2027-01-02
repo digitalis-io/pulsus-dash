@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.63-rc · 2026-12-29 |
+| **Version** | 1.64-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -871,7 +871,7 @@ no place. `geoFrame.shown` holds the indices of the `shown` rows.
   `panX` wheel pans by its fraction × the width (contained); a `null` wheel is ignored. A drag pans
   ([INT-003](../product/03-interaction-model.md#int-003--inertia)) and a release faster than 0.3 px/ms
   continues with the T02-022 spring, its initial velocity the release velocity v (the displacement
-  over the last 80 ms of moves): offset(t) = D − (D + (ωD − v)t)e^(−ωt), ω = 0.0194 ms⁻¹, D = 2v/ω
+  over the last 80 ms of moves, by the times at which the pointer was there, not those at which a busy page hears of it): offset(t) = D − (D + (ωD − v)t)e^(−ωt), ω = 0.0194 ms⁻¹, D = 2v/ω
   (no overshoot; 2 % of D is left at t ≈ 267 ms, where it lands on D); a right drag box-fits;
   Alt+drag emits `geoBrush`; a double-click zooms ×2, or fits a cluster's members when on a cluster.
 - **Anchor** ([INT-002](../product/03-interaction-model.md#int-002--cursor-anchored-zoom)): the
@@ -3347,3 +3347,4 @@ None.
 | 1.61-rc | 2026-12-28 | #888: §5.0 gains the legend-table version, v41; the pending versions are the next free from v42 |
 | 1.62-rc | 2026-12-28 | #888: §5.0 gains the field-colour version, v42; the pending versions are the next free from v43 |
 | 1.63-rc | 2026-12-29 | #888: §5.0 gains the text version, v46 |
+| 1.64-rc | 2027-01-02 | T24-091: a fling has the pointer's own times |

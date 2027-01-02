@@ -146,6 +146,12 @@ describe('unit:inspector-model', () => {
     expect(l.primary).toBe('boom');
     expect(l.primaryKind).toBe('line');
     expect(l.copyValue).toBe('boom');
+    // A program's colours for a terminal are not what its line says.
+    const red = inspectorModel(
+      pRequest({ target: { ...log, line: '\u001b[31mboom\u001b[0m' } }),
+      pEnv(),
+    );
+    expect([red.primary, red.copyValue]).toEqual(['boom', 'boom']);
     expect(l.extraLabels).toEqual([{ title: 'Metadata', labels: [['trace_id', 'abc']] }]);
   });
 

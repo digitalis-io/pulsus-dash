@@ -93,7 +93,7 @@ func (u *logUpstream) reset() {
 // writeJSONBody answers 200 application/json with body.
 func writeJSONBody(w http.ResponseWriter, body string) {
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(body))
+	_, _ = w.Write([]byte(body)) // #nosec G705 -- the made-up JSON of a test
 }
 
 const emptyStreams = `{"status":"success","data":{"resultType":"streams","result":[],"stats":{}}}`
