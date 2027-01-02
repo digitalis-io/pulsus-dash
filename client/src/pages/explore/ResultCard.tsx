@@ -222,6 +222,9 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && shown !== null;
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
+  // Of the query before, while another one is worked out; once that was stopped, of another time too.
+  const old =
+    p.run.old !== null || (p.run.fetching && shown !== null && shown.text !== p.q) ? '' : undefined;
   const { onRank, onView3d, queryOf } = p;
   const why = shown === null || p.vis === null ? null : noDataOf(p.vis, shown.result);
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
@@ -389,7 +392,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             ref={chartRef}
             className={cx(styles['chartHost'], own['host'])}
             aria-busy={shimmer}
-            data-old={p.run.fetching && shown !== null && shown.text !== p.q ? '' : undefined}
+            data-old={old}
           >
             {shimmer && (
               <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />
@@ -484,6 +487,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
         >
           <div
             className={cx(own['filling'], own['tableCard'])}
+            data-old={old}
             data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
           >
             <SeriesTable

@@ -276,6 +276,12 @@ export const promPageMessages = {
   'earlier.gone': '{n} that were there {cmp} earlier are gone now, and don’t show.',
   'earlier.gone.one': 'One that was there {cmp} earlier is gone now, and doesn’t show.',
   'earlier.failed': 'The lines of {cmp} earlier couldn’t be read.',
+  'earlier.out': 'The lines of {cmp} earlier are still being read, {n} seconds so far.',
+  'earlier.out.of':
+    'The lines of {cmp} earlier are still being read for query {letters}, {n} seconds so far.',
+  'earlier.stopped': 'The lines of {cmp} earlier weren’t read: it was stopped.',
+  'earlier.stopped.of':
+    'The lines of {cmp} earlier weren’t read for query {letters}: it was stopped.',
   'earlier.part':
     'The data source doesn’t give all series of {cmp} earlier: a line with no dashed one may have been there too.',
   'earlier.part.of':
@@ -305,6 +311,8 @@ export const promPageMessages = {
     'The data source doesn’t give all series of the query. On a board they are chosen at each moment, so a panel may show other lines, which come and go.',
   'save.reading': 'Query {letter} is still being read.',
   'save.reading.one': 'The query is still being read.',
+  'save.stopped': 'Query {letter} was stopped before it had an answer.',
+  'save.stopped.one': 'The query was stopped before it had an answer.',
   'save.failed':
     'Query {letter} has no answer, so its unit isn’t known. Hide it or take it out to add the others to a board.',
   'save.failed.one': 'The query has no answer, so there is nothing to add to a board.',

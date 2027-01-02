@@ -80,6 +80,7 @@ const NO_PANEL = {
   most: ['save.most', 'save.most'],
   text: ['save.text', 'save.text'],
   reading: ['save.reading', 'save.reading.one'],
+  stopped: ['save.stopped', 'save.stopped.one'],
   failed: ['save.failed', 'save.failed.one'],
 } as const;
 const noPanelText = (

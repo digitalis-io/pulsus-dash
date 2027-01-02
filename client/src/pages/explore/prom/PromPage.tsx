@@ -67,6 +67,7 @@ import { useEditorModules } from '../../../explore/useEditorModules';
 import { useElementWidth } from '../../../explore/useElementWidth';
 import { runnable, type Refusal, type RunInputs } from '../../../explore/useExploreRun';
 import { count, saidText, tq, whyNot } from '../../../i18n/messages.promPage';
+import { tw } from '../../../i18n/messages.queryFrame';
 import { t } from '../../../i18n/t';
 import { InspectorHost } from '../../../inspector/host';
 import type { InspectOrigin } from '../../../inspector/types';
@@ -392,6 +393,7 @@ function PromView(): JSX.Element {
     saidUnit,
     isolatedKey,
     window: win,
+    range,
     filters,
     cmp,
     line,
@@ -651,7 +653,10 @@ function PromView(): JSX.Element {
   };
   // A refresh of what shows goes on quietly.
   const over = total.stopped ? (
-    <Stopped onAgain={total.rerun} />
+    <Stopped
+      old={total.old === null ? '' : tw(total.old === 'all' ? 'stopped.old' : 'stopped.old.some')}
+      onAgain={total.rerun}
+    />
   ) : total.fetching && !total.answers ? (
     <SlowRead
       key={`${whole} ${range}`}
@@ -770,7 +775,13 @@ function PromView(): JSX.Element {
       )}
       {handNote !== null && <p role="status">{handNote.text}</p>}
       {vis === 'line' && cmp !== null && (
-        <EarlierNote cmp={cmp} earlier={earlier} missing={missing} queries={queries} />
+        <EarlierNote
+          cmp={cmp}
+          earlier={earlier}
+          missing={missing}
+          queries={queries}
+          asked={`${whole} ${range}`}
+        />
       )}
       {press.waits && (
         <p role="status" className={cx(styles['later'])}>

@@ -217,4 +217,44 @@ test.describe('e2e:prom-page-several (server)', () => {
     await expect(drawn(page)).toBeVisible();
     await expect(again).toHaveCount(0);
   });
+
+  test('after Stop no request goes out, whichever way it was read', async ({ page }) => {
+    let isHeld = false;
+    let asked = 0;
+    const ended: string[] = [];
+    await page.route('**/query/promql/range?*', async (r) => {
+      if (!isHeld) return r.continue();
+      asked += 1;
+      return undefined; // no answer
+    });
+    page.on('requestfailed', (r) => {
+      if (isHeld && r.url().includes('/query/promql/range')) ended.push(r.url());
+    });
+    const at = (from: string, to: string) =>
+      `/t/demo/query/promql?from=${from}&to=${to}&refresh=off&q=pods_cpu`;
+    await open(page, at('2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z'));
+    await expect(drawn(page)).toBeVisible();
+    isHeld = true;
+    // In the page, which has had a whole answer: the store reads this one in parts.
+    await page.evaluate(
+      (to) => {
+        window.history.pushState({}, '', to);
+        window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      },
+      at('2025-12-20T00:00:00.000Z', '2025-12-24T00:00:00.000Z'),
+    );
+    await page.locator('[data-slow-read]').getByRole('button', { name: 'Stop' }).click({
+      timeout: 15_000,
+    });
+    await expect(page.locator('[data-stopped-read]')).toContainText(
+      'Stopped. These are the lines from before.',
+    );
+    const n = asked;
+    expect(n).toBeGreaterThan(0);
+    // Each that was out is ended, and none follows.
+    await expect.poll(() => ended.length).toBe(n);
+    await page.waitForTimeout(1500);
+    expect(asked).toBe(n);
+    await page.screenshot({ path: test.info().outputPath('stopped-store.png') });
+  });
 });

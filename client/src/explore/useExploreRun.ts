@@ -84,6 +84,8 @@ export interface ExploreRun {
   readonly stop: () => void;
   /** It was stopped, and has no answer. */
   readonly stopped: boolean;
+  /** Lines of another question stand there since: all that show, or some beside those of other queries. Null: none. */
+  readonly old: 'all' | 'some' | null;
   /** The range was too much at once, and is read in shorter pieces now. */
   readonly inParts: boolean;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
@@ -349,16 +351,20 @@ export function useExploreRun(a: RunInput): ExploreRun {
     [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, most, by, buckets, fJson],
   );
   const enabled = kind !== null && runnable(inputs) && refusal === null;
+  /** One read: the key, and what a refresh of it or Run changes. */
+  const readId = JSON.stringify([key, epoch]);
+  const [stoppedAt, setStoppedAt] = useState('');
+  const isStopped = stoppedAt === readId;
+  // Stop is about one read: who comes back to its question later asks it again.
+  if (stoppedAt !== '' && !isStopped) setStoppedAt('');
+  // What is retained the store goes on reading, so what was stopped is let go.
   useEffect(() => {
-    if (!enabled || view === null) return;
+    if (!enabled || view === null || isStopped) return;
     store.retain(owner, view);
     return () => {
       store.release(owner);
     };
-  }, [store, owner, view, enabled]);
-  /** One read: the key, and what a refresh of it or Run changes. */
-  const readId = JSON.stringify([key, epoch]);
-  const [stoppedAt, setStoppedAt] = useState('');
+  }, [store, owner, view, enabled, isStopped]);
   const [partsAt, setPartsAt] = useState('');
   /** The question whose whole range was refused: its parts are asked for first from then on. */
   const refused = useRef<Known | null>(null);
@@ -500,7 +506,6 @@ export function useExploreRun(a: RunInput): ExploreRun {
     setStoppedAt(readId);
     void queryClient.cancelQueries({ queryKey: key, exact: true });
   }, [queryClient, key, readId]);
-  const isStopped = stoppedAt === readId;
   // A same-key view the held data no longer satisfies (Run, Refresh now): load again. A load in
   // flight for an older view is superseded at once, not awaited (#561); a cold load (no data yet)
   // alike, and an older load that ended with none.
@@ -558,8 +563,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
   );
   const isFetching = query.isFetching;
   useEffect(() => {
-    if (leased && enabled && !isFetching) void refetch();
-  }, [leased, enabled, isFetching, refetch]);
+    if (leased && enabled && !isStopped && !isFetching) void refetch();
+  }, [leased, enabled, isStopped, isFetching, refetch]);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
   // Not while the store's view is behind (a same-key rerun or refresh before its refetch began).
   const current = isOwn && answer === data && !fetchingNow && !behind && !query.isError;
@@ -655,6 +660,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
     [key, epoch, scope, backed],
   );
 
+  const stopped = isStopped && !isFetching && !answers;
   return useMemo(
     () => ({
       kind,
@@ -667,7 +673,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
       answers,
       rerun,
       stop,
-      stopped: isStopped && !query.isFetching && !answers,
+      stopped,
+      old: stopped && shown !== null ? 'all' : null,
       inParts: partsAt === readId && query.isFetching,
       ...(runAt === undefined || readAt === undefined ? {} : { runAt, readAt, runScope }),
     }),
@@ -682,7 +689,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       answers,
       rerun,
       stop,
-      isStopped,
+      stopped,
       partsAt,
       readId,
       runAt,
