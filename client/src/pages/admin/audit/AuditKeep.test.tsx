@@ -176,7 +176,9 @@ describe('unit:audit-keep: a shorter time', () => {
     ).toBeInTheDocument();
     expect(within(dialog()).queryByRole('button', { name: 'Hide these entries' })).toBeNull();
     expect(screen.queryByText(/^All entries/)).toBeNull();
-    expect(dialog()).toContainElement(document.activeElement as HTMLElement);
+    await waitFor(() => {
+      expect(dialog()).toContainElement(document.activeElement as HTMLElement);
+    });
     expect((await store.kept()).class).toBe(13);
     await press(user, 'Keep for 25 months');
     await gone();
