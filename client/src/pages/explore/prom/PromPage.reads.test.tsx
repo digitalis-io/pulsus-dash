@@ -174,15 +174,23 @@ describe('unit:prom-reads', () => {
   });
 
   it('the stub answers about two metrics at different times, as a server does', async () => {
-    const ask = (metric: string) => ({ metric, matchers: [], fromMs: 0, toMs: 1 });
-    const done: string[] = [];
-    await Promise.all(
-      ['up', 'payments_pool_waiting'].map(async (m) => {
-        await stubPromBrowse.facets('demo', ask(m));
-        done.push(`${m} ${String(Math.round(performance.now() / 4))}`);
-      }),
-    );
-    expect(new Set(done.map((d) => d.split(' ')[1])).size).toBe(2);
+    vi.useFakeTimers();
+    try {
+      const ask = (metric: string) => ({ metric, matchers: [], fromMs: 0, toMs: 1 });
+      const begun = performance.now();
+      const all = Promise.all(
+        ['up', 'payments_pool_waiting'].map(async (m) => {
+          await stubPromBrowse.facets('demo', ask(m));
+          return performance.now() - begun;
+        }),
+      );
+      await vi.runAllTimersAsync();
+      const [up = 0, waiting = 0] = await all;
+      // Far enough apart that a page which waits for both is seen with one of them.
+      expect(Math.abs(up - waiting)).toBeGreaterThanOrEqual(8);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a first read that is refused because the tenant is busy is sent again', async () => {

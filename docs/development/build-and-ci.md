@@ -763,6 +763,9 @@ The engine suite ([below](#the-engine-in-the-browser-part-c1)) proves the defaul
    by SQL (`server/internal/store/e2esignin`); a second dev server listens on 5175. `sign-in-switch` runs the real commands, so it has
    a server of its own (`serve.sh switch 4179`) on a third empty database: `E2E_PG_SWITCH_APP_URL` and `E2E_PG_SWITCH_OWNER_URL`.
 
+The specs of a run share these servers, so the menu lists whatever boards another spec has saved. A spec that takes a
+picture with the menu in it, on a server other than the stub, calls `emptyMenu` (`e2e/emptyMenu.ts`) before it opens the page.
+
 `tools/e2e/serve.sh MODE PORT` runs from the repository root. It needs the binary (else `run make
 e2e-build first`) and both variables (else `E2E_PG_APP_URL and E2E_PG_OWNER_URL must be set`). It
 sets the `PULSUS_DASH_*` variables:

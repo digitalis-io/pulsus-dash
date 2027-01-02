@@ -41,6 +41,7 @@ A section with a list, and one with a chart:
 | `isFolded`, `onToggle` | With `onToggle` it has the arrow |
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
+| `isTitleCut` | In a narrow head the title gives way to the actions; it has to end in an ellipsis, and say itself whole on pointing |
 | `over` | A field over the title, as the search |
 | `always`, `isQuiet` | Below the strip, also while it is folded. With `isQuiet` it has nothing to say: it takes no room, but a status in it is there before its words come |
 | `news` | What is new since, as a status at the right of the strip; `false` while there is none. Under 560 px it takes the place of the title, so that the strip stays one line. With it the strip stays in sight in every browser, also in those without scroll-state queries |
