@@ -48,8 +48,24 @@ const (
 	copyTried   = 10               // entries tried one by one after one that is refused
 )
 
-// errCopyMask: what can't be masked now would be missing in the copy for good.
-var errCopyMask = errors.New("an entry can't be masked: the redaction policy can't be used, or a newer release wrote the entry")
+// errCopyMask: what can't be masked now would be missing in the copy for good, so the entry waits, and all after it.
+func errCopyMask(at time.Time) error {
+	return fmt.Errorf("the entry %s can't be masked: the redaction policy can't be used, or a newer release wrote the entry", entryID(at))
+}
+
+// errCopyStops: the server stops between two requests.
+var errCopyStops = errors.New("the server stops")
+
+// doubt is what is known of the entries after the mark while the source refuses them, so that the next round goes on from there. It is this server's alone: another one that takes over begins anew.
+type doubt struct {
+	at      time.Time // the first entry
+	n       int       // so many are to be sent next, 0: as many as fit
+	refusal error     // the first was refused by itself, and the one at next is to be tried, which is 1 for the one after it
+	next    int
+	taken   bool     // it was taken, so those before it are tried once more
+	again   int      // from this one on
+	ids     []string // those that were refused again
+}
 
 // Copier sends a copy of the audit log.
 type Copier struct {
@@ -62,6 +78,8 @@ type Copier struct {
 	entries, requests  *prometheus.CounterVec
 	started            bool
 	size               int // bytes of the lines of a request, since one was too large; 0: no such
+	doubt              doubt
+	ending             <-chan struct{} // closed when the server stops
 	failing            bool
 	saidWait, saidTime time.Time
 
@@ -95,6 +113,7 @@ func (s *Service) Copier(org core.OrgID, to *otlplogs.Sender, maxAge time.Durati
 
 // Run sends until ctx ends. A batch under way then has a moment to come to its end, so that it isn't sent twice.
 func (c *Copier) Run(ctx context.Context) {
+	c.ending = ctx.Done()
 	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(c.part.stop, cancel) })()
@@ -186,6 +205,13 @@ func (c *Copier) round(ctx context.Context) time.Duration {
 	if errors.Is(err, core.ErrFenced) { // another server goes on
 		return c.part.every
 	}
+	if errors.Is(err, errCopyStops) { // the claim ends now
+		_ = c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+			_, err := tx.RenewAuditCopy(ctx, claim, 0)
+			return err
+		})
+		return c.part.every
+	}
 	c.failed(ctx, err)
 	if err := c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		return tx.FailAuditCopy(ctx, claim, c.waitAfter(err, cur.Failures), err.Error())
@@ -274,7 +300,16 @@ func (c *Copier) batch(ctx context.Context, claim uuid.UUID, cur store.AuditCopy
 	if len(lines) == 0 {
 		return c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error { return tx.ReleaseAuditCopy(ctx, claim) })
 	}
+	if !c.doubt.at.Equal(lines[0].at) {
+		c.doubt = doubt{at: lines[0].at}
+	}
+	if c.doubt.refusal != nil {
+		return c.pass(ctx, claim, lines)
+	}
 	n := fitting(lines, cmp.Or(c.size, c.part.body))
+	if c.doubt.n > 0 {
+		n = min(n, c.doubt.n)
+	}
 	for {
 		err = c.send(ctx, claim, lines[:n])
 		var refused otlplogs.Refused
@@ -282,14 +317,19 @@ func (c *Copier) batch(ctx context.Context, claim uuid.UUID, cur store.AuditCopy
 			break
 		}
 		if n == 1 {
-			return c.pass(ctx, claim, lines, err)
+			c.doubt.refusal, c.doubt.next = err, 1
+			return c.pass(ctx, claim, lines)
 		}
-		if refused.Status != http.StatusRequestEntityTooLarge {
+		if refused.Status == http.StatusRequestEntityTooLarge {
+			c.size = bytesOf(lines[:n]) / 2 // also for the next ones
+			n = min(n-1, fitting(lines, c.size))
+		} else {
 			n /= 2
-			continue
 		}
-		c.size = bytesOf(lines[:n]) / 2 // also for the next ones
-		n = min(n-1, fitting(lines, c.size))
+		c.doubt.n = n
+		if err := c.pause(ctx); err != nil {
+			return err
+		}
 	}
 	var partly otlplogs.Partly
 	if err != nil && !errors.As(err, &partly) {
@@ -311,49 +351,85 @@ func (c *Copier) batch(ctx context.Context, claim uuid.UUID, cur store.AuditCopy
 
 // pass gets past the first line, which is refused alone. Those after it are tried in order, one by one: once one is taken it was for the lines before that one, and those that are refused again are
 // skipped. If none is, it may be the source, or what is in front of it, and nothing is skipped; nor is the newest line of the log before there is another.
-func (c *Copier) pass(ctx context.Context, claim uuid.UUID, lines []entryLine, refusal error) error {
-	for i := 1; i <= copyTried; i++ {
-		if i == len(lines) { // large changes are read one at a time
-			more, err := c.read(ctx, lines[i-1].at)
-			if err != nil {
-				return err
+func (c *Copier) pass(ctx context.Context, claim uuid.UUID, lines []entryLine) error {
+	d := &c.doubt
+	var refused otlplogs.Refused
+	// there is whether the log has line i; large changes are read one at a time, so more may have to be read.
+	there := func(i int) (bool, error) {
+		for i >= len(lines) {
+			more, err := c.read(ctx, lines[len(lines)-1].at)
+			if err != nil || len(more) == 0 {
+				return false, err
 			}
-			if lines = append(lines, more...); i == len(lines) {
-				break
-			}
+			lines = append(lines, more...)
 		}
-		var refused otlplogs.Refused
-		switch err := c.send(ctx, claim, lines[i:i+1]); {
-		case errors.As(err, &refused):
-			continue
-		case err != nil:
+		return true, nil
+	}
+	one := func(i int) error {
+		if err := c.pause(ctx); err != nil {
 			return err
 		}
-		c.size = 0 // a line that is too large by itself says nothing of the others
-		// Once more, in case the source has only just come to its senses.
-		ids, sent := []string{}, 1
-		for j, l := range lines[:i] {
-			switch err := c.send(ctx, claim, lines[j:j+1]); {
-			case err == nil:
-				sent++
-			case errors.As(err, &refused):
-				ids = append(ids, entryID(l.at))
-			default: // nobody knows, and a line that comes twice is better than none
-				return err
-			}
+		return c.send(ctx, claim, lines[i:i+1])
+	}
+	if ok, err := there(d.next); err != nil {
+		return err
+	} else if !ok {
+		return c.alone()
+	}
+	for !d.taken {
+		err := one(d.next)
+		if d.taken = err == nil; d.taken {
+			break
 		}
-		if err := c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
-			return tx.AdvanceAuditCopy(ctx, claim, lines[i].at, lines[i].id, len(ids), c.part.pace)
-		}); err != nil {
+		if !errors.As(err, &refused) {
 			return err
 		}
-		c.entries.WithLabelValues("sent").Add(float64(sent))
-		if len(ids) > 0 {
-			c.skipped(ctx, len(ids), "refused", lines[0].at, lines[i-1].at, "ids", ids, "error", refusal.Error())
+		d.next++
+		if ok, err := there(d.next); err != nil {
+			return err
+		} else if !ok || d.next > copyTried {
+			return c.alone()
 		}
+	}
+	c.size = 0 // a line that is too large by itself says nothing of the others
+	// Once more, in case the source has only just come to its senses.
+	for ; d.again < d.next; d.again++ {
+		if err := one(d.again); errors.As(err, &refused) {
+			d.ids = append(d.ids, entryID(lines[d.again].at))
+		} else if err != nil {
+			return err
+		}
+	}
+	last := lines[d.next]
+	if err := c.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		return tx.AdvanceAuditCopy(ctx, claim, last.at, last.id, len(d.ids), c.part.pace)
+	}); err != nil {
+		return err
+	}
+	c.entries.WithLabelValues("sent").Add(float64(d.next + 1 - len(d.ids)))
+	if len(d.ids) > 0 {
+		c.skipped(ctx, len(d.ids), "refused", lines[0].at, lines[d.next-1].at, "ids", d.ids, "error", d.refusal.Error())
+	}
+	return nil
+}
+
+// alone: nothing tells the first line from the others, so the next round begins with that one by itself.
+func (c *Copier) alone() error {
+	err := c.doubt.refusal
+	c.doubt = doubt{at: c.doubt.at, n: 1}
+	return err
+}
+
+// pause keeps the pace between two requests of a round.
+func (c *Copier) pause(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.ending:
+		return errCopyStops
+	case <-time.After(c.part.pace):
 		return nil
 	}
-	return refusal
 }
 
 // fitting is how many of the lines have at most so many bytes, and at least 1.
@@ -412,8 +488,8 @@ func (c *Copier) read(ctx context.Context, after time.Time) ([]entryLine, error)
 		}
 		if pol, err := c.s.policy(ctx, tx, rows); err != nil {
 			return err
-		} else if pol == nil && slices.ContainsFunc(rows, func(r store.AuditRow) bool { return masked(r.ResourceKind) }) {
-			return errCopyMask
+		} else if i := slices.IndexFunc(rows, func(r store.AuditRow) bool { return masked(r.ResourceKind) }); pol == nil && i >= 0 {
+			return errCopyMask(rows[i].At)
 		}
 		vs, err := c.s.views(ctx, tx, rows)
 		if err != nil {
@@ -421,7 +497,7 @@ func (c *Copier) read(ctx context.Context, after time.Time) ([]entryLine, error)
 		}
 		for i, v := range vs {
 			if v.Withheld {
-				return errCopyMask
+				return errCopyMask(v.At)
 			}
 			body, err := copyLine(v, c.org, hashes[i])
 			if err != nil {

@@ -208,7 +208,7 @@ With `audit_copy` on ([for operators](../operations/audit-copy.md)) every server
 - **Nothing is missed:** `at` is given under the audit lock, which is held until the commit, and always rises. So once an entry can be seen, all before it can, and the mark needs no more than its time.
 - **Nothing waits for it:** it takes none of the log's locks, and no transaction is open while it sends.
 - **A failure** is kept in the cursor: `failures`, `retry_at`, and `failing_since` from the first one on. They go when the mark moves by sending, or when nothing is left after skipping.
-- **A line that is refused** (`Copier.pass`): the request is halved until one line is refused alone, and the next ones are tried one by one, at most 10. Only when one of them is taken are those before it skipped, after another try, and the mark goes past it. So a source that refuses everything loses nothing.
+- **A line that is refused** (`Copier.pass`): the request is halved until one line is refused alone, and the next ones are tried one by one, at most 10. Only when one of them is taken are those before it skipped, after another try, and the mark goes past it. So a source that refuses everything loses nothing. What a round has found out is in `Copier.doubt`, and the next one goes on from there without sending again what was taken. That is in the server's memory and not in the cursor: a server that takes over, or one that was started anew, begins with the whole batch. Between two requests of a round there is a second, as between two batches; a server that stops in it gives the claim back.
 - **Without a redaction policy that can be used** entries about silences, rules and incidents wait, and so does whatever else `views` withholds: a line can't be mended later.
 
 ## A new action
