@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.338-rc · 2027-01-02 |
+| **Version** | 1.339-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1675,7 +1675,7 @@ the merge train), nightly (release blocker).
 | `e2e:engine-labels` | From #69 Part 1 (ADR-0022, ADR-0023): the engine draws the threshold and event labels; two thresholds and three events give two and three keyboard-reachable labels and the same summary as Canvas 2D |
 | `e2e:text-fallback`, `e2e:text-dom-match` | From #69 Part 1 (T02 §9, VL-011): `Ωмир 東京 ✓ U+F8FF` draws with no `.notdef` (`probe-text` names Noto Sans, Noto Sans CJK, Symbols 2 and the last-resort box) and no 2D context; each tick label's advance and baseline within 1 px of a DOM span |
 | `e2e:panel-style-editor` | [T27](T27-time-series-style-axes-and-overlays.md) §4.4: keyboard only, a preset then 100 % and Log 10 (threshold areas join with I-5, #409); the preview and the saved spec match |
-| `e2e:pointer-at-rest` | VIZ-057: A pointer that doesn't move gets its tooltip on a board: put over the loading cover while the data is on its way; none where it has left or a dialog lies over the chart. Canvas 2D in the main suite, the engine in `lavapipe`, `swiftshader` and `gpu` |
+| `e2e:pointer-at-rest` | VIZ-057: A pointer that doesn't move gets its tooltip on a board: put over the loading cover while the data is on its way; none where it has left or a dialog lies over the chart; with `single` the card about the one line, beside the pointer, and no other. Canvas 2D in the main suite, the engine in `lavapipe`, `swiftshader` and `gpu` |
 | `e2e:panel-tooltip` | [T27](T27-time-series-style-axes-and-overlays.md) T27-016 (#583, Chromium): five line panels on a = 10, b = 30, c = 20 (Canvas 2D board): the default lists b, c, a, `asc` a, c, b, `none` the legend's order; `single` shows the hovered line's row, 12 px off it the nearest row without emphasis; `hidden` shows no card while the time pill shows and End, ↓ read b "1 of 3" then c "2 of 3"; the editor's Mode and Sort by keyboard are saved. Engine leg (lavapipe): the 3D gallery's `line-multi` single card is the `all` card's first row at the plot's top edge; with a right-axis series first the time pill, rows, single row and click selection equal Canvas 2D's |
 | `e2e:value-grab` | T27-016: C over a chart: valid JSON, copied as seen, all of it in the window, by keys; on a phone too |
 | `e2e:colour-by` | [T30](T30-colour-by.md) T30-004 to T30-007: the editor's Colour by set with the keyboard alone (preview = saved spec); the colour bar's ticks and unit on a log axis; the tooltip's band and the bar caret; the 3D workspace control switching with 0 instance uploads; auto crossfades over the morph; forced colours: no bar, the band list and patterned spans |
@@ -2576,3 +2576,4 @@ Meta-testing:
 | 1.336-rc | 2027-01-02 | Owner decision ([ADR-0014](../adr/0014-typescript-react-web-client.md) §8): `ci:bundle-size` holds the total to 3 MB (was 2 MB) and the stub build's to 3.1 MB; the initial JS and CSS budgets and every chunk's limit are unchanged |
 | 1.337-rc | 2027-01-02 | §7.1 `unit:tooltip-single`; `e2e:prom-page` the tooltip about one line; `e2e:panel-tooltip` the labels of the one (T27-016) |
 | 1.338-rc | 2027-01-02 | §7.1 `unit:value-grab`, `unit:grab-row`, `unit:value-grab-dialog`, `e2e:value-grab` |
+| 1.339-rc | 2027-01-02 | §7.1 `e2e:pointer-at-rest` the card of `single` |
