@@ -39,10 +39,12 @@ export const LEAVE_GROUP: Rolldown.CodeSplittingGroup = {
 /**
  * #764: what the contact point list, its editor and the routing page share is one chunk. By importer
  * set, Rolldown would cut it into three small ones that compress worse.
+ * `FormSection` and `SeverityTag` stay out: the group takes in what its modules import, and with them the kit's section and
+ * fields, which every board loads, would bring the contact points along.
  */
 export const CONTACTS_GROUP: Rolldown.CodeSplittingGroup = {
   name: 'contacts',
-  test: /[\\/]src[\\/](alerts[\\/]contacts|pages[\\/]alerts[\\/]shared)[\\/]|[\\/]Contacts\.module\.css|[\\/]messages\.contacts\.ts/,
+  test: /[\\/]src[\\/](alerts[\\/]contacts|pages[\\/]alerts[\\/]shared(?![\\/](FormSection|SeverityTag)\.))[\\/]|[\\/]Contacts\.module\.css|[\\/]messages\.contacts\.ts/,
   minShareCount: 2,
 };
 
