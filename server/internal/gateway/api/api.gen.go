@@ -3839,6 +3839,30 @@ func (e PlannedRankReason) Valid() bool {
 	}
 }
 
+// Defines values for PlannedTopBy.
+const (
+	PlannedTopByLast PlannedTopBy = "last"
+	PlannedTopByMax  PlannedTopBy = "max"
+	PlannedTopByMean PlannedTopBy = "mean"
+	PlannedTopByP95  PlannedTopBy = "p95"
+)
+
+// Valid indicates whether the value is a known member of the PlannedTopBy enum.
+func (e PlannedTopBy) Valid() bool {
+	switch e {
+	case PlannedTopByLast:
+		return true
+	case PlannedTopByMax:
+		return true
+	case PlannedTopByMean:
+		return true
+	case PlannedTopByP95:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PolicyMatcherOp.
 const (
 	PolicyMatcherOpEmpty      PolicyMatcherOp = "!="
@@ -4238,6 +4262,30 @@ func (e PromStartMetricsMissing) Valid() bool {
 	case PromStartMetricsMissingTypes:
 		return true
 	case PromStartMetricsMissingUses:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PromTopBy.
+const (
+	PromTopByLast PromTopBy = "last"
+	PromTopByMax  PromTopBy = "max"
+	PromTopByMean PromTopBy = "mean"
+	PromTopByP95  PromTopBy = "p95"
+)
+
+// Valid indicates whether the value is a known member of the PromTopBy enum.
+func (e PromTopBy) Valid() bool {
+	switch e {
+	case PromTopByLast:
+		return true
+	case PromTopByMax:
+		return true
+	case PromTopByMean:
+		return true
+	case PromTopByP95:
 		return true
 	default:
 		return false
@@ -11917,12 +11965,15 @@ type PlannedQuery struct {
 	Query     string `json:"query"`
 
 	// Rank A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k, grouped (a by or without clause) and by. Declined, the text as written ran per step: reason k (k is not a number from 1 to 1000), shape (the top-k is not at the top) or too_many (the inner expression's read was cut; series is how many were read).
-	Rank          *PlannedRank          `json:"rank,omitempty"`
-	RateApplied   bool                  `json:"rate_applied"`
-	RateCandidate bool                  `json:"rate_candidate"`
-	RateWindowMs  *int64                `json:"rate_window_ms,omitempty"`
-	StepMs        *int64                `json:"step_ms,omitempty"`
-	ValueType     PlannedQueryValueType `json:"value_type"`
+	Rank          *PlannedRank `json:"rank,omitempty"`
+	RateApplied   bool         `json:"rate_applied"`
+	RateCandidate bool         `json:"rate_candidate"`
+	RateWindowMs  *int64       `json:"rate_window_ms,omitempty"`
+	StepMs        *int64       `json:"step_ms,omitempty"`
+
+	// Top How the answer was cut to its highest series (T07-043): the k highest by this statistic, of so many series. With partial the source didn't give all of them: series is how many it gave before, and those in the answer were chosen from the highest of each moment.
+	Top       *PlannedTop           `json:"top,omitempty"`
+	ValueType PlannedQueryValueType `json:"value_type"`
 }
 
 // PlannedQueryValueType defines model for PlannedQuery.ValueType.
@@ -11947,6 +11998,17 @@ type PlannedRankOp string
 
 // PlannedRankReason defines model for PlannedRank.Reason.
 type PlannedRankReason string
+
+// PlannedTop How the answer was cut to its highest series (T07-043): the k highest by this statistic, of so many series. With partial the source didn't give all of them: series is how many it gave before, and those in the answer were chosen from the highest of each moment.
+type PlannedTop struct {
+	By      PlannedTopBy `json:"by"`
+	K       int          `json:"k"`
+	Partial *bool        `json:"partial,omitempty"`
+	Series  int          `json:"series"`
+}
+
+// PlannedTopBy defines model for PlannedTop.By.
+type PlannedTopBy string
 
 // PolicyDuration <int><unit> terms in this order, kept as written; at most 365 days
 type PolicyDuration = string
@@ -12497,6 +12559,9 @@ type PromRangeRequest struct {
 	TimeoutMs *int   `json:"timeout_ms,omitempty"`
 	To        int64  `json:"to"`
 
+	// Top Cuts the answer to its highest series (T07-043), whatever the query is: to the k highest by this statistic of each series over the whole range, or, with keep, to the series with these keys, as an earlier range is read beside one that was cut. A histogram that is sent as its rate is never cut. planned.top in the answer says whether it was.
+	Top *PromTop `json:"top,omitempty"`
+
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars *QueryVars `json:"vars,omitempty"`
 
@@ -12567,6 +12632,16 @@ type PromStartMetrics struct {
 
 // PromStartMetricsMissing defines model for PromStartMetrics.Missing.
 type PromStartMetricsMissing string
+
+// PromTop Cuts the answer to its highest series (T07-043), whatever the query is: to the k highest by this statistic of each series over the whole range, or, with keep, to the series with these keys, as an earlier range is read beside one that was cut. A histogram that is sent as its rate is never cut. planned.top in the answer says whether it was.
+type PromTop struct {
+	By   PromTopBy `json:"by"`
+	K    int       `json:"k"`
+	Keep *[]string `json:"keep,omitempty"`
+}
+
+// PromTopBy defines model for PromTop.By.
+type PromTopBy string
 
 // PromValueSearchRequest defines model for PromValueSearchRequest.
 type PromValueSearchRequest struct {
@@ -14301,7 +14376,7 @@ type TraceCallNode struct {
 	Value *TraceValueOrNone `json:"value"`
 }
 
-// TraceCallUntold Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name, or to one at whose text nobody ever answered, which may be a new address of this value. One call may be counted at several values (T07-039).
+// TraceCallUntold Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name, or to one at whose text nobody ever answered, which may be a new address of this value. One call may be counted at several values (T07-043).
 type TraceCallUntold struct {
 	Count int64 `json:"count"`
 

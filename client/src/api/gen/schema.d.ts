@@ -3372,6 +3372,14 @@ export interface components {
             rank?: "mean" | "max" | "p95" | "last";
             /** @default false */
             rank_finite: boolean;
+            top?: components["schemas"]["PromTop"];
+        };
+        /** @description Cuts the answer to its highest series (T07-043), whatever the query is: to the k highest by this statistic of each series over the whole range, or, with keep, to the series with these keys, as an earlier range is read beside one that was cut. A histogram that is sent as its rate is never cut. planned.top in the answer says whether it was. */
+        PromTop: {
+            k: number;
+            /** @enum {string} */
+            by: "mean" | "max" | "p95" | "last";
+            keep?: string[];
         };
         PromInstantRequest: {
             query: string;
@@ -3442,6 +3450,15 @@ export interface components {
             /** Format: int64 */
             rate_window_ms?: number;
             rank?: components["schemas"]["PlannedRank"];
+            top?: components["schemas"]["PlannedTop"];
+        };
+        /** @description How the answer was cut to its highest series (T07-043): the k highest by this statistic, of so many series. With partial the source didn't give all of them: series is how many it gave before, and those in the answer were chosen from the highest of each moment. */
+        PlannedTop: {
+            k: number;
+            /** @enum {string} */
+            by: "mean" | "max" | "p95" | "last";
+            series: number;
+            partial?: boolean;
         };
         /** @description A plan's stable top-k (#543, SRF-079, T07-032). Applied, one set over the range: op, k, grouped (a by or without clause) and by. Declined, the text as written ran per step: reason k (k is not a number from 1 to 1000), shape (the top-k is not at the top) or too_many (the inner expression's read was cut; series is how many were read). */
         PlannedRank: {

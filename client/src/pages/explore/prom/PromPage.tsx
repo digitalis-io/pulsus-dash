@@ -38,11 +38,13 @@ import {
 import { filtersOf, isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, listsOf, useMetricsNow, type PromScope } from '../../../explore/prom/reads';
+import { cutAt, cutOf, gatherEdit, gatherWay } from '../../../explore/prom/gather';
 import { Previews } from '../../../explore/prom/usePreviews';
 import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
 import { mainOf, useRuns } from '../../../explore/prom/useSeveral';
 import { noteOf } from '../../../explore/prom/notes';
 import { promName } from '../../../explore/saved/promName';
+import { isApiError } from '../../../api/types';
 import type { SavedQuerySpec } from '../../../api/savedQueries';
 import { useLines } from '../../../explore/prom/useLines';
 import { useDrawing } from '../../../explore/prom/useDrawing';
@@ -60,7 +62,7 @@ import {
   type SortColumn,
   type SortState,
 } from '../../../explore/seriesRows';
-import { outcomeText } from '../../../explore/statusText';
+import { outcomeText, seriesCount } from '../../../explore/statusText';
 import { useEditorModules } from '../../../explore/useEditorModules';
 import { useElementWidth } from '../../../explore/useElementWidth';
 import { runnable, type Refusal, type RunInputs } from '../../../explore/useExploreRun';
@@ -124,6 +126,9 @@ const NO_FIT: PromFit = {
   isKnown: false,
   empties: null,
 };
+
+/** The most series drawn of each query: of more the highest (T07-043). */
+const MOST_LINES = 60;
 
 /** The lists that fold. */
 const LISTS = ['metric', 'label', 'value'] as const;
@@ -275,6 +280,7 @@ function PromView(): JSX.Element {
     filters,
     vis: isSeveral && params.vis === 'heatmap' ? 'auto' : params.vis,
     rankBy: params.rank,
+    most: MOST_LINES,
   });
   const run = each[hand] ?? each[0];
   const mainRun = each[main] ?? each[0];
@@ -593,6 +599,29 @@ function PromView(): JSX.Element {
     [pressNow, onHand, queries, hand],
   );
 
+  // --- more series than are shown ---
+
+  const drawnQueries = drawing.now.queries;
+  const at = cutAt(drawnQueries, hand);
+  const cutText = queries[at]?.text ?? '';
+  // What the source refuses to give whole it may still put together.
+  const isTooMuch = isApiError(run.error) && run.error.kind === 'tooBroad' && !dirty;
+  const gatherButton = (at: number, text: string) => {
+    const way = gatherWay(reading(text), metrics);
+    const words = tq(`top.${way}`);
+    return (
+      <Button
+        onPress={() => {
+          onHand(at);
+          pressNow([gatherEdit(way)], text);
+        }}
+      >
+        {isSeveral ? tq('top.of', { words, letter: queries[at]?.letter ?? '' }) : words}
+      </Button>
+    );
+  };
+  const counted = seriesCount(drawnQueries.flatMap((x) => x.shown ?? []));
+
   const pairsOf = useCallback((w: string) => writePromAsks(rest, asksOf(w)), [rest]);
   const savedQueries = useSavedQueries({
     lang: 'promql',
@@ -664,6 +693,7 @@ function PromView(): JSX.Element {
   const status = (
     <>
       {hasStatus && <QueryStatus view={view} onNarrow={onNarrow} />}
+      {isTooMuch && view.kind === 'error' && gatherButton(hand, q)}
       {runRefusal === 'blank' && <p role="alert">{tq('blank')}</p>}
       {closing !== '' && (notice?.no === 'error' || view.kind === 'error') && (
         <Button
@@ -881,11 +911,14 @@ function PromView(): JSX.Element {
               onNarrow={onNarrow}
               chartRef={chartRef}
               tools={save.board}
+              top={cutOf(drawnQueries[at])}
+              gather={at < 0 ? null : gatherButton(at, cutText)}
+              counted={counted}
               status={
                 isSeveral
                   ? total.shown === null
                     ? null
-                    : outcomeText(total.shown)
+                    : outcomeText(total.shown, counted)
                   : main !== hand && total.shown !== null
                     ? outcomeText(total.shown)
                     : view.kind === 'ok'

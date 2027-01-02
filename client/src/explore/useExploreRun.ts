@@ -27,12 +27,13 @@ import { isShown } from '../data/isShown';
 import { whenFree } from '../data/whenFree';
 import { StoreBypass, type Assembled, type RangeView } from '../data/rangeStore';
 import type { PlannedQuery, RankStat } from '../data/decode';
-import { rankedKind, rankToSend, type RankBy } from '../boards/rank';
+import { rankedKind, rankToSend, topBy, type RankBy } from '../boards/rank';
 import type { LabelFilter } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
 import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
+import { useCut, type Answered, type Cut } from './useCut';
 
 /** The frame plan of a string result, whatever the vis. */
 export const STRING_PLAN: FramePlan = { spec: null, data: null, notice: 'string' };
@@ -114,6 +115,8 @@ export interface RunInput {
   /** The vis Explore draws (`params.vis`) and the rank chosen (#543); absent = auto and mean. */
   readonly vis?: VisParam;
   readonly rankBy?: RankBy;
+  /** The most series of an answer: one with more has its highest (T07-043). Absent = all of them. */
+  readonly most?: number;
   /** What was shown before is let go: this run is no longer of the same query. Absent: the last answer stays until the next. */
   readonly forget?: boolean;
 }
@@ -146,7 +149,7 @@ export function refusalOf(text: string): 'queryTooLarge' | null {
 
 /**
  * `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step, rank]` (`rank`: the stable top-k
- * statistic sent, null for none, #543), then the filters' JSON when there are any (#193).
+ * statistic sent, null for none, #543; with how the answer is cut, where it may be), then the filters' JSON when there are any (#193).
  */
 export function exploreRunKey(
   tenant: string,
@@ -155,7 +158,7 @@ export function exploreRunKey(
   rate: boolean,
   w: { readonly fromMs: number; readonly toMs: number },
   stepMs: number,
-  rank: RankStat | null = null,
+  rank: RankStat | null | readonly [rank: RankStat | null, cut: Cut] = null,
   filters = '[]',
 ): readonly unknown[] {
   const k = ['data', 'explore', tenant, q, kind, rate, w.fromMs, w.toMs, stepMs, rank];
@@ -172,11 +175,13 @@ function isAbort(e: unknown): boolean {
   return e instanceof DOMException && e.name === 'AbortError';
 }
 
-interface Last {
+/** The most that is read of another time beside an answer: no more are told apart. */
+const MOST_BESIDE = 1000;
+
+interface Last extends Answered {
   readonly tenant: string;
   /** The filters' JSON the outcome ran with (#193): it is never shown under another set. */
   readonly filters: string;
-  readonly outcome: RunOutcome;
 }
 
 /** The filters' JSON of an `exploreRunKey` (`[]` when the key has none). */
@@ -205,14 +210,6 @@ export function useExploreRun(a: RunInput): ExploreRun {
   useLayoutEffect(() => {
     widthRef.current = a.widthPx;
   });
-
-  const key = useMemo(
-    () =>
-      kind === null || stepMs === null
-        ? ['data', 'explore', tenant, q, null]
-        : exploreRunKey(tenant, q, kind, rate, { fromMs, toMs }, stepMs, rank, fJson),
-    [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, fJson],
-  );
 
   // The range run through the page's range store (#304 Part B §2), with Part A's eligibility;
   // the chart draws the visible slice, a one-window pan paints from held flanks.
@@ -277,7 +274,42 @@ export function useExploreRun(a: RunInput): ExploreRun {
     (cb) => store.subscribe(planned?.idKey ?? '', cb),
     () => planned !== null && store.bypassed(planned),
   );
-  const view = bypassed ? null : planned;
+  const [last, setLast] = useState<Last | null>(null);
+  // A heatmap is one picture of all its buckets: it isn't cut (T07-043).
+  const most = kind === 'range' && vis !== 'heatmap' ? (a.most ?? null) : null;
+  const by = topBy(vis, a.rankBy);
+  const askedOf = JSON.stringify([tenant, q, kind, rate, fJson, toMs - fromMs]);
+  const askedRun = JSON.stringify([askedOf, toMs, stepMs]);
+  const cut = useCut({
+    most,
+    by,
+    of: askedOf,
+    run: askedRun,
+    last,
+    held: () => {
+      if (planned === null || bypassed) return undefined;
+      const there = store.peek(planned);
+      return there?.stale.length === 0 ? there.visible.series.length : null;
+    },
+  });
+  const top = most === null ? undefined : { k: most, by: cut === 'store' ? by : cut };
+  const view = bypassed || (most !== null && cut !== 'store') ? null : planned;
+  const key = useMemo(
+    () =>
+      kind === null || stepMs === null
+        ? ['data', 'explore', tenant, q, null]
+        : exploreRunKey(
+            tenant,
+            q,
+            kind,
+            rate,
+            { fromMs, toMs },
+            stepMs,
+            most === null ? rank : [rank, cut],
+            fJson,
+          ),
+    [tenant, q, kind, rate, fromMs, toMs, stepMs, rank, most, cut, fJson],
+  );
   const enabled = kind !== null && runnable(inputs) && refusal === null;
   useEffect(() => {
     if (!enabled || view === null) return;
@@ -295,7 +327,6 @@ export function useExploreRun(a: RunInput): ExploreRun {
     ...(a.partial === true ? { partial: true as const } : {}),
   });
 
-  const [last, setLast] = useState<Last | null>(null);
   if (a.forget === true && last !== null) setLast(null);
   const query = useQuery({
     queryKey: key,
@@ -349,6 +380,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
                 rate,
                 stepMs,
                 ...(rank === null ? {} : { rank }),
+                ...(top === undefined ? {} : { top }),
                 priority,
                 ...(filters.length === 0 ? {} : { filters }),
               },
@@ -395,16 +427,16 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const hasData = query.data !== undefined;
   // TanStack's `cancelRefetch` cancels only a fetch of a query that holds data (a placeholder is
   // not held): without, the load in flight is cancelled first, then the run refetched.
-  const held = hasData && !query.isPlaceholderData;
+  const isOwn = hasData && !query.isPlaceholderData;
   useEffect(() => {
     if (!enabled || view === null) return;
     const loading = loadingRef.current;
     const older = earlierLoad(loading, view) && (fetchingNow || !hasData);
     const stale = behind && (!fetchingNow || loading !== view);
     if (!older && !stale) return;
-    if (held || !fetchingNow) void refetch({ cancelRefetch: true });
+    if (isOwn || !fetchingNow) void refetch({ cancelRefetch: true });
     else void queryClient.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
-  }, [behind, hasData, held, view, enabled, fetchingNow, refetch, queryClient, key]);
+  }, [behind, hasData, isOwn, view, enabled, fetchingNow, refetch, queryClient, key]);
 
   const data = query.data;
   // Kept while rendering (not in an effect): the last success of this key that is not a placeholder.
@@ -414,7 +446,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
     !query.isPlaceholderData &&
     (last?.tenant !== tenant || last.filters !== fJson || last.outcome !== data)
   ) {
-    setLast({ tenant, filters: fJson, outcome: data });
+    setLast({ tenant, filters: fJson, of: askedOf, run: askedRun, outcome: data });
   }
 
   const kept = last?.tenant === tenant && last.filters === fJson ? last.outcome : null;
@@ -428,17 +460,25 @@ export function useExploreRun(a: RunInput): ExploreRun {
   }, [leased, enabled, isFetching, refetch]);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
   // Not while the store's view is behind (a same-key rerun or refresh before its refetch began).
-  const current = held && shown === data && !fetchingNow && !behind && !query.isError;
+  const current = isOwn && shown === data && !fetchingNow && !behind && !query.isError;
 
   const range = a.range ?? `${String(fromMs)}|${String(toMs)}`;
-  const question = JSON.stringify([tenant, q, kind, rate, rank, fJson, range]);
-  const answers = useAnswers(shown, held && shown === data && !query.isError, question);
+  const byNow = most === null ? null : by;
+  const question = JSON.stringify([tenant, q, kind, rate, rank, byNow, fJson, range]);
+  const answers = useAnswers(shown, isOwn && shown === data && !query.isError, question);
   const settled = answers && !query.isError && shown?.partial !== true;
 
   // #69 Part 1 §4.5: the range query at a shifted window: in the store's requests when the data on screen
   // came from it (#819; not by whether the store admits the view now), else one request, through the
   // page's scheduler.
   const layerView = shown?.scope === undefined ? null : planned;
+  // Beside an answer that was cut the same series are read, whatever was highest then.
+  const beside = useMemo(() => {
+    if (most === null) return undefined;
+    const was = shown?.planned.top;
+    if (was === undefined || shown?.result.kind !== 'series') return { k: MOST_BESIDE, by };
+    return { k: was.k, by: was.by, keep: shown.result.series.map((s) => s.key) };
+  }, [most, by, shown]);
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {
       if (layerView !== null) {
@@ -459,6 +499,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
                 rate,
                 stepMs: stepMs ?? 0,
                 ...(rank === null ? {} : { rank }),
+                ...(beside === undefined ? {} : { top: beside }),
                 priority,
                 ...(filters.length === 0 ? {} : { filters }),
               },
@@ -469,7 +510,21 @@ export function useExploreRun(a: RunInput): ExploreRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, store, layerView, api, tenant, q, rate, filters, a.widthPx, rank, queryClient, key],
+    [
+      stepMs,
+      store,
+      layerView,
+      api,
+      tenant,
+      q,
+      rate,
+      filters,
+      a.widthPx,
+      rank,
+      beside,
+      queryClient,
+      key,
+    ],
   );
   const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
   const backed = layerView !== null;

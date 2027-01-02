@@ -6,6 +6,7 @@
 import type { JSX } from 'react';
 import { Focusable, MenuTrigger } from 'react-aria-components';
 import { mayRank, RANK_BY, rankedKind, type PlannedRank, type RankBy } from '../../boards/rank';
+import type { PlannedTop } from '../../data/decode';
 import { count, tq } from '../../i18n/messages.promPage';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -24,8 +25,19 @@ export interface RankMenuProps {
   readonly value: RankBy;
   /** What the server did; undefined when it wasn't asked, or hasn't answered. */
   readonly planned: PlannedRank | undefined;
+  /** How the answer was cut to its highest series; undefined: it is whole. */
+  readonly top?: PlannedTop | undefined;
   readonly onChange: (by: RankBy) => void;
 }
+
+/** What is said of an answer that was cut (T07-043), in the words of a top that is written. */
+const ofCut = (p: RankMenuProps, top: PlannedTop): RankMenuProps => ({
+  ...p,
+  value: top.by,
+  planned: top.partial
+    ? { applied: false, by: top.by, reason: 'too_many' }
+    : { applied: true, op: 'topk', k: top.k, grouped: false, by: top.by },
+});
 
 function wordsOf(p: RankMenuProps): string {
   const { planned } = p;
@@ -39,8 +51,11 @@ function wordsOf(p: RankMenuProps): string {
   });
 }
 
-export function RankMenu(p: RankMenuProps): JSX.Element | null {
-  if (!rankedKind(p.kind) || !mayRank(p.text)) return null;
+export function RankMenu(given: RankMenuProps): JSX.Element | null {
+  const isOwn = rankedKind(given.kind) && mayRank(given.text);
+  const { top } = given;
+  if (!isOwn && top === undefined) return null;
+  const p = isOwn || top === undefined ? given : ofCut(given, top);
   const { planned } = p;
   if (p.value !== 'step' && planned?.applied === false) {
     const why = `${tq('rank.moment')}: ${tq(`rank.no.${planned.reason}`)}`;
@@ -63,6 +78,12 @@ export function RankMenu(p: RankMenuProps): JSX.Element | null {
     );
   }
   const words = wordsOf(p);
+  if (!isOwn)
+    return (
+      <span className={cx(styles['outcome'])} data-rank-note="">
+        {words}
+      </span>
+    );
   return (
     <MenuTrigger>
       <Button

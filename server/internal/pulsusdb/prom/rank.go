@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/prometheus/prometheus/promql/parser"
@@ -400,16 +401,88 @@ func SelectRanked(s Stream, r Rank) (out Stream, tooMany bool, n int, err error)
 	for _, key := range order {
 		kept = append(kept, groups[key].c...)
 	}
-	sort.Slice(kept, func(i, j int) bool { return kept[i].pos < kept[j].pos })
-	ss := make([]*pulsusdb.Series, len(kept))
-	for i, c := range kept {
-		ss[i] = c.s
-	}
-	ss, err = applyWraps(ss, r.Wraps, r.By, r.Finite)
+	ss, err := applyWraps(inOrder(kept), r.Wraps, r.By, r.Finite)
 	if err != nil {
 		return nil, false, n, err
 	}
 	return &seriesStream{ss: ss, comp: comp}, false, n, nil
+}
+
+// MaxTop is the most series a Top keeps, and the most keys it is given.
+const MaxTop = 1000
+
+// Top cuts whatever a text answers to its highest series over the range (T07-043). The text stays as
+// it is written: unlike a Rank, which reads a topk of the text, it is of the request alone.
+type Top struct {
+	K  int
+	By RankBy
+	// Keep, when not nil, are the keys of the series to keep instead: the ones of another range.
+	Keep map[uint64]struct{}
+}
+
+// TopWire is the wire form of a cut (OpenAPI PlannedTop): Series were there, or, when Partial, more
+// than the source gives, and those kept are the highest of each moment.
+type TopWire struct {
+	K       int    `json:"k"`
+	By      string `json:"by"`
+	Series  int    `json:"series"`
+	Partial bool   `json:"partial,omitempty"`
+}
+
+// SelectTop reads s to its end and keeps t's series, in upstream order, with s's completeness; n is
+// the series read. It holds at most K of them, or those of Keep.
+func SelectTop(s Stream, t Top) (out Stream, n int, err error) {
+	g := &group{top: true}
+	var scratch []float64
+	for {
+		ser, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, n, err
+		}
+		c := candidate{s: ser, pos: n}
+		n++
+		if t.Keep != nil {
+			if _, ok := t.Keep[ser.Key]; ok {
+				g.c = append(g.c, c)
+			}
+			continue
+		}
+		c.stat, scratch = statisticInto(ser, t.By, false, scratch)
+		g.offer(c, t.K)
+	}
+	return &seriesStream{ss: inOrder(g.c), comp: s.Completeness()}, n, nil
+}
+
+// inOrder is the series of cs as they came.
+func inOrder(cs []candidate) []*pulsusdb.Series {
+	sort.Slice(cs, func(i, j int) bool { return cs[i].pos < cs[j].pos })
+	ss := make([]*pulsusdb.Series, len(cs))
+	for i, c := range cs {
+		ss[i] = c.s
+	}
+	return ss
+}
+
+// AtSource is p with the source choosing the k highest of each moment, for a text whose series it
+// doesn't give whole; false when that text would be too long to send.
+func (p Planned) AtSource(k int) (Planned, bool) {
+	prefix, suffix := "topk("+strconv.Itoa(k)+", ", "\n)" // after a comment too
+	n := len(p.Query)
+	if len(prefix)+n+len(suffix) > MaxSentBytes {
+		return p, false
+	}
+	rw := []segment{{sentFrom: 0, sentLen: len(prefix), kind: segAdded}}
+	for _, s := range p.rw {
+		s.sentFrom += len(prefix)
+		rw = append(rw, s)
+	}
+	p.rw = append(rw, segment{sentFrom: len(prefix) + n, sentLen: len(suffix), kind: segAdded})
+	p.Query = prefix + p.Query + suffix
+	p.Bytes = len(p.Query)
+	return p, true
 }
 
 // statistic is s's statistic by (§3.2): NaN for no value; finite skips NaN and ±Inf (#549).

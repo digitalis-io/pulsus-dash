@@ -49,9 +49,9 @@ const B = 'rate(b_total[w])';
 describe('unit:prom-edit a metric', () => {
   rows('chosen', [
     ['', [metric('a_total')], A],
-    ['', [metric('many_total')], 'sum(rate(many_total[w]))'],
+    ['', [metric('many_total')], 'rate(many_total[w])'],
     ['', [metric('g')], 'g'],
-    ['', [metric('big')], 'avg(big)'],
+    ['', [metric('big')], 'big'],
     ['', [metric('h')], HQ],
     ['', [metric('u')], 'u'],
     ['# why', [metric('g')], '# why\ng'],
@@ -97,7 +97,6 @@ describe('unit:prom-edit a metric', () => {
   it('says what went and marks what was set', () => {
     expect(press('', [metric('a_total')]).auto).toEqual(['rate']);
     expect(press('', [metric('h')]).auto).toEqual(['histogram_quantile', 'sum', 'rate']);
-    expect(press('', [metric('big')]).auto).toEqual(['avg']);
     expect(press('rate(a_total{x="a"}[w])', [metric('g')]).said).toEqual([
       'filterWent x',
       'stepWent rate',

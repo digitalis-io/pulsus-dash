@@ -1027,6 +1027,8 @@ const pageMessages = {
   'explore.picker.none': 'No metric matches',
   'explore.status.range': '{count} series · step {step} · {duration}',
   'explore.status.instant': '{count} series · {duration}',
+  'explore.status.of': '{n} of {all}',
+  'explore.status.many': 'many',
   'explore.status.scalar': 'Scalar · {duration}',
   'explore.status.string': 'String · {duration}',
   'explore.result.card': 'Result',

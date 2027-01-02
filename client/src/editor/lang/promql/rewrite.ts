@@ -10,8 +10,8 @@ import { childrenOf, readProm, type PromNode, type PromReading } from './read';
 /** A step that was set for the person, by the place of its name. */
 export interface AutoStep extends Span {
   readonly fn: string;
-  /** `kind`: the type of the metric needs it. `many`: too many lines without. `group`: it holds the labels to group by. */
-  readonly why: 'kind' | 'many' | 'group';
+  /** `kind`: the type of the metric needs it. `group`: it holds the labels to group by. */
+  readonly why: 'kind' | 'group';
 }
 
 /** How tightly signs bind, from `or` to a piece that needs no brackets anywhere. */

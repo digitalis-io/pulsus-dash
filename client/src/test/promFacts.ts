@@ -25,7 +25,6 @@ export function madeFacts(
   };
   return {
     typeOf: (name) => find(name)?.type ?? 'unknown',
-    seriesOf: (name) => find(name)?.series ?? null,
     labelsOf: (name) => {
       const m = find(name);
       if (m === undefined) return null;

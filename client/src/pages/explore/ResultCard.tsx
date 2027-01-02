@@ -36,8 +36,9 @@ import {
 } from '../../explore/seriesRows';
 import { earlierKey, type Merged } from '../../explore/prom/several';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
+import type { PlannedTop } from '../../data/decode';
 import type { ExploreRun } from '../../explore/useExploreRun';
-import { count, tq } from '../../i18n/messages.promPage';
+import { tq } from '../../i18n/messages.promPage';
 import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
@@ -83,6 +84,11 @@ const COLUMN_NAMES = {
 export interface ResultCardProps {
   /** At the end of the chart's tools. */
   readonly tools?: ReactNode;
+  /** How the answer was cut to its highest series, and the button that puts all of them together. */
+  readonly top?: PlannedTop | undefined;
+  readonly gather?: ReactNode;
+  /** How many series there are, `60 of 412` when it was cut. */
+  readonly counted: string;
   readonly q: string;
   readonly params: ExploreParams;
   readonly run: ExploreRun;
@@ -304,6 +310,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   );
   const n = p.rows.length;
   const hasTable = n > 0;
+  const countWords =
+    n === 1 && p.counted === '1' ? tq('series.one') : tq('series.n', { n: p.counted });
   return (
     <div
       ref={cssVar('--rows', String(n))}
@@ -331,6 +339,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             )}
           </>
         }
+        undo={p.gather}
         actions={
           <>
             {p.alerts !== undefined && (
@@ -356,6 +365,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               text={p.q}
               value={p.params.rank}
               planned={shown?.text === p.q ? shown.planned.rank : undefined}
+              top={p.top}
               onChange={onRank}
             />
             <KindMenu
@@ -455,10 +465,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           hue={HUES.result}
           isFilled
           isPadded
-          title={n === 1 ? tq('series.one') : tq('series.n', { n: count(n) })}
+          title={countWords}
           actions={
             shown !== null && (
               <SeriesLabels
+                title={countWords}
                 result={shown.result}
                 rows={p.rows}
                 unit={tableUnit}

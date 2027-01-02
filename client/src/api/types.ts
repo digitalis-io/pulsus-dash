@@ -76,6 +76,8 @@ export interface RangeRequest {
   rank?: RankStat;
   /** With `rank` (#549): rank on finite samples only, as a reducing panel's reducer; omitted = no. */
   rankFinite?: boolean;
+  /** Cuts the answer to its `k` highest series by `by`, or to those with the keys of `keep` (T07-043); omitted = all. */
+  top?: { readonly k: number; readonly by: RankStat; readonly keep?: readonly string[] };
   /** The fetch priority (never in the body). */
   priority?: 'high' | 'auto' | 'low';
   /**

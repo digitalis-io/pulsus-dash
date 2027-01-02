@@ -2,7 +2,6 @@
 import { baseOf, drawnAs, hasLabel, type Drawn } from './facts';
 import { labelList, underQuantile, ungroup } from './group';
 import { outputs } from './labels';
-import { isTwoSided } from './sense';
 import type { PromNode, RangeFn, Selector } from './read';
 import type { Draft } from './rewrite';
 import { dropUnits, isRate } from './unit';
@@ -18,9 +17,6 @@ import {
   type Work,
 } from './work';
 import { quote } from '../strings';
-
-/** More series than this are put together. */
-export const MOST_LINES = 60;
 
 const PLAIN = /^[A-Za-z_:][\w:]*$/;
 const WORDS = new Set([
@@ -103,21 +99,20 @@ function targetsOf(w: Work, name: string, at: number | undefined): readonly Sele
 /** The step directly round a selector, sides apart. */
 const above = (w: Work, n: PromNode): PromNode | undefined => w.parents.get(n);
 
-/** The steps set for the person round a piece, from the inside out. */
-function autoRound(w: Work, s: PromNode, why: readonly string[]): PromNode[] {
+/** The steps that the type of the metric brought round a piece, from the inside out. */
+function autoRound(w: Work, s: PromNode): PromNode[] {
   const out: PromNode[] = [];
   for (let n = above(w, s); n !== undefined; n = above(w, n)) {
-    const a = w.autoOf(n);
-    if (a === undefined || !why.includes(a.why)) break;
+    if (w.autoOf(n)?.why !== 'kind') break;
     out.push(n);
   }
   return out;
 }
 
 /** Takes the steps away that were set for the person round a selector. */
-export function liftAuto(w: Work, at: number, why: readonly string[] = ['kind', 'many']): void {
-  dropUnits(w, autoRound(w, w.selector(at), why).filter(isRate));
-  const round = autoRound(w, w.selector(at), why);
+export function liftAuto(w: Work, at: number): void {
+  dropUnits(w, autoRound(w, w.selector(at)).filter(isRate));
+  const round = autoRound(w, w.selector(at));
   if (round.length === 0) return;
   w.change((d) => {
     for (const n of round) liftStep(d, n);
@@ -241,23 +236,6 @@ function dress(w: Work, at: number, kind: Drawn, labels: readonly string[]): voi
     });
 }
 
-/** Puts too many lines together, unless a step does so already. */
-function gather(w: Work, at: number, kind: Drawn): void {
-  const s = w.selector(at);
-  const series = s.metric === null ? null : w.facts.seriesOf(s.metric);
-  if (series === null || series <= MOST_LINES || isAskedItself(w, s) || kind === 'bucket') return;
-  for (let n = above(w, s); n !== undefined; n = above(w, n))
-    if (n.kind === 'aggregate' || isTwoSided(n) || n.kind === 'hand') return;
-  w.change((d) => {
-    const p = above(w, s);
-    let leaf: PromNode = s;
-    if (isCounterFn(p)) leaf = p;
-    else if (p?.kind === 'range' && p.sub === null) toSubquery(w, d, p, s);
-    else if (s.window !== null) return;
-    d.wrap(leaf, { before: `${kind === 'counter' ? 'sum' : 'avg'}(`, after: ')', auto: 'many' });
-  });
-}
-
 /**
  * An aggregation that is there only to hold the labels to group by follows the type: amounts add up, levels have an
  * average, and a percentile has the labels inside.
@@ -345,8 +323,6 @@ function one(w: Work, at: number, name: string, several: boolean): void {
   const was = old.metric === null ? null : drawnAs(old.metric, w.facts);
   const kind = drawnAs(next, w.facts);
   checkPairs(w, old, next);
-  const wide = (w.facts.seriesOf(next) ?? 0) > MOST_LINES;
-  const many = autoRound(w, old, ['kind', 'many']).some((n) => w.autoOf(n)?.why === 'many');
   // The same type needs the same steps.
   const same = was === kind;
   if (!same) {
@@ -354,12 +330,6 @@ function one(w: Work, at: number, name: string, several: boolean): void {
     const rate = above(w, old);
     if ((kind === 'gauge' || kind === 'bucket') && isRate(rate)) dropUnits(w, [rate]);
     liftAuto(w, at);
-  } else if (many && !wide) {
-    w.change((d) => {
-      for (const n of autoRound(w, w.selector(at), ['kind', 'many']))
-        if (w.autoOf(n)?.why === 'many') liftStep(d, n);
-    });
-    settle(w, at);
   }
   w.change((d) => {
     const s = w.selector(at);
@@ -377,7 +347,6 @@ function one(w: Work, at: number, name: string, several: boolean): void {
   const labels = same ? [] : regroup(w, at, kind);
   if (!same) dress(w, at, kind, labels);
   dropGroups(w, at, next);
-  gather(w, at, kind);
 }
 
 /** The labels to group by that the new metric hasn't go. */

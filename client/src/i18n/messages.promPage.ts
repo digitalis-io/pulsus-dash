@@ -294,6 +294,9 @@ export const promPageMessages = {
     'The limit isn’t taken along to an alert: it is a number of the axis on the left, and query {letter} isn’t known to stand there.',
   'save.limit.one':
     'The limit isn’t taken along to an alert: the query has no numbers on the chart that it could be about.',
+  'save.top': 'An alert is on all series of the query, not only the {k} highest that show.',
+  'save.top.own':
+    'The query chooses its own top, so a panel shows all lines of it, not only the {k} highest.',
   'save.reading': 'Query {letter} is still being read.',
   'save.reading.one': 'The query is still being read.',
   'save.failed':
@@ -336,6 +339,11 @@ export const promPageMessages = {
   'column.max': 'Highest',
   'series.n': '{n} series',
   'series.one': '1 series',
+  // More series than are shown.
+  'top.sum': 'Add them all up',
+  'top.avg': 'Average of all',
+  'top.le': 'Add them up by le',
+  'top.of': '{words} (query {letter})',
   'series.open': 'All labels',
   'series.shared': 'The same for all',
   'series.metric': 'metric',

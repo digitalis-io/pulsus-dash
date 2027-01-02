@@ -94,7 +94,8 @@ export function useDrawing(p: DrawingInput): Drawing {
         ? { vis: 'stat', rule: 7 }
         : { vis: 'line', rule: 14 };
     return autoVis({
-      histogram: shown.planned.histogram,
+      // Some of its buckets are no picture of a histogram.
+      histogram: shown.planned.histogram && shown.planned.top === undefined,
       rateApplied: shown.planned.rateApplied,
       result: shown.result,
       // Row 11 can fire here: Explore stores nothing (#173 Part 3b §4.4); a partition is a

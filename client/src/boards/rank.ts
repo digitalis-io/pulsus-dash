@@ -129,6 +129,15 @@ export function rankToSend(
   return rankBy ?? fallback;
 }
 
+/**
+ * The statistic by which an answer of too many series is cut (T07-043), as a top would be ranked on a board: the chosen one
+ * where a range is drawn, the latest value where that is what shows of a series.
+ */
+export function topBy(kind: string, rankBy: RankBy | undefined): RankStat {
+  if (!rankedKind(kind)) return 'last';
+  return rankBy === undefined || rankBy === 'step' ? 'mean' : rankBy;
+}
+
 /** The note of one plan's rank: the set kept, or why the query ran per step. */
 export function rankNote(r: PlannedRank): string {
   if (r.applied) {

@@ -41,6 +41,17 @@ export type PlannedRank =
       readonly series?: number;
     };
 
+/**
+ * How an answer was cut to its highest series (T07-043, OpenAPI `PlannedTop`): the `k` highest by `by` of `series`.
+ * `partial`: the source didn't give all of them, so there are more, and the highest are those of each moment.
+ */
+export interface PlannedTop {
+  readonly k: number;
+  readonly by: RankStat;
+  readonly series: number;
+  readonly partial: boolean;
+}
+
 /** What the server planned and sent (plan #112 §3.8, OpenAPI `PlannedQuery`). */
 export interface PlannedQuery {
   /** The text sent to PulsusDB. */
@@ -58,6 +69,8 @@ export interface PlannedQuery {
   readonly rateWindowMs?: number;
   /** The stable top-k (#543); absent: the request did not rank, or the text has no top-k. */
   readonly rank?: PlannedRank;
+  /** The cut to the highest series (T07-043); absent: it wasn't asked for, or the answer is whole. */
+  readonly top?: PlannedTop;
 }
 
 /** What the server planned and sent for a LogQL query (plan #116 §3.8, OpenAPI `LogqlPlannedQuery`). */
@@ -291,6 +304,16 @@ function decodeRank(v: unknown, path: string): PlannedRank {
   };
 }
 
+function decodeTop(v: unknown, path: string): PlannedTop {
+  const r = object(v, path);
+  return {
+    k: nonNegative(r['k'], `${path}/k`),
+    by: oneOf(r['by'], `${path}/by`, RANK_STATS),
+    series: nonNegative(r['series'], `${path}/series`),
+    partial: optional(r, 'partial', path, boolean) === true,
+  };
+}
+
 /** Decodes a `PlannedQuery` at `path` (plan #112 §3.8). */
 export function decodePlanned(v: unknown, path: string): PlannedQuery {
   const p = object(v, path);
@@ -305,6 +328,7 @@ export function decodePlanned(v: unknown, path: string): PlannedQuery {
   const rateWindowMs = optional(p, 'rate_window_ms', path, nonNegative);
   const partition = optional(p, 'partition', path, boolean);
   const rank = optional(p, 'rank', path, decodeRank);
+  const top = optional(p, 'top', path, decodeTop);
   return {
     query: string(p['query'], `${path}/query`),
     expanded: string(p['expanded'], `${path}/expanded`),
@@ -317,6 +341,7 @@ export function decodePlanned(v: unknown, path: string): PlannedQuery {
     ...(stepMs === null ? {} : { stepMs }),
     ...(rateWindowMs === null ? {} : { rateWindowMs }),
     ...(rank === null ? {} : { rank }),
+    ...(top === null ? {} : { top }),
   };
 }
 

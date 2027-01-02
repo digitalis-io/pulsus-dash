@@ -124,6 +124,13 @@ func toAPIPlanned(w promplan.PlannedWire) *api.PlannedQuery {
 	if r := w.Rank; r != nil {
 		p.Rank = toAPIRank(*r)
 	}
+	if t := w.Top; t != nil {
+		p.Top = &api.PlannedTop{K: t.K, By: api.PlannedTopBy(t.By), Series: t.Series}
+		if t.Partial {
+			v := true
+			p.Top.Partial = &v
+		}
+	}
 	return p
 }
 
@@ -179,6 +186,18 @@ func appendPlanned(b []byte, w promplan.PlannedWire) []byte {
 	}
 	if r := w.Rank; r != nil {
 		b = appendRank(append(b, `,"rank":`...), *r)
+	}
+	if t := w.Top; t != nil {
+		b = append(b, `,"top":{"k":`...)
+		b = strconv.AppendInt(b, int64(t.K), 10)
+		b = append(b, `,"by":`...)
+		b = appendString(b, t.By)
+		b = append(b, `,"series":`...)
+		b = strconv.AppendInt(b, int64(t.Series), 10)
+		if t.Partial {
+			b = append(b, `,"partial":true`...)
+		}
+		b = append(b, '}')
 	}
 	return append(b, '}')
 }

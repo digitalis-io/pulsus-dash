@@ -16,7 +16,15 @@ import type { NewPanel } from '../../../boards/addPanel';
 import { reading } from '../../../explore/prom/asked';
 import { isAlone } from '../../../explore/prom/asks';
 import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
-import { forPanel, panelOf, refsOf, whyNoPanel, type PageNow } from '../../../explore/prom/toPanel';
+import { cutOf } from '../../../explore/prom/gather';
+import {
+  forPanel,
+  keepsCut,
+  panelOf,
+  refsOf,
+  whyNoPanel,
+  type PageNow,
+} from '../../../explore/prom/toPanel';
 import type { Drawing } from '../../../explore/prom/useDrawing';
 import { tb } from '../../../i18n/messages.addToBoard';
 import { tq } from '../../../i18n/messages.promPage';
@@ -177,17 +185,21 @@ export function useSave(p: SaveInput): Save {
   const isAlertable = mayAlert && q.trim() !== '';
   const earlier = cmp === null ? [] : [tq('save.earlier', { cmp })];
   const noAlert = q.trim() === '' && !isAlone(queries) ? tq('save.blank', { letter }) : null;
+  const handCut = cutOf(now.queries[hand]);
+  const ownCut = onPanel.find((x) => !keepsCut(x.text) && cutOf(x) !== undefined);
   const alertNotes = [
     ...(noAlert === null ? [] : [noAlert]),
     ...(isSeveral && isAlertable ? [tq('save.of', { letter })] : []),
     ...(line !== null && isAlertable && now.queries[hand]?.takesLimit !== true
       ? [isSeveral ? tq('save.limit', { letter }) : tq('save.limit.one')]
       : []),
+    ...(isAlertable && handCut !== undefined ? [tq('save.top', { k: handCut.k })] : []),
     ...earlier,
   ];
   const boardNotes = [
     ...(noBoard === null ? [] : [noBoard]),
     ...(queries.some((x) => x.hidden && isFilled(x)) ? [tq('save.hidden')] : []),
+    ...(ownCut === undefined ? [] : [tq('save.top.own', { k: cutOf(ownCut)?.k ?? 0 })]),
     ...(refsOf(letters).join('') !== letters.join('') ? [tq('save.letters')] : []),
     ...earlier,
   ];
