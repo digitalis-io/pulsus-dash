@@ -20,13 +20,14 @@ test.afterEach(async ({ request }) => {
 const chart = (page: Page): Locator => page.locator('[data-panel] [data-chart-frame]');
 const tooltip = (page: Page): Locator => chart(page).locator('[data-chart-tooltip]');
 
-/** The board, its data held back until `go`; the middle of its chart. */
+/** The board, its data held back until `go`; the middle of its panel, where the chart will be. */
 async function held(page: Page, engine: string) {
+  // The engine, if the page is to draw on it, boots meanwhile; the chart is there once its data is.
   let go = (): void => undefined;
   const gate = new Promise<void>((resolve) => {
     go = resolve;
   });
-  await page.route('**/query/promql/range', async (route) => {
+  await page.route('**/query/promql/range**', async (route) => {
     await gate;
     await route.continue();
   });
@@ -34,9 +35,10 @@ async function held(page: Page, engine: string) {
   await page.goto(
     `/t/demo/board/${uid ?? ''}?from=${at('00:00')}&to=${at('01:00')}&refresh=off${engine}`,
   );
-  await expect(chart(page).locator('[data-chart-pending]')).toBeVisible();
-  const box = await chart(page).boundingBox();
-  if (box === null) throw new Error('no chart');
+  const panel = page.locator('[data-panel]');
+  await expect(panel.getByRole('heading', { name: 'Hosts' })).toBeVisible();
+  const box = await panel.boundingBox();
+  if (box === null) throw new Error('no panel');
   return { go, x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
@@ -65,7 +67,7 @@ test('e2e:pointer-at-rest: under the cover while the chart loads, and over a rel
     const tier = engineOf(info.project.name) ? tierOf(info) : null;
     const { go, x, y } = await held(page, tier?.query ?? '');
     await page.mouse.move(x, y);
-    await expect(tooltip(page)).toBeHidden();
+    await expect(page.locator('[data-frame-ready="true"]')).toHaveCount(0);
     go();
     await isDrawn(page);
     await expect(tooltip(page)).toBeVisible();

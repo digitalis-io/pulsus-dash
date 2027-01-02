@@ -150,6 +150,17 @@ describe('refresh follow, engine frame', () => {
     expect(view(inner)).toEqual({ lo: WF.fromMs, hi: WF.toMs });
   });
 
+  it('follow holds for a pointer that came onto the chart in one step', () => {
+    const { f, inner, canvas, step } = setup();
+    pointer(canvas, 'pointerenter', 400, 100);
+    pointer(canvas, 'pointermove', 400, 100, { movementX: 400 });
+    f.setTimeWindow(WF, 'follow');
+    f.setData(lineData(0, 30, 61, WF.fromMs, WF.toMs));
+    step(16);
+    step(FOLLOW_MS * 2);
+    expect(view(inner)).toEqual({ lo: W0.fromMs, hi: W0.toMs });
+  });
+
   it('follow in place', () => {
     const { f, inner, step } = setup();
     const transition = (): unknown => {

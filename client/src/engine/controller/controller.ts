@@ -824,9 +824,10 @@ export class FrameController {
       if (e.pointerId === g.pointerId) this.pressMove(g, p);
       return;
     }
+    // A browser may tell of a pointer again where it is, with no movement.
     const rest = this.pointerAt;
-    if (this.stage() !== null && (rest === null || rest.x !== p.x || rest.y !== p.y))
-      this.moved = true;
+    const isStill = e.movementX === 0 && e.movementY === 0 && rest?.x === p.x && rest.y === p.y;
+    if (this.stage() !== null && !isStill) this.moved = true;
     const zone = this.zoneAt(p);
     if (zone !== this.zone) this.setZone(zone);
     this.keyAt = null;

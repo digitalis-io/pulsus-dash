@@ -256,6 +256,8 @@ export function pointer(
     shiftKey?: boolean;
     pointerType?: string;
     pointerId?: number;
+    /** From where the browser had the pointer before; default none. */
+    movementX?: number;
   } = {},
 ): Event {
   const init = {
@@ -263,6 +265,7 @@ export function pointer(
     clientY: y,
     button: o.button ?? 0,
     buttons: o.buttons ?? 0,
+    movementX: o.movementX ?? 0,
     altKey: o.altKey ?? false,
     ctrlKey: o.ctrlKey ?? false,
     metaKey: o.metaKey ?? false,
