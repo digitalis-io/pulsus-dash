@@ -319,9 +319,6 @@ const MaskedHash = "[redacted-hash]"
 
 var emailPattern = regexp.MustCompile(EmailPattern)
 
-// MaskEmails puts MaskedEmail for what EmailPattern finds in a text.
-func MaskEmails(s string) string { return emailPattern.ReplaceAllLiteralString(s, MaskedEmail) }
-
 // MaskAuditDiff puts MaskedEmail for the e-mail addresses of an entry's diff: of a contact point for every string in the places that hold
 // one, whatever it looks like, and for the hashes of them (maskAt), and in every kind for what EmailPattern finds. Numbers stay as they are written. What is masked
 // already stays as it is.
@@ -384,7 +381,7 @@ func maskValue(v any, at []string, places bool) any {
 				return mask
 			}
 		}
-		return MaskEmails(x)
+		return emailPattern.ReplaceAllLiteralString(x, MaskedEmail)
 	case []any:
 		for i, e := range x {
 			x[i] = maskValue(e, append(slices.Clip(at), "-"), places)
@@ -392,7 +389,7 @@ func maskValue(v any, at []string, places bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for _, k := range slices.Sorted(maps.Keys(x)) {
-			name := MaskEmails(k)
+			name := emailPattern.ReplaceAllLiteralString(k, MaskedEmail)
 			if name != k { // two names must not become one
 				masked := name
 				for n := 2; ; n++ {
