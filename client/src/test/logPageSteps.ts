@@ -77,11 +77,9 @@ export const newText = () => {
   if (field === null) throw new Error('no empty row');
   return field;
 };
-/** The rows of texts in the lines, in words, without the empty one. */
+/** The texts of the query, in the words of their chips. */
 export const lines = () =>
-  [...document.querySelectorAll('[data-line]:not([data-blank])')].map((r) =>
-    (r.getAttribute('aria-label') ?? '').replace(/^\d+ of \d+, /, ''),
-  );
+  [...document.querySelectorAll('[data-text-chip]')].map((c) => c.textContent);
 export const undoKey = async (o: KeyboardEventInit = {}) => {
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, ...o });
   await flush();

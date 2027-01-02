@@ -97,7 +97,7 @@ describe('unit:logs-open', () => {
     const s = await open(undefined);
     await addText('timeout');
     expect(queryOf(s)).toBeNull();
-    expect(lines()).toEqual(['contains timeout']);
+    expect(newText()).toHaveValue('timeout');
     await s.begins[0]?.resolve(beginAnswer());
     await flush();
     expect(queryOf(s)).toBe(`${ALL} |= "timeout"`);
@@ -319,7 +319,8 @@ describe('unit:logs-open', () => {
       await flush();
       expect(queryOf(s)).toBe('{app="b"}');
       expect(box()).toHaveValue('slow');
-      expect(lines()).toEqual(['contains timeout']);
+      expect(newText()).toHaveValue('timeout');
+      expect(lines()).toEqual([]);
     },
   );
 

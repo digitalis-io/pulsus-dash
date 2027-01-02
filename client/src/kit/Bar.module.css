@@ -79,3 +79,27 @@
     flex-wrap: wrap;
   }
 }
+
+/* The first beside the actions while it fits in one line, or else below them, as all that follows it. From the right, so that
+   the actions stay in the first line. */
+.wide {
+  flex-flow: row-reverse wrap;
+}
+
+.wide > .toolbar {
+  order: -1;
+}
+
+.wide > .chosen {
+  display: contents;
+}
+
+.wide > .chosen > * {
+  flex: 1 1 100%;
+}
+
+@media (width >= 1200px) {
+  .wide > .chosen > :first-child {
+    flex-basis: auto;
+  }
+}

@@ -9,7 +9,8 @@ Boards are the standard. The query pages are built of the same parts of the kit,
 |---|---|---|
 | `Section` | A section: a tray in its hue with the title strip | Each list, the chart, the results |
 | `Panel.module.css`, `panelCard` | The card of a panel, its header, tools and body | A small chart to start from, a message in place of the results |
-| `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions |
+| `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions. With `isWide` only the first line of what is asked stands beside them, if it fits in one; the rest has the whole width |
+| `WidthEdge`, `widths.ts` | The edge of the menu | The edge of the lists |
 | `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own. `hint` has all of it where it is cut; with `isWhole` it wraps and is never cut |
 | `QueryField` | The query's field in the panel editor | The text of the query, and what is said of it below |
 | `SearchField` | The search of a variable's values | The box for words |
@@ -69,7 +70,8 @@ All pages under Alerts are built of them too: the lists, the forms, and the page
 |---|---|
 | `ExplorerLayout.tsx` | The order, widths and gaps of all parts: what is asked, the text, the lists at the left, the chart over the results |
 | `QueryActions.tsx` | `QueryBar`: Undo, Clear, Saved, Save, Create alert, Share, Run. The one place that has their order |
-| `ListSection.tsx` | A `Section` with the glass in its head, which opens the search over the title |
+| `ListsColumn.tsx`, `listsWidth.ts` | The column of the lists and its width, one for the three pages |
+| `ListSection.tsx` | A `Section` with the glass in its head, which opens the search over the title. `isFirst`: it has the button for whole names too |
 | `Stack.tsx` | Several lists one below the other: folding, and the arrows from one to the next |
 | `Sheet.tsx` | The lists from the bottom, where there is no room beside the results (under 1,000 px) |
 | `useOfAll.ts` | "17 of 40" in the head of a list |
@@ -106,6 +108,7 @@ A page, in short:
 - **The search in a head** stays open as long as it holds words, and takes the focus when its button opened it, not when the list comes back with words in it. `Escape` and its × empty it, close it and give the focus back to the button.
 - **How many of how many.** `useOfAll` keeps the names from when nothing was chosen, for one source, time range and attribute. It says "of" only when all that are in the list now were among them. Opened by a link it doesn't know, and says the number alone.
 - **Folding** (`Stack`) is kept as `pulsus-dash.queryFolds` in this browser. While something is searched for none is folded.
+- **The width of the lists** is kept as `pulsus-dash.queryWidth`: the person's own (`own`), and the one that shows every name whole while it does (`fit`). It is a store (`useListsWidth`), as a page may draw the column and the head with the button apart from each other. `widthOfLists` measures what is cut of the names in sight. `ListsColumn` measures again when rows come, and only makes it wider. CSS holds the column to half of the page.
 - **Keys** are in `useQueryKeys.ts` for metrics, and in the pages of logs and traces, never in a text field or a dialog.
 
 ## The switch
@@ -116,5 +119,5 @@ and the next switch takes the focus.
 
 ## Tests
 
-`unit:query-frame` (`PromPage.frame.test.tsx`, `chosenWords.test.ts`), `unit:query-switch` (`PageSwitch.test.tsx`: also the order of the actions on all three pages), `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface` (`scripts/token-lint.test.ts`), `e2e:query-frame` and
+`unit:query-frame` (`PromPage.frame.test.tsx`, `chosenWords.test.ts`), `unit:query-switch` (`PageSwitch.test.tsx`: also the order of the actions on all three pages), `unit:query-sheet`, `unit:query-of-all`, `unit:lists-width` (`ListsColumn.test.tsx`), `unit:width-edge`, `unit:widths`, `unit:kit-surface` (`scripts/token-lint.test.ts`), `e2e:query-frame` and
 `e2e:query-switch` (`query-frame.spec.ts`), `golden:prom-page`, `golden:traces-find`. A change of `browse/` runs the tests of all three pages; a change of a part in the kit runs the goldens of the boards as well.

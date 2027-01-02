@@ -36,6 +36,8 @@ It is built as a board is:
 
 **Search in a list:** press the glass in its head and type. `Esc` closes the search again.
 
+**Make the lists wider** by dragging the edge behind them. **↔** in the head of the first list, or a double click on the edge, makes them as wide as their names are long; press it again and you have your own width back. Longer names that come into sight make them wider still, up to half of the page. All three pages have the same width, and this browser remembers it.
+
 **Fold a list** on metrics with the arrow in its head, or all of them with the key `\`. This browser remembers it.
 
 **Filters that came from a board** stand over the query. × takes one out.
@@ -50,6 +52,7 @@ It is built as a board is:
 | `\` | Metrics: folds the lists, and opens them again |
 | Arrows | Through a list; on metrics on to the next one |
 | `Esc` | In a list's search: closes it |
+| `←`, `→` on the edge of the lists | Narrower, wider; with `Shift` in larger steps. `Home` and `End` for the least and the most, `Enter` for whole names |
 | `Ctrl+Z`, `Ctrl+Shift+Z` | Undo, and again |
 
 In a text field these are what you type. More keys are in the guide of each page.

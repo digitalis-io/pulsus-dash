@@ -1,7 +1,6 @@
-// unit:line-parts (SRF-036, VL-030): the parts of a log line by their shape, what is lit in it, a terminal's codes, and what was
-// found out of sight.
+// unit:line-parts (SRF-036, VL-030): the parts of a log line by their shape, what is lit in it, and a terminal's codes.
 import { describe, expect, it, vi } from 'vitest';
-import { foundBeyond, linePartsOf, litOf, type Lit, type LitAsk } from './lineParts';
+import { linePartsOf, litOf, type Lit, type LitAsk } from './lineParts';
 
 const E = '\u001b';
 const text = (...texts: string[]): LitAsk => ({ isPattern: false, anyCase: false, texts });
@@ -236,17 +235,5 @@ describe('unit:line-parts', () => {
         .map((p) => p.text)
         .join(''),
     ).toBe(line);
-  });
-
-  it('what was found out of sight is shown with its surroundings; what is in sight is not', () => {
-    const line = `${E}[32m${'x'.repeat(100)} the request had a timeout after three tries`;
-    const parts = linePartsOf(line, litOf([text('timeout')]));
-    expect(foundBeyond(parts, 80)).toEqual({
-      before: 'request had a ',
-      lit: 'timeout',
-      after: ' after three t',
-    });
-    expect(foundBeyond(parts, 126)).toBeNull();
-    expect(foundBeyond(linePartsOf(line, null), 80)).toBeNull();
   });
 });

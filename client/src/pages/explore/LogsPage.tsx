@@ -887,6 +887,7 @@ function LogsView(): JSX.Element {
                   onOpenChange: setSheet,
                   lists: (
                     <ListSection
+                      isFirst
                       hue={HUES.label}
                       title={tl('fields')}
                       count={refused !== null || unread ? null : nFields}

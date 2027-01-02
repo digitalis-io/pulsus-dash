@@ -90,6 +90,7 @@ export function QueryBar({
   return (
     <Bar
       ref={row}
+      isWide
       chosen={children}
       label={tw('actions')}
       actions={

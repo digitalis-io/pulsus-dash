@@ -8,6 +8,7 @@
 import { startMessages } from './messages.start';
 
 const pageMessages = {
+  'explore.listsWidth': 'Width of the lists',
   'board.notFound': 'Board not found',
   'board.notFoundDetail': 'The board does not exist, or it was deleted.',
   'board.back': 'Back to boards',
