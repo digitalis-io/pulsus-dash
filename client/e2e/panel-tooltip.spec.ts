@@ -267,21 +267,28 @@ test.describe('e2e:panel-tooltip (engine)', () => {
       // At the plot's top edge the nearest row is the highest: the `all` card's first.
       let p = await at(page, `&tooltip=all${tier}`, engine, 0.5, 'top');
       await page.mouse.move(p.x, p.y);
-      await expect.poll(async () => (await rows(p.frame)).length).toBeGreaterThan(1);
+      // Without moving again: once the first frame is there, however long it takes to draw.
+      await expect
+        .poll(async () => (await rows(p.frame)).length, { timeout: 30_000 })
+        .toBeGreaterThan(1);
       const all = await rows(p.frame);
       p = await at(page, `&tooltip=single${tier}`, engine, 0.5, 'top');
       await page.mouse.move(p.x, p.y);
       // The rows of several have what tells them apart, one alone its whole name.
       const [pod = '', value = ''] = all[0]?.split('=') ?? [];
       expect(pod).toMatch(/^pod-\d+$/);
-      await expect.poll(() => rows(p.frame)).toEqual([`metric_0{pod="${pod}"}=${value}`]);
+      await expect
+        .poll(() => rows(p.frame), { timeout: 30_000 })
+        .toEqual([`metric_0{pod="${pod}"}=${value}`]);
       await expect(p.frame).not.toHaveAttribute('data-emphasis');
 
       // A right-axis series first (its own times): the same picture as Canvas 2D's.
       const read = async (query: string, drawnBy: string) => {
         const a = await at(page, `&rightFirst=1&tooltip=all${query}`, drawnBy, 0.4, 0.5);
         await page.mouse.move(a.x, a.y);
-        await expect.poll(async () => (await rows(a.frame)).length).toBeGreaterThan(1);
+        await expect
+          .poll(async () => (await rows(a.frame)).length, { timeout: 30_000 })
+          .toBeGreaterThan(1);
         const pill = await a.frame.locator('[data-hover-time]').textContent();
         const list = await rows(a.frame);
         await page.mouse.click(a.x, a.y);
@@ -289,7 +296,7 @@ test.describe('e2e:panel-tooltip (engine)', () => {
         const keys = await a.frame.getAttribute('data-selection-keys');
         const s = await at(page, `&rightFirst=1&tooltip=single${query}`, drawnBy, 0.4, 0.5);
         await page.mouse.move(s.x, s.y);
-        await expect.poll(async () => (await rows(s.frame)).length).toBe(1);
+        await expect.poll(async () => (await rows(s.frame)).length, { timeout: 30_000 }).toBe(1);
         return { pill, list, keys, single: await rows(s.frame) };
       };
       const wasm = await read(tier, engine);

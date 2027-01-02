@@ -1850,8 +1850,8 @@ manifest (4177) and the dev server (5175), in these Chromium projects of the eng
 - `golden:engine-line`: the browser engine's canvas (status 2, llvmpipe, `wasm-webgl2`) against
   the native `dash-golden render` of the same page, theme, CSS size and DPR: equal sizes
   (`round(css × dpr)`), mean ꟻLIP ≤ 0.001, no 8 × 8 tile above 0.05; a 1 % shifted window and the
-  `gap` fault must fail. On WebGPU, another rasteriser, no channel of any pixel may be off by more than 8 of
-  255, which its rounding is not (5 at most on the GPU measured). Since Part C2b also `line-50` dark hovered at the plot's centre and with a
+  `gap` fault must fail. On WebGPU, another rasteriser, only the rounding of its blends may differ: no channel of any
+  pixel by more than 8 of 255 on a GPU (5 measured) and 16 on SwiftShader (12 measured). Since Part C2b also `line-50` dark hovered at the plot's centre and with a
   box band over 20–40 % of the plot, against `render --hover x,y` and `--box x0,x`. Since Part
   C2c1 also `line-thresholds` and `line-events`, dark and light (`render --page line-thresholds`
   draws the `layer.json` case).

@@ -148,8 +148,9 @@ test.describe('golden:engine-line', () => {
     browser,
   }, info) => {
     // About 5 s a case alone on lavapipe; twice that leaves room for a loaded host as pages grow.
-    test.setTimeout(10_000 * (PAGES.length * 2 + 3));
+    // SwiftShader draws the whole gallery on the CPU for each.
     const tier = tierOf(info);
+    test.setTimeout((tier.isPaced ? 10_000 : 30_000) * (PAGES.length * 2 + 3));
     await leg(info, async () => {
       const cases = [
         ...PAGES.flatMap((id) => ['dark', 'light'].map((theme) => ({ id, theme, scale: 1 }))),
@@ -169,8 +170,8 @@ test.describe('golden:engine-line', () => {
   test('negatives: a 1 % shift and the gap fault fail the comparison', async ({
     browser,
   }, info) => {
-    test.setTimeout(120_000);
     const tier = tierOf(info);
+    test.setTimeout(tier.isPaced ? 120_000 : 300_000);
     await leg(info, async () => {
       const shift = (TO - FROM) / 100;
       const shifted = await versusNative(browser, info, {

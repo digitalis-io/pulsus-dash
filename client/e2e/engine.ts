@@ -26,6 +26,8 @@ export interface Tier {
    * The native renderer's own rasteriser (lavapipe): pictures are compared as strictly as goldens.
    */
   readonly goldens: boolean;
+  /** Of 255, how far a channel may be off the native renderer's (`compareNative`). Measured: 5 on a GPU, 12 on SwiftShader. */
+  readonly rounding: number;
   /** Draws at a screen's pace, so that times are held to their limits; SwiftShader only prints them. */
   readonly isPaced: boolean;
   /** `<html data-dash-mode>`: the shared-memory engine or the single-thread one (plan #68 C2d2). */
@@ -39,6 +41,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '2',
     adapter: /llvmpipe/,
     goldens: true,
+    rounding: 0,
     isPaced: true,
     mode: 'mt',
   },
@@ -48,6 +51,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '1',
     adapter: /swiftshader/i,
     goldens: false,
+    rounding: 16,
     isPaced: false,
     mode: 'mt',
   },
@@ -58,6 +62,7 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     status: '1',
     adapter: REAL_ADAPTER,
     goldens: false,
+    rounding: 8,
     isPaced: true,
     mode: 'mt',
   },
@@ -105,11 +110,9 @@ export async function leg(info: TestInfo, body: () => Promise<void>): Promise<vo
 /**
  * A browser picture against the native renderer's of the same page. On lavapipe, which both draw on, by
  * mean ꟻLIP ≤ 0.001 and no 8 × 8 tile above 0.05. Another rasteriser rounds its blends otherwise, over
- * whole areas where pixels lie on each other, which a mean adds up (0.022 at most on the GPU measured,
- * where no channel is off by more than 5 of 255): there each pixel counts, and none may be off by more
- * than `ROUNDING` in any channel.
+ * whole areas where pixels lie on each other, which a mean adds up (0.022 at most on the GPU measured):
+ * there each pixel counts, and none may be off by more than the tier's `rounding` in any channel.
  */
-export const ROUNDING = 8;
 export function compareNative(
   tier: Tier,
   want: string,
@@ -122,7 +125,7 @@ export function compareNative(
   let most = 0;
   for (let i = 0; i < a.px.length; i++)
     if (i % 4 !== 3) most = Math.max(most, Math.abs((a.px[i] ?? 0) - (b.px[i] ?? 0)));
-  return { code: most <= ROUNDING ? 0 : 1, out: `largest channel difference ${String(most)}` };
+  return { code: most <= tier.rounding ? 0 : 1, out: `largest channel difference ${String(most)}` };
 }
 
 /** The page draws on the tier's adapter. */
@@ -163,9 +166,10 @@ export async function framesReady(page: Page): Promise<void> {
   await expect(page.locator('[data-engine-reason="boot-pending"]')).toHaveCount(0, {
     timeout: 30_000,
   });
-  // #69 Part 1: every frame drawn, its labels' lazy faces included.
+  // #69 Part 1: every frame drawn, its labels' lazy faces included. SwiftShader takes more than 15 s
+  // for the gallery's on a busy host.
   await expect(page.locator('[data-chart-frame][data-frame-drawn="false"]')).toHaveCount(0, {
-    timeout: 15_000,
+    timeout: 60_000,
   });
 }
 
