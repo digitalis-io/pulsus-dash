@@ -242,9 +242,17 @@ to read values ([Charts](../client/charts.md#accessibility-t01-007)).
 
 **Copy the values you point at.** While a chart's tooltip shows, press **C**, as its last line says. While the cursor is in a text field, such as a
 query, C is a letter: press **Ctrl+C** (⌘C) there. A window opens with
-its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them. Each series has its
-value in full and as the chart shows it, and every series is there, also those the tooltip has no
-room for. **CSV** gives the same with the time in UTC. The values are those of the moment you
+its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them, just as you see them.
+
+- **JSON**, chosen at the start: the time in UTC, the value in full with its unit, and each label on a line of its own, in the
+  tooltip's order, with the metric's name as `__name__`. Several series are a list under one time. A missing value is `null`, an infinite one
+  `"+Inf"` or `"-Inf"`. A share from 0 to 1 that the chart shows in per cent has the unit `ratio`.
+- **Text**: the value in full and as the chart shows it, and a label on each line. For several series, the labels they all share
+  come once, followed by a table of what tells them apart, or by one block for each series if the table would be too wide.
+- **CSV**: a line for each series, with the time in UTC.
+
+The format you choose last is the one chosen next time. With several series in the tooltip every one is there, also those the tooltip has no
+room for. The values are those of the moment you
 pressed the key. It works on every chart with a tooltip, under Query too, and from the keyboard
 crosshair.
 

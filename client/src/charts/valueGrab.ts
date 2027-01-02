@@ -150,7 +150,7 @@ function oneText(r: GrabRow): string[][] {
   const name = ownName(r);
   const lines = pairs([
     ...(name === '' ? [] : [['series', name]]),
-    ['value', raw(r.value)],
+    ...(raw(r.value) === '' ? [] : [['value', raw(r.value)]]),
     ['shown', r.shown],
     ...(r.labels ?? []),
   ]);
