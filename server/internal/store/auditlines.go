@@ -9,8 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-
-	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // How far the lines of the audit log are (ENT-019, T11-017, docs/server/audit-log.md#its-lines).
@@ -49,14 +47,11 @@ func (t *OrgTx) TakeAuditLines(ctx context.Context, claim uuid.UUID, hold time.D
 	return last, true, nil
 }
 
-// EndAuditLines gives the claim back and says that every entry up to this time has its line, or nothing of that for the zero time. It holds also after the claim ran out, as long as nobody else has claimed since; then it changes nothing, and is core.ErrFenced.
+// EndAuditLines says that every entry up to this time has its line, or nothing of that for the zero time, and gives the claim back if it is still the caller's. What is written is written, whoever has
+// claimed since: so the cursor moves, but never back.
 func (t *OrgTx) EndAuditLines(ctx context.Context, claim uuid.UUID, last time.Time) error {
-	tag, err := t.tx.Exec(ctx, `UPDATE audit_line_cursors SET last_at = coalesce($3, last_at), claim = NULL, claim_until = NULL WHERE org_id = $1 AND claim = $2`,
-		pgUUID(t.org), pgUUID(claim), pgtype.Timestamptz{Time: last, Valid: !last.IsZero()})
-	if err == nil && tag.RowsAffected() == 0 {
-		err = core.ErrFenced
-	}
-	if err != nil {
+	if _, err := t.tx.Exec(ctx, `UPDATE audit_line_cursors SET last_at = greatest($3, last_at), claim = nullif(claim, $2), claim_until = CASE WHEN claim <> $2 THEN claim_until END WHERE org_id = $1`,
+		pgUUID(t.org), pgUUID(claim), pgtype.Timestamptz{Time: last, Valid: !last.IsZero()}); err != nil {
 		return fmt.Errorf("store: audit lines: %w", err)
 	}
 	return nil

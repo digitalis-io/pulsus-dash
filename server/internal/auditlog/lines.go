@@ -189,8 +189,12 @@ func (w *Lines) batch(ctx context.Context) (wrote, more bool, err error) {
 	var lines [][]byte
 	var last time.Time
 	if err := tx(func(ctx context.Context, tx *store.OrgTx) (err error) {
-		if waiting, err = tx.AuditLinesWaiting(ctx, linesCounted); err != nil || waiting == 0 {
+		if waiting, err = tx.AuditLinesWaiting(ctx, linesCounted); err != nil {
 			return err
+		}
+		w.waiting.Set(float64(waiting)) // now, as the reading may fail and the writing hang
+		if waiting == 0 {
+			return nil
 		}
 		after, ok, err := tx.TakeAuditLines(ctx, claim, w.part.hold)
 		if err != nil || !ok {
@@ -203,7 +207,6 @@ func (w *Lines) batch(ctx context.Context) (wrote, more bool, err error) {
 	}); err != nil {
 		return false, false, err
 	}
-	w.waiting.Set(float64(waiting)) // now, as the writing may hang
 	if len(lines) == 0 {
 		return false, false, nil
 	}
