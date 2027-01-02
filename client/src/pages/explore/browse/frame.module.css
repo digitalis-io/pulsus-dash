@@ -41,6 +41,8 @@
 
 .left {
   position: relative;
+  /* Its edge stays under what hangs from the row above. */
+  isolation: isolate;
   display: flex;
   flex: none;
   flex-direction: column;

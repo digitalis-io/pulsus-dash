@@ -10,10 +10,11 @@ import { WidthEdge } from '../../../kit/WidthEdge';
 import { clampWidth, shownWidth, WIDTH_MAX, WIDTH_MIN } from '../../../kit/widths';
 import styles from './frame.module.css';
 import {
-  forgetListsWidth,
+  dragListsWidth,
   keepListsWidth,
   setListsWidth,
   switchNames,
+  undragListsWidth,
   useListsWidth,
   widthOfLists,
 } from './listsWidth';
@@ -84,13 +85,13 @@ export function ListsColumn(p: {
           switchNames(lists.current);
         }}
         onDrag={(px) => {
-          setListsWidth({ own: held(px), fit: null }, false);
+          dragListsWidth({ own: held(px), fit: null });
         }}
         onDrop={(px) => {
           // Where the last move left it: the pointer itself is a little beside the edge.
           if (px !== null) keepListsWidth();
         }}
-        onCancel={forgetListsWidth}
+        onCancel={undragListsWidth}
         onKey={(px) => {
           setListsWidth({ own: held(px), fit: null });
         }}
