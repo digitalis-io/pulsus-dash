@@ -13,6 +13,7 @@ import {
   type ContextSearch,
   type SearchParamPair,
 } from '../../state/contextSearch';
+import { SHOWN } from '../../boards/shown';
 import { EXPLORE_KEYS, readExploreParams } from '../../state/exploreParams';
 import { LOGS_KEYS, readLogsParams } from '../../state/logsParams';
 import { agoMs, LETTERS, PROM_KEYS, readPromAsks } from '../../state/promParams';
@@ -104,6 +105,7 @@ const VALUES: Readonly<Record<string, (rnd: Rnd) => string>> = {
     ]),
   vis: (rnd) => some(rnd, [...VIS, 'auto', 'geomap']),
   rank: (rnd) => some(rnd, [...RANK_BY, 'median']),
+  shown: (rnd) => some(rnd, [...SHOWN, 'top5']),
   f: (rnd) =>
     `${some(rnd, ['env', 'service.name', '_x', 'job', 'a-b', ''])}${some(rnd, ['=', '=', '=', ''])}` +
     some(rnd, ['prod', 'a=b', ' ', '', 'é'.repeat(200), 'é'.repeat(201), '&"\n', '$x']),
@@ -234,6 +236,7 @@ function faults(s: SavedQuerySpec): string[] {
   );
   of(s.chart?.vis, VIS, 'vis');
   of(s.chart?.rankBy, ['mean', 'max', 'p95', 'last', 'step'], 'rankBy');
+  of(s.chart?.shown, SHOWN, 'shown');
   const { compare } = s.chart ?? {};
   must(compare === undefined || (agoMs(compare) !== null && compare.length <= 64), 'compare');
   must(s.chart?.limit === undefined || Number.isFinite(s.chart.limit), 'limit');
@@ -444,7 +447,7 @@ describe('the examples that the server is tested with', () => {
 
 describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
   const prom =
-    '?from=now-1h&to=now&refresh=off&cmp=1d&f=a%3Db&hide=C&letters=AC&line=9&q=up&q=c&rank=max&rateOff=C&vis=bars';
+    '?from=now-1h&to=now&refresh=off&cmp=1d&f=a%3Db&hide=C&letters=AC&line=9&q=up&q=c&rank=max&rateOff=C&shown=top10&vis=bars';
   const logs =
     '?from=now-1h&to=now&refresh=off&baseline=1d&dedupe=exact&dir=forward&f=a%3Db&q=x&view=patterns';
   const traces = '?from=now-1h&to=now&refresh=off&by=name&q=%7B+status+%3D+error+%7D';
@@ -536,6 +539,7 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
         ['rank', 'step'],
         ['rate', 'off'],
         ['rateOff', ''],
+        ['shown', 'all'],
         ['vis', 'line'],
       ] as const
     ).map(([key, value]) => ['promql', key, value, prom] as const),

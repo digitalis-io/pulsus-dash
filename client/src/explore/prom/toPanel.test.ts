@@ -57,7 +57,12 @@ const series = (...labels: Record<string, string>[]): SeriesFrame[] =>
   labels.map((l, i) => ser(i + 1, l, [1, 2]));
 
 const NONE: Unit = { kind: 'none' };
-const TOP = (by: PlannedTop['by']): PlannedTop => ({ k: 60, by, series: 412, partial: false });
+const TOP = (by: PlannedTop['by'], partial = false): PlannedTop => ({
+  k: 60,
+  by,
+  series: 412,
+  partial,
+});
 interface Drawn {
   labels?: Record<string, string>[];
   vis?: 'line' | 'heatmap' | 'barchart' | 'stat' | 'bars';
@@ -206,6 +211,7 @@ describe('unit:add-to-board the panel', () => {
   });
 
   it.each<[string, string, Drawn, Partial<Seen>, object]>([
+    // Of a source that doesn't give all series.
     ['its lines', 'x', {}, {}, { text: 'topk(60, x)' }],
     [
       'the rate that the server draws',
@@ -220,7 +226,7 @@ describe('unit:add-to-board the panel', () => {
     [
       'by what it was ranked',
       'x',
-      { top: TOP('max') },
+      { top: TOP('max', true) },
       { rank: 'max' },
       {
         text: 'topk(60, x)',
@@ -247,8 +253,29 @@ describe('unit:add-to-board the panel', () => {
     ],
   ])('has the cut of the page: %s', (_, text, d, o, want) => {
     const filters = JSON.stringify(want).includes('env') ? [F('env', 'p')] : [];
-    const p = made(text, { drawn: drawn({ top: TOP('mean'), ...d }), filters, ...o });
+    const p = made(text, { drawn: drawn({ top: TOP('mean', true), ...d }), filters, ...o });
     expect(p.query).toEqual({ lang: 'promql', ...want });
+  });
+
+  // VIZ-153: the panel has all series, and shows as many of them as the page does.
+  const PART = TOP('mean', true);
+  it.each<[string, PlannedTop | null, Partial<Seen>, string | undefined]>([
+    ['the usual of many', TOP('mean'), {}, 'top50'],
+    ['another number', TOP('mean'), { shown: 'top20' }, 'top20'],
+    ['a range, also where the source gives a part', PART, { shown: 'range' }, 'range'],
+    ['what was chosen and isn’t needed yet', null, { shown: 'top10' }, 'top10'],
+    ['nothing for all', TOP('mean'), { shown: 'all' }, undefined],
+    ['nothing of few', null, {}, undefined],
+    ['bars', TOP('mean'), { vis: 'bars', shown: 'top100' }, 'top100'],
+    ['not a range of bars', TOP('mean'), { vis: 'bars', shown: 'range' }, 'top50'],
+  ])('has as many series as the page: %s', (_, top, o, want) => {
+    const vis = o.vis === 'bars' ? 'bars' : 'line';
+    const p = made('topk(99, x)', {
+      drawn: drawn({ vis, ...(top === null ? {} : { top }) }),
+      ...o,
+    });
+    expect(p.vis.shown).toBe(want);
+    expect(p.query?.text).toBe('topk(99, x)');
   });
 
   it.each<[string, Unit, boolean, 'line' | 'heatmap']>([

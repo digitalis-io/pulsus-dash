@@ -38,31 +38,35 @@ function seriesOf(v: PanelView): readonly SeriesFrame[] | null {
 const isStacked = (spec: VisSpec): boolean =>
   spec.kind === 'bars' || (spec.kind === 'line' && spec.style?.stack != null);
 
-/** Of each query, the keys with a value, the highest first. */
-const orders = new WeakMap<readonly SeriesFrame[], ReadonlyMap<string, readonly string[]>>();
+const refIn = (sources: FieldSources | undefined, key: string): string =>
+  sources?.byKey?.get(key)?.ref ?? '';
 
-function ordersOf(
-  series: readonly SeriesFrame[],
-  refOf: (key: string) => string,
-): ReadonlyMap<string, readonly string[]> {
-  let out = orders.get(series);
-  if (out === undefined) {
-    const refs = new Map<string, SeriesFrame[]>();
-    for (const s of series) {
-      const ref = refOf(s.key);
-      const mine = refs.get(ref);
-      if (mine === undefined) refs.set(ref, [s]);
-      else mine.push(s);
-    }
-    out = new Map(
-      [...refs].map(([ref, mine]) => [
-        ref,
-        ranked(mine, 'mean').flatMap((x) => (Number.isNaN(x.stat) ? [] : [x.s.key])),
-      ]),
-    );
-    orders.set(series, out);
+type Orders = ReadonlyMap<string, readonly string[]>;
+/** By the list, with the queries that it was of. */
+const orders = new WeakMap<
+  readonly SeriesFrame[],
+  { readonly sources: FieldSources | undefined; readonly of: Orders }
+>();
+
+/** Of each query, the keys with a value, the highest first. */
+function ordersOf(series: readonly SeriesFrame[], sources: FieldSources | undefined): Orders {
+  const held = orders.get(series);
+  if (held !== undefined && held.sources === sources) return held.of;
+  const refs = new Map<string, SeriesFrame[]>();
+  for (const s of series) {
+    const ref = refIn(sources, s.key);
+    const mine = refs.get(ref);
+    if (mine === undefined) refs.set(ref, [s]);
+    else mine.push(s);
   }
-  return out;
+  const of = new Map(
+    [...refs].map(([ref, mine]) => [
+      ref,
+      ranked(mine, 'mean').flatMap((x) => (Number.isNaN(x.stat) ? [] : [x.s.key])),
+    ]),
+  );
+  orders.set(series, { sources, of });
+  return of;
 }
 
 /** By the list that is changed, then by how: a renderer is given the same list again. */
@@ -128,13 +132,12 @@ export function shownView(
   if (marks !== null) return marks;
   const series = seriesOf(v);
   if (series === null || v.kind !== 'frame') return { view: v, of: null };
-  const refOf = (key: string): string => sources?.byKey?.get(key)?.ref ?? '';
-  const refs = ordersOf(series, refOf);
+  const refs = ordersOf(series, sources);
   const n = [...refs.values()].reduce((sum, keys) => sum + keys.length, 0);
   if (n < 2) return { view: v, of: null };
   const choices = choicesOf(v.vis).filter((x) => x !== 'range' || !isStacked(v.spec));
   const of = { n, drawn: n, each: refs.size > 1, by: 'mean' as const, choices };
-  if (shown === 'range' && choices.includes(shown)) return { view: rangeView(v, refOf, n), of };
+  if (shown === 'range' && choices.includes(shown)) return { view: rangeView(v, sources, n), of };
   const most = mostOf(shown);
   if (most === null || [...refs.values()].every((keys) => keys.length <= most))
     return { view: v, of };
@@ -174,13 +177,13 @@ interface Band {
 }
 
 /** `v` with the range of each query's lines in place of them. */
-function rangeView(v: FrameView, refOf: (key: string) => string, n: number): FrameView {
+function rangeView(v: FrameView, sources: FieldSources | undefined, n: number): FrameView {
   const { spec, result } = v;
   if (spec.kind !== 'line' || result.kind !== 'series') return v;
   const bands = new Map<string, Band & { keys: string[] }>();
   for (const { key } of result.series) {
     const axis = spec.seriesStyle?.[key]?.axis;
-    const ref = refOf(key);
+    const ref = refIn(sources, key);
     const id = `${ref} ${axis ?? ''}`;
     const band = bands.get(id);
     if (band === undefined) bands.set(id, { of: ref, keys: [key], axis });

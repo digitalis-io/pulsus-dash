@@ -52,6 +52,9 @@ export function shownOnPage(kind: string, chosen: Shown | undefined): Shown {
   return chosen !== undefined && all.includes(chosen) ? chosen : USUAL_ON_PAGE;
 }
 
+/** What a panel can have of its own: all is the usual, and isn't stored. */
+export const STORED_SHOWN: readonly Shown[] = SHOWN.filter((x) => x !== 'all');
+
 const COUNTS = { top10: 10, top20: 20, top50: 50, top100: 100 } as const;
 
 /** How many are kept; null: none are left out for it. */

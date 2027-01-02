@@ -29,6 +29,7 @@ fn stack_of(series: &Value) -> Option<(u8, StackStyle)> {
     let mode = match v["mode"].as_str()? {
         "normal" => StackMode::Normal,
         "percent" => StackMode::Percent,
+        "band" => StackMode::Band,
         _ => return None,
     };
     let group = v["group"].as_str().unwrap_or_default().to_owned();

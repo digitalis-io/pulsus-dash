@@ -729,3 +729,26 @@ fn colours_hold_over_groups_axes_and_hover() {
     };
     assert!(has(&orbit(&v).list), "the bars on their lane");
 }
+
+/// T27-004: what a stack leaves out is drawn in `category-other`, past the eight of the series.
+#[test]
+fn the_rest_of_a_stack_is_no_series_colour() {
+    let c = chunk(1, &[UP, DOWN]);
+    let other = dash_tokens::OTHER_COLOUR;
+    let s = spec(
+        auto(),
+        &[coloured(json!({}), 2), coloured(json!({}), other)],
+    );
+    let list = build_frame(&viewport(&s, &c)).list;
+    let slots: Vec<u8> = (list.items.iter())
+        .filter_map(|i| match i {
+            MarkItem::Line { colour_slots, .. } => Some(colour_slots.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(slots, [2, dash_marks::OTHER_SLOT]);
+    let grey = list.palette[usize::from(dash_marks::OTHER_SLOT)];
+    assert_eq!(grey, dash_tokens::colour::dark::CATEGORY_OTHER);
+    assert!(!dash_tokens::SERIES_PALETTE[0].contains(&grey));
+}

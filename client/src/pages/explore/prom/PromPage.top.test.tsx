@@ -21,6 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const withoutRest = ({ rest: _, ...top }: NonNullable<RangeRequest['top']>) => top;
 /** The page with what it asked for; `top`: what the server says of each cut instead. */
 async function open(
   address: string,
@@ -38,7 +39,9 @@ async function open(
     asked.push(r);
     const top = o.top?.(r);
     if (top instanceof ApiError) throw top;
-    const was = await real(t, r, signal);
+    // What the others add up to comes only with an answer that says so.
+    const plain = r.top === undefined ? {} : { top: withoutRest(r.top) };
+    const was = await real(t, top === undefined ? r : { ...r, ...plain }, signal);
     const a = o.answer?.(r, was) ?? was;
     return top === undefined || a.planned.top === undefined
       ? a
@@ -65,13 +68,13 @@ const go = async (p: Awaited<ReturnType<typeof open>>, fromMs: number, toMs: num
   });
 };
 
-it('shows 60 of 412, adds them up when it is asked to, and Undo takes that back', async () => {
+it('shows 50 of 412, adds them up when it is asked to, and Undo takes that back', async () => {
   const p = await open(url('stub_wide'));
   const { user, asked, q } = p;
-  expect(await heading('60 of 412 series')).toBeVisible();
-  expect(screen.getByText(/^60 of 412 series ·/)).toBeVisible();
-  expect(screen.getByText('Top 60 by average')).toBeVisible();
-  expect(asked.every((r) => r.top?.k === 60 && r.top.by === 'mean')).toBe(true);
+  expect(await heading('50 of 412 series')).toBeVisible();
+  expect(screen.getByText(/^50 of 412 series ·/)).toBeVisible();
+  expect(screen.getByRole('button', { name: /Top 50 of .* by average$/ })).toBeVisible();
+  expect(asked.every((r) => r.top?.k === 50 && r.top.by === 'mean')).toBe(true);
   const button = screen.getByRole('button', { name: 'Average of all' });
   button.focus();
   await user.keyboard('{Enter}');
@@ -110,9 +113,9 @@ it.each([
 
 it('ranks by what shows of a series, and a heatmap has all of its buckets', async () => {
   const p = await open(url('stub_wide', '&vis=stat'));
-  await heading('60 of 412 series');
-  expect(p.asked.at(-1)?.top).toEqual({ k: 60, by: 'last', buckets: false });
-  expect(screen.getByText('Top 60 by latest value')).toBeVisible();
+  await heading('50 of 412 series');
+  expect(p.asked.at(-1)?.top).toEqual({ k: 50, by: 'last', buckets: false, rest: 'sum' });
+  expect(screen.getByText('Top 50 by latest value')).toBeVisible();
   cleanup();
   const heat = await open(url('stub_bucket', '&vis=heatmap'));
   await waitFor(() => {
@@ -123,7 +126,7 @@ it('ranks by what shows of a series, and a heatmap has all of its buckets', asyn
 
 it('of several queries each is cut, and the button is about the one in hand, or the first that was', async () => {
   const p = await open(url('up', '&q=stub_wide'));
-  expect(await heading('63 of 415 series')).toBeVisible();
+  expect(await heading('53 of 415 series')).toBeVisible();
   await p.user.click(screen.getByRole('button', { name: 'Average of all (query B)' }));
   await waitFor(() => {
     expect(p.q()).toEqual(['up', 'avg(stub_wide)']);
@@ -150,7 +153,7 @@ const clock = () => {
   };
 };
 const SLIDING = 'from=now-1h&to=now&refresh=off';
-const PART = { k: 60, by: 'mean', series: 5000, partial: true } as const;
+const PART = { k: 50, by: 'mean', series: 5000, partial: true } as const;
 /** As a source that doesn't give all: the same lines for the same moment. */
 const inPart = (r: RangeRequest): PlannedTop => ({
   ...PART,
@@ -160,16 +163,16 @@ const inPart = (r: RangeRequest): PlannedTop => ({
 it('a source that doesn’t give all: “at least”, and the same lines while the range is about the same', async () => {
   const c = clock();
   const p = await open(url('stub_wide', '', 'demo', SLIDING), { now: c.now, top: inPart });
-  expect(await heading('60 of at least 5,000 series')).toBeVisible();
-  expect(screen.getByText('Top 60 by average')).toBeVisible();
-  expect(p.asked[0]?.top).toEqual({ k: 60, by: 'mean', buckets: true });
+  expect(await heading('50 of at least 5,000 series')).toBeVisible();
+  expect(screen.getByRole('button', { name: /Top 50 of .* by average$/ })).toBeVisible();
+  expect(p.asked[0]?.top).toEqual({ k: 50, by: 'mean', buckets: true, rest: 'sum' });
   const asOfMs = p.asked[0]?.toMs;
   // Ten minutes on the same choice is asked for, and not all series.
   await c.later(p, 600_000);
   await waitFor(() => {
     expect(p.asked.at(-1)?.top?.many).toEqual({ series: 5000, asOfMs });
   });
-  await heading('60 of at least 5,000 series');
+  await heading('50 of at least 5,000 series');
   // A good part of the range on it is made anew.
   await c.later(p, 600_000);
   await waitFor(() => {
@@ -181,13 +184,13 @@ it('a source that doesn’t give all: “at least”, and the same lines while t
 it('a range that grows is the same question: it isn’t asked for all series again', async () => {
   const c = clock();
   const p = await open(url('stub_wide', '', 'demo', c.growing(5)), { now: c.now, top: inPart });
-  await heading('60 of at least 5,000 series');
+  await heading('50 of at least 5,000 series');
   for (let i = 0; i < 3; i++) {
     const was = p.asked.at(-1)?.toMs ?? 0;
     const asked = await c.later(p, 60_000);
     expect(asked.at(-1)?.toMs).toBeGreaterThan(was);
     expect(asked.map((r) => r.top?.many?.series)).toEqual([5000]);
-    await heading('60 of at least 5,000 series');
+    await heading('50 of at least 5,000 series');
   }
 });
 
@@ -195,7 +198,7 @@ it('of a range that grows a few series are read through the store too', async ()
   const c = clock();
   const p = await open(url('up', '', 'demo', c.growing(5)), { now: c.now });
   await heading('3 series');
-  expect(p.asked.map((r) => r.top?.k)).toEqual([60]);
+  expect(p.asked.map((r) => r.top?.k)).toEqual([50]);
   for (let i = 0; i < 3; i++) {
     // In parts, of which none may have more series than are held.
     expect((await c.later(p, 60_000)).every((r) => r.top?.k === 1000)).toBe(true);
@@ -206,27 +209,27 @@ it('of a range that grows a few series are read through the store too', async ()
 it('another time, and Run, ask a source anew for all series', async () => {
   let isPart = true;
   const p = await open(url('stub_wide'), {
-    top: (r) => (isPart ? inPart(r) : { k: 60, by: 'mean', series: 412, partial: false }),
+    top: (r) => (isPart ? inPart(r) : { k: 50, by: 'mean', series: 412, partial: false }),
   });
-  await heading('60 of at least 5,000 series');
+  await heading('50 of at least 5,000 series');
   const n = p.asked.length;
   await p.user.click(screen.getByRole('button', { name: 'Refresh now' }));
   await waitFor(() => {
     expect(p.asked.length).toBeGreaterThan(n);
   });
   expect(p.asked.at(-1)?.top?.many?.series).toBe(5000);
-  await heading('60 of at least 5,000 series');
+  await heading('50 of at least 5,000 series');
   isPart = false;
   await go(p, W0 - 168 * HOUR, W0 - 167 * HOUR);
   expect(p.asked.at(-1)?.top?.many).toBeUndefined();
-  expect(await heading('60 of 412 series')).toBeVisible();
+  expect(await heading('50 of 412 series')).toBeVisible();
 });
 
 it('Run asks anew what a source chose only for each moment', async () => {
   const p = await open(url('stub_wide'), {
-    top: () => ({ k: 60, by: 'mean', series: 0, partial: true }),
+    top: () => ({ k: 50, by: 'mean', series: 0, partial: true }),
   });
-  expect(await heading('60 of many series')).toBeVisible();
+  expect(await heading('50 of many series')).toBeVisible();
   expect(screen.getByText('Top at each moment')).toBeVisible();
   const n = p.asked.length;
   await p.user.click(screen.getByRole('button', { name: 'Refresh now' }));
@@ -234,7 +237,7 @@ it('Run asks anew what a source chose only for each moment', async () => {
     expect(p.asked.length).toBeGreaterThan(n);
   });
   expect(p.asked.at(-1)?.top?.many).toEqual({ series: 0, eachMoment: true });
-  await heading('60 of many series');
+  await heading('50 of many series');
   const m = p.asked.length;
   const field = screen.getByRole('textbox', { name: /query/i });
   field.focus();
@@ -265,11 +268,11 @@ const upTo = (most: number, of: (r: RangeRequest) => PlannedTop) => (r: RangeReq
 
 it('a range that is too long for one request is read in parts', async () => {
   const p = await open(url('sum(rate(up[5m]))', '', 'demo', DAYS), {
-    top: upTo(600, () => ({ k: 60, by: 'mean', series: 1, partial: false })),
+    top: upTo(600, () => ({ k: 50, by: 'mean', series: 1, partial: false })),
   });
   expect(await heading(/series$/)).toBeVisible();
   expect(screen.queryByText('too many steps')).toBeNull();
-  expect(p.asked[0]?.top?.k).toBe(60);
+  expect(p.asked[0]?.top?.k).toBe(50);
   expect(p.asked.slice(1).every((r) => r.top?.k === 1000)).toBe(true);
   // And from then on at once.
   const n = p.asked.length;
@@ -281,15 +284,15 @@ it('what was read in parts is cut to the highest here', async () => {
   const p = await open(url('stub_wide', '', 'demo', DAYS), {
     top: upTo(600, (r) => ({ k: r.top?.k ?? 0, by: 'mean', series: 412, partial: false })),
   });
-  expect(await heading('60 of 412 series')).toBeVisible();
-  expect(screen.getByText('Top 60 by average')).toBeVisible();
-  expect(p.asked.filter((r) => r.top?.k === 60)).toHaveLength(1);
+  expect(await heading('50 of 412 series')).toBeVisible();
+  expect(screen.getByRole('button', { name: /Top 50 of .* by average$/ })).toBeVisible();
+  expect(p.asked.filter((r) => r.top?.k === 50)).toHaveLength(1);
 });
 
 it('of too many series no part is held: the refusal stands, and the next refresh is one request', async () => {
   const p = await open(url('stub_wide', '', 'demo', DAYS), {
     top: (r) =>
-      r.top?.k === 60
+      r.top?.k === 50
         ? new ApiError('tooBroad', 'too many steps')
         : { k: 1000, by: 'mean', series: 27_311, partial: false },
     answer: (r, a) =>
@@ -310,7 +313,7 @@ it('of too many series no part is held: the refusal stands, and the next refresh
     expect(p.asked.length).toBeGreaterThan(n);
   });
   await act(() => new Promise((done) => setTimeout(done, 100)));
-  expect(p.asked.slice(n).map((r) => r.top?.k)).toEqual([60]);
+  expect(p.asked.slice(n).map((r) => r.top?.k)).toEqual([50]);
 });
 
 /** Ten pods with twelve buckets each, as the rate of a histogram answers. */
@@ -329,23 +332,23 @@ const buckets = (r: RangeRequest, a: RangeResult): RangeResult => {
     planned: {
       ...a.planned,
       histogram: true,
-      ...(isCut ? { top: { k: 60, by: 'mean', series: 120, partial: false } } : {}),
+      ...(isCut ? { top: { k: 50, by: 'mean', series: 120, partial: false } } : {}),
     },
-    series: isCut ? series.slice(0, 60) : series,
+    series: isCut ? series.slice(0, 50) : series,
   };
 };
 
 it('the buckets of a histogram stay one picture, as lines they are cut', async () => {
   const p = await open(url('rate(up_bucket[5m])'), { answer: buckets });
   expect(await heading('120 series')).toBeVisible();
-  expect(p.asked[0]?.top).toEqual({ k: 60, by: 'mean', buckets: true });
-  expect(screen.queryByText(/^Top 60/)).toBeNull();
+  expect(p.asked[0]?.top).toEqual({ k: 50, by: 'mean', buckets: true, rest: 'sum' });
+  expect(screen.queryByText(/^Top 50/)).toBeNull();
   const a = await p.api.queryRange('demo', p.asked[0] as RangeRequest);
   expect(isHistogram(a.series)).toBe(true);
   expect(screen.getByRole('button', { name: 'Kind of chart: Auto (Heatmap)' })).toBeVisible();
   cleanup();
   const lines = await open(url('rate(up_bucket[5m])', '&vis=line'), { answer: buckets });
-  expect(await heading('60 of 120 series')).toBeVisible();
+  expect(await heading('50 of 120 series')).toBeVisible();
   expect(lines.asked[0]?.top?.buckets).toBe(false);
   cleanup();
   // Among others it is lines, whatever Auto would do.
@@ -380,12 +383,12 @@ it('says when an earlier time wasn’t given whole, and not that lines had no da
         ? a
         : { ...a, series: a.series.slice(0, 5), planned: { ...a.planned, top: PART } },
   });
-  await heading('60 of 412 series');
+  await heading('50 of 412 series');
   expect(
     await screen.findByText(/^The data source doesn’t give all series of 1d earlier/),
   ).toBeVisible();
   expect(screen.queryByText(/had no data/)).toBeNull();
-  expect(p.asked.at(-1)?.top?.keep).toHaveLength(60);
+  expect(p.asked.at(-1)?.top?.keep).toHaveLength(50);
 });
 
 it.each(['one request', 'the store'])(
@@ -422,10 +425,10 @@ it('what was refused whole isn’t asked for whole at each refresh', async () =>
     expect(p.asked.length).toBeGreaterThan(1);
   });
   await act(() => new Promise((done) => setTimeout(done, 300)));
-  expect(p.asked.filter((r) => r.top?.k === 60)).toHaveLength(1);
+  expect(p.asked.filter((r) => r.top?.k === 50)).toHaveLength(1);
   await c.later(p, 600_000);
   await act(() => new Promise((done) => setTimeout(done, 300)));
-  expect(p.asked.filter((r) => r.top?.k === 60)).toHaveLength(1);
+  expect(p.asked.filter((r) => r.top?.k === 50)).toHaveLength(1);
 });
 
 it('a long read says that it goes on in shorter pieces, and can be stopped', async () => {
@@ -436,7 +439,7 @@ it('a long read says that it goes on in shorter pieces, and can be stopped', asy
   vi.spyOn(api, 'queryRange').mockImplementation(async (t, r, signal) => {
     asked.push(r);
     if (!isOut) {
-      if (r.top?.k === 60) throw new ApiError('tooBroad', 'too much');
+      if (r.top?.k === 50) throw new ApiError('tooBroad', 'too much');
       await new Promise((_, no) => {
         signal?.addEventListener('abort', () => {
           no(new DOMException('aborted', 'AbortError'));
@@ -591,7 +594,7 @@ it('an earlier time that takes long says so, and can be stopped and read again',
 
 it('a panel can’t show the same lines of a source that doesn’t give all, and the page says so', async () => {
   await open(url('stub_wide'), { top: inPart });
-  await heading('60 of at least 5,000 series');
+  await heading('50 of at least 5,000 series');
   expect(document.querySelector('[data-save-notes]')).toHaveTextContent(
     'On a board they are chosen at each moment, so a panel may show other lines',
   );
@@ -599,13 +602,14 @@ it('a panel can’t show the same lines of a source that doesn’t give all, and
 
 it('an earlier time is that of the same series', async () => {
   const p = await open(url('stub_wide', '&cmp=1d'));
-  await heading('60 of 412 series');
+  await heading('50 of 412 series');
   await waitFor(() => {
     expect(p.asked.at(-1)?.toMs).toBe(W0 + HOUR - 24 * HOUR);
   });
   const { top } = p.asked.at(-1) ?? {};
   const now = await p.api.queryRange('demo', { ...(p.asked[0] as RangeRequest) });
-  expect(top?.keep).toEqual(now.series.map((s) => s.key));
+  // The last is what the others add up to.
+  expect(top?.keep).toEqual(now.series.slice(0, -1).map((s) => s.key));
   expect(screen.queryByText(/had no data 1d earlier/)).toBeNull();
 });
 
@@ -614,7 +618,7 @@ it('what the source refuses as too much can still be put together', async () => 
     top: (r) =>
       r.query === 'stub_wide'
         ? new ApiError('tooBroad', 'too many series')
-        : { k: 60, by: 'mean', series: 1, partial: false },
+        : { k: 50, by: 'mean', series: 1, partial: false },
   });
   expect(await screen.findByText('too many series')).toBeVisible();
   await p.user.click(screen.getByRole('button', { name: 'Average of all' }));
@@ -634,9 +638,9 @@ it('a few series are read through the store from the next range on, and no more 
 
 it('an alert is on all series, and the page says so', async () => {
   const p = await open(url('stub_wide'));
-  await heading('60 of 412 series');
+  await heading('50 of 412 series');
   expect(document.querySelector('[data-save-notes]')).toHaveTextContent(
-    'An alert is on all series of the query, not only the 60 highest that show.',
+    'An alert is on all series of the query, not only the 50 highest that show.',
   );
   await p.user.click(screen.getByRole('button', { name: 'Create alert' }));
   const a = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Query A' });
@@ -646,12 +650,14 @@ it('an alert is on all series, and the page says so', async () => {
 it('a panel gets the same top', async () => {
   const api = personalApi();
   const p = await open(url('stub_wide'), { api });
-  await heading('60 of 412 series');
+  await heading('50 of 412 series');
   await p.user.click(await screen.findByRole('button', { name: 'Add to a board' }));
   const d = await dialog('Add to a board');
   fireEvent.click(await within(d).findByRole('treeitem', { name: /Lag/ }));
   await p.user.click(within(d).getByRole('button', { name: 'Add' }));
   await screen.findByRole('link', { name: 'Open Lag' });
   const { panels } = (await api.getBoard('demo', 'lag')).spec;
-  expect(panels[0]?.query).toEqual({ lang: 'promql', text: 'topk(60, stub_wide)' });
+  // The panel chooses them itself, so the query stays as it is.
+  expect(panels[0]?.query).toEqual({ lang: 'promql', text: 'stub_wide' });
+  expect(panels[0]?.vis.shown).toBe('top50');
 });

@@ -71,7 +71,7 @@ import type { Thresholds } from '../vis/thresholds';
 import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
 import { checkFields, MAX_THRESHOLD_STEPS, PERCENT_KINDS } from './fields';
 import { isLegendFormat } from '../vis/legendFormat';
-import { SHOWN } from './shown';
+import { STORED_SHOWN } from './shown';
 import { COLUMN_UNIT_IDS, isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
 import {
@@ -1043,7 +1043,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (widget) c.add(`${pointer}/shown`, 'board.json.unknownKey');
       else
         str(`${pointer}/shown`, v.shown, (s) =>
-          s !== 'all' && SHOWN.some((x) => x === s) ? null : 'board.shown.invalid',
+          listed(STORED_SHOWN, s) ? null : 'board.shown.invalid',
         );
     }
     if (v.options !== undefined && VIS_KINDS.includes(v.kind)) {
