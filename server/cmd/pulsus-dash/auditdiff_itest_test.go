@@ -437,7 +437,7 @@ func (c *auditDone) patch(en []string, ops []any, tell func(string, ...any)) {
 		}
 	}
 	for k, v := range now {
-		if len(c.about(en)) == 1 && !slices.Contains(what, k) && !same(was[k], v) && !(nothing(was[k]) && nothing(v)) && k != "uid" && k != "area" && !slices.Contains(columns, k) {
+		if len(c.about(en)) == 1 && !slices.Contains(what, k) && !same(was[k], v) && (!nothing(was[k]) || !nothing(v)) && k != "uid" && k != "area" && !slices.Contains(columns, k) {
 			tell("the diff of %s doesn't say that %s is %v", en[0], k, v)
 		}
 	}
@@ -477,7 +477,9 @@ func (c *auditDone) object(en []string, m map[string]any, tell func(string, ...a
 			continue
 		}
 		pair, _ := v.([]any)
-		if _, known := now[k]; !known || !same(v, now[k]) && !(k == "name" && v == true && !same(was[k], now[k])) && !(len(pair) == 2 && same(pair[0], was[k]) && same(pair[1], now[k])) {
+		hidden := k == "name" && v == true && !same(was[k], now[k]) // that it changed is told, and not to what
+		both := len(pair) == 2 && same(pair[0], was[k]) && same(pair[1], now[k])
+		if _, known := now[k]; !known || !hidden && !both && !same(v, now[k]) {
 			tell("the diff of %s says that %s is %v, and it was %v and is %v", en[0], k, v, was[k], now[k])
 		}
 	}
