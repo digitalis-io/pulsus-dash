@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.327-rc · 2027-01-01 |
+| **Version** | 1.328-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1261,7 +1261,7 @@ the merge train), nightly (release blocker).
 | `itest:board-restore-links` | `TestBoardRestoreLinks` (T16-032, T16-033): the preview names the rules that lose their panel or will differ, says that there are others, and equals the states afterwards; no rule changes; Undo links them again | PR | yes |
 | `itest:board-undelete` | `TestBoardUndelete`, `TestBoardUndeleteBeside`, `TestBoardUndeleteAgain`, `TestBoardUndeletePrivate`, `TestBoardUndeleteOfOlderServer`, `TestDeletedBoards` (SRF-092, IA-029): versions, star and folder; its folder gone, its uid taken, into another folder or one that isn't allowed, twice, beside the folder's deletion, when something changes while it waits; the list by person, page and title | PR | yes |
 | `itest:board-undelete-links` | `TestBoardUndeleteLinks` (T16-033): in sync again, also with a rule saved in between, of two boards that had one uid each its own, and links marked without a board | PR | yes |
-| `itest:board-history-who` | `TestBoardHistoryWho`, `TestBoardHistoryCases`, `TestBoardHistoryOfAreaOfAll` (T11-031, IA-029): 300 random sequences of 30 steps, the seed printed, of two people, one of them with a token, a service account and the local principal: saves, moves of boards and folders and back, deletions, returns, restores, sign-in turned on, somebody who leaves, some steps by an older server. After each step every one of them asks for every board: the list in pages, each version, a comparison and the events answer as a model of who wrote what where says; what is hidden answers like a number that never was. After an older server less may show, never more | PR | yes |
+| `itest:board-history-who` | `TestBoardHistoryWho`, `TestBoardHistoryCases`, `TestBoardHistoryOfAreaOfAll`, `TestBoardHistoryOfLeaver` (T11-031, IA-029): 300 random sequences of 30 steps, the seed printed, of two people, one of them with a token, a service account and the local principal: saves, moves of boards and folders and back, deletions, returns, restores, sign-in turned on, somebody who leaves, some steps by an older server. After each step every one of them asks for every board: the list in pages, each version, a comparison and the events answer as a model of who wrote what where says; what is hidden answers like a number that never was. After an older server less may show, never more | PR | yes |
 | `itest:board-history-cost` | `TestBoardHistoryCost`, `TestBoardHistoryFacts` (T11-030): of 1,000 versions of 5 KB and of 500 KB the first and the eleventh page read the same blocks, ± 10; missing facts and those by older rules are worked out as the save did, within the bound, and nothing is written | PR | yes |
 | `unit:board-history-api` | `TestBoardHistoryRoutes`, `TestBoardReturnRoutes`: what goes to the service, each answer, each refusal | PR | yes |
 | `itest:board-history-migration` | `TestMigration55`: no row and no file changes, a release of schema 54 works beside it, and the application can't change or delete an event | PR | yes |
@@ -2557,3 +2557,4 @@ Meta-testing:
 | 1.325-rc | 2027-01-02 | §7.1 `unit:audit-page`, `itest:audit-export-thing` without what is withheld of Personal areas (ADR-0106); `unit:audit-words` in whose Personal area; `itest:policy-audit` the order |
 | 1.326-rc | 2027-01-02 | §7.1 `unit:map-chips`; `e2e:service-map` the shares at three widths |
 | 1.327-rc | 2027-01-02 | §7.1 `unit:change-dialog` |
+| 1.328-rc | 2027-01-02 | §7.1 `itest:board-history-who` what a leaver had deleted |

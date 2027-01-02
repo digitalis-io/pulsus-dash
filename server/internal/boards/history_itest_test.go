@@ -507,6 +507,86 @@ func TestBoardHistoryCases(t *testing.T) {
 	})
 }
 
+// (i) of itest:board-history-cases: what somebody deleted in private, and what was deleted with the area of somebody who left, never was live in Shared, though
+// it lies there once that area is shared: when they are back they are told that nobody else sees it, and nobody does.
+func TestBoardHistoryOfLeaver(t *testing.T) {
+	forClusters(t, func(t *testing.T, e *env) {
+		ctx, ada, ben := itestCtx(t), e.someone(), e.someone()
+		u := core.User{ID: ben.Actor.ID, Name: "Ben"}
+		ok := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		as := func(rc *core.RequestCtx, f func(ctx context.Context, tx *store.OrgTx) error) {
+			t.Helper()
+			ok(e.svc.db.Tx(store.WithViewer(ctx, rc.Actor.ID), e.org, f))
+		}
+		active := func(is bool) {
+			t.Helper()
+			storetest.Exec(t, e.db.SuperURL, "UPDATE users SET active = $2 WHERE id = $1", u.ID, is)
+		}
+		storetest.Exec(t, e.db.SuperURL, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, 'ben@example.org', 'Ben', 'editor', true)", uuid.UUID(e.org), u.ID)
+
+		with := e.boardAs(t, ben, "with the area", core.PersonalFolder)
+		active(false)
+		as(ada, func(ctx context.Context, tx *store.OrgTx) error {
+			_, err := e.svc.DeleteLeaver(ctx, tx, u)
+			return err
+		})
+		active(true)
+		f := e.folderAs(t, ben, "Shop", core.PersonalFolder)
+		own := e.boardAs(t, ben, "his own", f)
+		ok(e.svc.DeleteBoard(ctx, ben, own, 1))
+		// Live in Shared before he took and deleted it: that version everybody has seen.
+		team := e.boardAs(t, ben, "the team's", f)
+		ok(moveAs(func(n *int64) error {
+			return e.svc.MoveBoard(ctx, ben, team, core.BoardMove{Folder: core.RootFolder, Shares: n})
+		}))
+		ok(e.svc.MoveBoard(ctx, ben, team, core.BoardMove{Folder: f, Confirm: true}))
+		ok(e.svc.DeleteBoard(ctx, ben, team, 1))
+		active(false)
+		as(ada, func(ctx context.Context, tx *store.OrgTx) error {
+			_, err := e.svc.ShareLeaver(ctx, tx, ada.Actor, u)
+			return err
+		})
+		active(true)
+
+		for uid, others := range map[string]bool{with: false, own: false, team: true} {
+			p := e.historyAs(t, ben, uid, 0, 50)
+			if len(p.Items) != 1 || !p.Items[0].Private || p.Items[0].Others != others {
+				t.Errorf("Ben sees of %s %+v, want version 1, private, seen by others: %v", p.Board.Title, p.Items, others)
+			}
+			if _, err := e.svc.ListBoardVersions(ctx, ada, uid, 0, 50); !errors.Is(err, core.ErrNotFound) {
+				t.Errorf("Ada lists %s: %v", p.Board.Title, err)
+			}
+			if _, err := e.svc.GetBoardVersion(ctx, ada, uid, 1); !errors.Is(err, core.ErrNotFound) {
+				t.Errorf("Ada opens version 1 of %s: %v", p.Board.Title, err)
+			}
+			if _, err := e.svc.ReturnBoard(ctx, ada, uid, core.BoardReturn{ShowPrivate: true}); !errors.Is(err, core.ErrNotFound) {
+				t.Errorf("Ada brings %s back: %v", p.Board.Title, err)
+			}
+		}
+		if got := e.deletedAs(t, ada, ""); len(got) != 0 {
+			t.Errorf("Ada's list of deleted boards: %+v", got)
+		}
+
+		// Back with his word, it is there for all, and he is told so.
+		if _, err := e.svc.ReturnBoard(ctx, ben, own, core.BoardReturn{}); !errors.Is(err, core.ErrVersionPrivate) {
+			t.Errorf("back without a word: %v", err)
+		}
+		_, err := e.svc.ReturnBoard(ctx, ben, own, core.BoardReturn{ShowPrivate: true})
+		ok(err)
+		if p := e.historyAs(t, ben, own, 0, 50); !p.Items[0].Others {
+			t.Errorf("once it is back: %+v", p.Items)
+		}
+		if got := numbers(e.historyAs(t, ada, own, 0, 50)); got != "1b" {
+			t.Errorf("Ada sees %s once it is back, want 1b", got)
+		}
+	})
+}
+
 // (b) of itest:board-history-cases: what was deleted in the area of all is everybody's once people sign in.
 func TestBoardHistoryOfAreaOfAll(t *testing.T) {
 	forClusters(t, func(t *testing.T, e *env) {

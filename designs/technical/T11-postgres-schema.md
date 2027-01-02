@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.91-rc · 2027-01-02 |
+| **Version** | 1.92-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -583,7 +583,7 @@ the database. What it can't work out within that is absent, and is never written
 In a board that somebody may open, they MUST see of its history exactly this, and a hidden version MUST answer as a number that was never used:
 
 - *A version* that isn't private, that is their own or the local principal's. Where `private` is null, also one of a board that never was in Personal (`shared_version` is null) or above `shared_version`, and one that could be read when the board left Shared, by the event of that move.
-- *A version that was live* when the board came to Shared, by `shared_version`, by the event of that move, or by the `shared_version` in the event of a later move to Personal if the board was `live` then, for everybody: what was deleted in private has a `shared_version` too once its folder was shared, and never was live; and the live version for whoever may open the board. If nothing else shows it, without its note, its source, the file it was imported from and its facts.
+- *A version that was live* when the board came to Shared, by `shared_version`, by the event of that move, or by the `shared_version` in the event of a later move to Personal if the board was `live` then, for everybody: what was deleted in private has a `shared_version` too once its folder was shared, and never was live, so that while it lies deleted in Shared that number MUST NOT count; and the live version for whoever may open the board. If nothing else shows it, without its note, its source, the file it was imported from and its facts.
 - The facts of a version only if the version shows by more than having been live, and the one before shows too: they name what was in that one.
 - *An event* that isn't private, or is their own or the local principal's.
 - *A deleted board* in Shared, if the event in `delete_event` shows; without one, if its head shows by more than having been live. In one's own area the same.
@@ -2774,3 +2774,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.89-rc | 2027-01-01 | #992: T11-017 refused attempts are written every minute |
 | 1.90-rc | 2027-01-02 | T11-017 what is done in Personal areas is written and read in full; T11-028, T11-031 the log is outside them (ADR-0106) |
 | 1.91-rc | 2027-01-02 | §4.3 events in a Personal area have their diff (ADR-0106) |
+| 1.92-rc | 2027-01-02 | T11-031 the `shared_version` of a board that came to Shared deleted, with a leaver's area, doesn't make a version one that was live |
