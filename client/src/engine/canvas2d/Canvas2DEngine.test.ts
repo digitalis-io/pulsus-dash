@@ -286,6 +286,7 @@ describe('engine', () => {
     const ts = Array.from({ length: 10 }, (_, i) => t0 + i * 1_000);
     const drawn = (left: boolean) => {
       const h = harness(Canvas2DEngine);
+      h.frame.setSpec(LINE_NONE);
       pointer(h.canvas, 'pointermove', 400, 100);
       if (left) pointer(h.canvas, 'pointerleave', -10, -10);
       show(h, LINE_NONE, seriesData(seriesFrame(K(1), ts, ts)), { fromMs: t0, toMs: t0 + 9_000 });
@@ -639,7 +640,7 @@ describe('engine', () => {
     h.frame.dispose();
     expect(h.queued()).toBe(0);
     // The controller's 13 and the frame's `contextrestored` (#296).
-    expect(onCanvas).toHaveBeenCalledTimes(14);
+    expect(onCanvas).toHaveBeenCalledTimes(15);
     // keydown, focus (the bar chart's focus mark, ADR-0029) and focusout.
     expect(onTarget).toHaveBeenCalledTimes(3);
     expect(h.canvas.width).toBe(0);

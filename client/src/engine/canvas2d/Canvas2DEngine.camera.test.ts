@@ -674,7 +674,7 @@ describe('camera', () => {
     h.advance(400);
     expect(h.commit).toEqual([]);
     // The controller's 13 and the frame's `contextrestored` (#296).
-    expect(off).toHaveBeenCalledTimes(14);
+    expect(off).toHaveBeenCalledTimes(15);
   });
 
   it('sub-minimum preview survives a wider external window', () => {

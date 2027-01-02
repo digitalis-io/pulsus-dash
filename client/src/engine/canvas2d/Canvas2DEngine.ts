@@ -1153,6 +1153,7 @@ class Canvas2DFrame implements ChartFrame {
             labelW: m.labelW,
             pickCount: m.pick?.ref.length ?? 0,
           };
+    this.ctl.staged();
   }
 
   /** The layer, onto `ctx`: the layer cache's, or the visible canvas's in a motion frame. */

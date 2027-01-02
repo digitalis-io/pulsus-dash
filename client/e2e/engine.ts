@@ -123,7 +123,7 @@ export async function expectAdapter(page: Page, tier: Tier): Promise<void> {
   expect(name).toMatch(tier.adapter);
 }
 
-/** The engine has drawn the frame: what the pointer does to it before that is lost. */
+/** The engine has drawn the frame: a key pressed on it before that is lost. */
 export const drawn = (f: Locator): Promise<void> =>
   expect(f).toHaveAttribute('data-frame-drawn', 'true', { timeout: 20_000 });
 

@@ -102,6 +102,8 @@ export class FrameController {
   private cssW = 0;
   private cssH = 0;
   private pointerAt: Point | null = null;
+  /** Where the pointer came to rest before there was a frame to hover (`staged`). */
+  private waitsAt: Point | null = null;
   private keyAt: number | null = null;
   private listening = false;
   private disposed = false;
@@ -141,6 +143,7 @@ export class FrameController {
     const active = { passive: false };
     this.canvasHandlers = [
       listen('pointerdown', this.onPointerDown.bind(this)),
+      listen('pointerenter', this.onPointerEnter.bind(this)),
       listen('pointermove', this.onPointerMove.bind(this)),
       listen('pointerup', this.onPointerUp.bind(this)),
       listen('pointercancel', this.cancelPress.bind(this)),
@@ -772,6 +775,24 @@ export class FrameController {
     else this.canvas.dataset['zone'] = z;
   }
 
+  /** The chart came under a pointer that may not move again. */
+  private onPointerEnter(e: PointerEvent): void {
+    if (!this.isBar() && this.stage() === null) this.waitsAt = this.local(e);
+  }
+
+  /** There is a frame on screen now: a pointer that has rested over it since before hovers it. */
+  staged(): void {
+    const p = this.waitsAt;
+    if (p === null || this.stage() === null) return;
+    this.waitsAt = null;
+    if (this.gesture !== null || this.keyAt !== null) return;
+    const zone = this.zoneAt(p);
+    this.setZone(zone);
+    if (zone !== 'plot') return;
+    this.pointerAt = p;
+    this.host.hover();
+  }
+
   private onPointerMove(e: PointerEvent): void {
     const p = this.local(e);
     if (this.isBar()) {
@@ -783,6 +804,7 @@ export class FrameController {
       if (e.pointerId === g.pointerId) this.pressMove(g, p);
       return;
     }
+    this.waitsAt = this.stage() === null ? p : null;
     const zone = this.zoneAt(p);
     if (zone !== this.zone) this.setZone(zone);
     this.keyAt = null;
@@ -829,6 +851,7 @@ export class FrameController {
   }
 
   private onPointerLeave(): void {
+    this.waitsAt = null;
     if (this.isBar()) {
       this.bar?.leave();
       return;
