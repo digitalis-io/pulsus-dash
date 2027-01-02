@@ -134,8 +134,6 @@ interface Setup {
   /** Plan #68 C2b: the canvas is its key target; the flush's scheduler (default: at once). */
   keys?: boolean;
   defer?: (cb: () => void) => void;
-  /** Where the pointer rests over the canvas before anything told the canvas of it. */
-  rests?: (c: HTMLCanvasElement, gone: () => void) => { x: number; y: number } | null;
 }
 
 function setup(o: Setup = {}) {
@@ -150,7 +148,6 @@ function setup(o: Setup = {}) {
       ((cb) => {
         cb();
       }),
-    pointerOn: o.rests ?? (() => null),
   });
   const commits: CommitEvent[] = [];
   const brushes: BrushEvent[] = [];
@@ -184,62 +181,22 @@ describe('ControlledFrame (plan #68 C2a2)', () => {
     const at = (inner: FakeInner) => inner.overlays.at(-1)?.hover;
     const P = { kind: 'pointer', x: 320, y: 108 };
 
-    it('before its first frame, under the cover, is hovered once the frame is there', () => {
-      const { canvas, inner } = setup({ stage: null, rests: () => ({ x: 320, y: 108 }) });
-      expect(inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
-      inner.show(S1);
-      expect(at(inner)).toEqual(P);
-      expect(canvas.dataset['zone']).toBe('plot');
-    });
-
-    it('is forgotten as it goes elsewhere, though the canvas never heard of it', () => {
-      let gone = (): void => undefined;
-      const { canvas, inner, f } = setup({
-        stage: null,
-        rests: (_, g) => {
-          gone = g;
-          return { x: 320, y: 108 };
-        },
-      });
-      inner.show(S1);
-      expect(at(inner)).toEqual(P);
-      gone();
-      expect(at(inner)).toEqual({ kind: 'none' });
-      expect(canvas.dataset['zone']).toBeUndefined();
-      const n = inner.overlays.length;
-      f.dispose();
-      gone();
-      expect(inner.overlays).toHaveLength(n);
-    });
-
-    it('is not where it left, has something over it, or is beside the plot', () => {
-      for (const rests of [() => null, () => ({ x: 10, y: 108 })]) {
-        const { inner } = setup({ stage: null, rests });
-        inner.show(S1);
-        expect(inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
-      }
-    });
-
-    it('is hovered as what lay over the chart goes, but a finger is not', () => {
+    it('is hovered as its loading cover goes, but not beside the plot, and a finger is not', () => {
       const { canvas, inner } = setup();
       pointer(canvas, 'pointerenter', 320, 108);
       expect(at(inner)).toEqual(P);
-      const touch = setup();
-      pointer(touch.canvas, 'pointerenter', 320, 108, { pointerType: 'touch' });
-      expect(touch.inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
-    });
-
-    it('is hovered again after the layout changed, until it has moved', () => {
-      const { canvas, inner, f } = setup({ stage: null, rests: () => ({ x: 320, y: 108 }) });
-      inner.show(S1);
-      f.resize(1000, 200, 1);
+      expect(canvas.dataset['zone']).toBe('plot');
+      pointer(canvas, 'pointerleave', -10, -10);
       expect(at(inner)).toEqual({ kind: 'none' });
-      inner.show({ ...S1 });
-      expect(at(inner)).toEqual(P);
-      pointer(canvas, 'pointermove', 330, 108);
-      f.resize(1000, 240, 1);
-      inner.show({ ...S1 });
-      expect(at(inner)).toEqual({ kind: 'none' });
+      const none = [
+        [10, 'mouse'],
+        [320, 'touch'],
+      ] as const;
+      for (const [x, pointerType] of none) {
+        const h = setup();
+        pointer(h.canvas, 'pointerenter', x, 108, { pointerType });
+        expect(h.inner.overlays.every((o) => o.hover.kind === 'none')).toBe(true);
+      }
     });
 
     it('is forgotten as the chart goes to 3D, where its leaving is not heard', () => {

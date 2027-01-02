@@ -1,6 +1,6 @@
 /**
  * `e2e:pointer-at-rest` (VIZ-057): a pointer that doesn't move gets its tooltip on a board, where the loading cover lies
- * over the canvas until the chart is drawn: put there while the data is on its way, or left there over a reload. None
+ * over the canvas until the chart is drawn: put there while the data is on its way. None
  * where it has left or something else lies over the chart. On Canvas 2D in the main suite, on the engine in its projects.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -59,9 +59,7 @@ test.beforeEach(async ({ request }, info) => {
 
 const engineOf = (project: string): boolean => TIERS[project] !== undefined;
 
-test('e2e:pointer-at-rest: under the cover while the chart loads, and over a reload', async ({
-  page,
-}, info) => {
+test('e2e:pointer-at-rest: under the cover while the chart loads', async ({ page }, info) => {
   test.setTimeout(120_000);
   await leg(info, async () => {
     const tier = engineOf(info.project.name) ? tierOf(info) : null;
@@ -75,14 +73,7 @@ test('e2e:pointer-at-rest: under the cover while the chart loads, and over a rel
       'data-engine',
       tier?.engine ?? 'canvas2d',
     );
-    await page.reload();
-    await isDrawn(page);
-    await expect(tooltip(page)).toBeVisible();
     await page.mouse.move(5, 5);
-    await expect(tooltip(page)).toBeHidden();
-    await page.reload();
-    await isDrawn(page);
-    await page.waitForTimeout(1_000);
     await expect(tooltip(page)).toBeHidden();
   });
 });

@@ -73,7 +73,7 @@ import {
   zoneOf,
   type Zone,
 } from '../canvas2d/input';
-import type { BarHooks, FrameDeps, Point, Stage, StageModel } from './stage';
+import type { BarHooks, ControllerDeps, Point, Stage, StageModel } from './stage';
 
 const MIN_BRUSH_MS = 1_000;
 
@@ -106,8 +106,6 @@ export class FrameController {
   private moved = false;
   /** The pointer enters in this very task: a move in it is how it came. */
   private enters = false;
-  /** The next frame on screen looks for a pointer that rests over it (`staged`). */
-  private looks = true;
   private keyAt: number | null = null;
   private listening = false;
   private disposed = false;
@@ -141,7 +139,7 @@ export class FrameController {
     private readonly canvas: HTMLCanvasElement,
     private readonly init: FrameInit,
     private readonly host: Stage,
-    private readonly deps: FrameDeps,
+    private readonly deps: ControllerDeps,
     private readonly bar: BarHooks | null,
   ) {
     const active = { passive: false };
@@ -456,7 +454,6 @@ export class FrameController {
   layoutChanged(): void {
     if (this.disposed) return;
     this.pointerAt = null;
-    this.looks = !this.moved;
     this.keyAt = null;
     this.bar?.clearMark();
     this.host.clearHover();
@@ -540,7 +537,6 @@ export class FrameController {
       // Its leaving is not heard from here on.
       this.pointerAt = null;
       this.moved = false;
-      this.looks = false;
       this.setZone(null);
       this.host.hover();
       this.releaseFollow();
@@ -794,29 +790,14 @@ export class FrameController {
     this.deps.setTimer(() => {
       this.enters = false;
     }, 0);
-    if (e.pointerType !== 'touch') this.restAt(this.local(e));
-  }
-
-  private restAt(p: Point | null): void {
-    if (p === null || this.isBar() || this.pointerAt !== null) return;
+    if (e.pointerType === 'touch' || this.isBar() || this.pointerAt !== null) return;
     if (this.gesture !== null || this.keyAt !== null || this.stage() === null) return;
+    const p = this.local(e);
     const zone = this.zoneAt(p);
     this.setZone(zone);
     if (zone !== 'plot') return;
     this.pointerAt = p;
     this.host.hover();
-  }
-
-  /** There is a frame on screen now: a pointer that has rested over it since before hovers it. */
-  staged(): void {
-    if (!this.looks || !this.listening || this.stage() === null) return;
-    // Once for a layout: to look for it lays the page out.
-    this.looks = false;
-    this.restAt(
-      this.deps.pointerOn(this.canvas, () => {
-        if (!this.disposed && this.pointerAt !== null) this.onPointerLeave();
-      }),
-    );
   }
 
   private onPointerMove(e: PointerEvent): void {
