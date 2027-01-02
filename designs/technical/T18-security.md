@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2027-01-01 |
+| **Version** | 1.32-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -55,8 +55,8 @@ The architecture gives us some advantages to build on:
   ([ADR-0014](../adr/0014-typescript-react-web-client.md) §7);
 - a TS application that renders text only through React elements (no HTML string sinks);
 - a strict BFF with no tokens in the browser (T10 (draft));
-- Dash writes nothing into customer PulsusDB tenants except its self-telemetry and an optional
-  audit export ([ADR-0012](../adr/0012-derived-state-in-postgres.md)), so derived state has one
+- Dash writes nothing into customer PulsusDB tenants except its self-telemetry
+  ([ADR-0012](../adr/0012-derived-state-in-postgres.md)), so derived state has one
   isolation boundary: Postgres RLS plus the BFF scope filter.
 
 ## 2. Goals / non-goals
@@ -113,11 +113,11 @@ The architecture gives us some advantages to build on:
 | [ENT-015](../product/11-enterprise.md#ent-015--api-tokens) | §4.1 token ⊆ creator, prefixes + secret scanning | `itest:token-subset-of-owner` |
 | [ENT-016](../product/11-enterprise.md#ent-016--kiosk-tokens) | §4.1 kiosk tokens read-only, scene-bound, optional CIDR | `itest:kiosk-read-only` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.1 append-only hash-chained audit ([T11](T11-postgres-schema.md) T11-017) | `itest:audit-hash-chain` |
-| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.9 SIEM/OTLP export through `dash-egress`; the only product data written to PulsusDB, opt-in | `itest:audit-export-only-when-configured` |
+| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.9 the lines of the audit log, opt-in; who reads them | `itest:audit-export-only-when-configured` |
 | [ENT-030](../product/11-enterprise.md#ent-030--air-gapped-installs) | §4.9 air-gapped egress profile; §4.11 offline-verifiable signatures | `itest:airgap-no-egress` |
 | [PRF-008](../product/09-performance-contract.md#prf-008--cold-load-to-interactive-shell) | §4.2 no inline script or nonce, so HTML is cacheable; §4.3 engine WASM hashed as it downloads (< 10 ms); no per-module checks on JS | `bench:cold-load` (with [T03](T03-browser-runtime.md), [T19](T19-deployment.md)) |
 | [PRF-026](../product/09-performance-contract.md#prf-026--show-cached-marked-stale) | §4.9 T18-022 IndexedDB cache keyed by user and scope, wiped on logout | `e2e:cache-wipe-logout` |
-| [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.1 trust boundary ②: no Dash write path into PulsusDB except self-telemetry and audit export | `itest:no-pulsusdb-writes` |
+| [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.1 trust boundary ②: no Dash write path into PulsusDB except self-telemetry | `itest:no-pulsusdb-writes` |
 
 ## 4. Design
 
@@ -128,7 +128,7 @@ scores, change events), config and rules, credentials (PulsusDB, contact points,
 sessions and tokens, action capability, audit integrity.
 
 ```
- [Browser: TS app (+ WASM engine, workers)] ──TLS──► [Ingress/LB] ──► [pulsus-dash BFF replicas] ──► [PulsusDB] (read; self-telemetry + opt-in audit export write)
+ [Browser: TS app (+ WASM engine, workers)] ──TLS──► [Ingress/LB] ──► [pulsus-dash BFF replicas] ──► [PulsusDB] (read; self-telemetry write)
         ▲   third-party vis modules              │               │   │   │
         │   Markdown/SVG/images                  │               │   │   └──► [Model provider / self-hosted LLM]
  [IdP] ◄┘                                        │               │   └──────► [Webhooks, ITSM, chat, CD, Git] (egress guard)
@@ -600,8 +600,8 @@ disabled in containers.
 
 #### T18-021 — One guarded egress client
 **MUST** — All BFF egress MUST go through **`dash-egress`**: webhooks, contact points, RSS/Atom feeds
-and vendor status pages (VIZ-055), the image proxy, Git REST, IdP discovery, AI providers, action
-targets and the audit export sink. It is a `reqwest` client with:
+and vendor status pages (VIZ-055), the image proxy, Git REST, IdP discovery, AI providers and action
+targets. It is a `reqwest` client with:
 - **Custom DNS resolution** (`reqwest::dns::Resolve`). Every resolved address is checked against a
   denylist, and the connection is **pinned to the checked IP**, which defeats DNS rebinding. The
   denylist covers loopback, RFC 1918, CGNAT `100.64/10`, link-local `169.254/16` (cloud metadata),
@@ -650,9 +650,9 @@ targets and the audit export sink. It is a `reqwest` client with:
   public list can only be the cluster's, which the refusal itself has always shown); no answer, log or row holds a resolved address. The attempt row,
   the log and the metric keep the exact rule for the operator (#615).
 
-**Audit export** (ENT-019): the SIEM sink (syslog over TLS, or OTLP logs) is reached through
-`dash-egress`. An OTLP sink MAY be a PulsusDB tenant chosen by the operator; it is the only product
-data Dash writes to PulsusDB, and only when configured ([ADR-0012](../adr/0012-derived-state-in-postgres.md)).
+**The lines of the audit log** (ENT-019, [ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md)) stay on the machine: the server writes them into its own log or a file, which it makes with the mode 0600, and
+sends them nowhere. Whoever may read them there, or where the operator's collector sends them, reads who did what, from which address, with the names of what is in Personal areas and a board's short facts, old and new titles among them; the exact changes aren't in them. What looks like a credential is taken out as in any record of the log (T18-030). The hash in each line lets a reader confirm a guess of
+what is masked in the entry, which is accepted ([ADR-0106](../adr/0106-the-audit-log-tells-everything-to-administrators.md)).
 
 #### T18-022 — Browser data at rest is per user and scope
 **MUST** — The IndexedDB Arrow cache and local pyramids ([09](../product/09-performance-contract.md)
@@ -933,6 +933,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.29-rc | 2026-12-28 | #423 part A: T18-002 `X-Pulsus-Version`, only for callers who are known |
 | 1.30-rc | 2027-01-01 | #992: permission `audit.read` (Admin) for reading the audit log, for #391 to provide |
 | 1.31-rc | 2027-01-01 | #992: what `audit.read` shows of refusals |
+| 1.32-rc | 2027-01-02 | §4.9 the lines of the audit log in place of the audit export, which no egress carries any more (ENT-019, ADR-0107) |
 | 1.26-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.1 local passwords, the counters of guesses and the refusal of writes from other sites |
 | 1.25-rc | 2026-12-23 | #757: T18-030 the ticket reasons, a closed grammar; a Jira token is bound to its site and account |
 | 1.24-rc | 2026-12-22 | #767: T18-021 what a refusal tells the tenant (one value for both address rules in every API answer, never the destination or a resolved address) |
@@ -951,9 +952,8 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 3. **Actions write change events.** Executed actions insert `entity_change_events` (ADR-0012) so
    they show as ⚙ on charts (SCN-022); AI-proposed Dash-internal mutations (silence) use the same
    framework (AI-041); MCP exposes no action tools (AI-049).
-4. **ADR-0012 in the threat model.** Boundary ② is read-only apart from self-telemetry and the
-   opt-in audit export; derived-state disclosure is covered by RLS and the scope filter.
-5. **Egress:** feeds and vendor status pages (VIZ-055), the audit export sink (ENT-019) and the
+4. **ADR-0012 in the threat model.** Boundary ② is read-only apart from self-telemetry; derived-state disclosure is covered by RLS and the scope filter.
+5. **Egress:** feeds and vendor status pages (VIZ-055) and the
    air-gapped `deny` mode (ENT-030, AI-045) are explicitly routed through `dash-egress`.
 6. **Licence:** `cargo-deny` licence policy is set against AGPL-3.0 (decision D3); the vendored
    PulsusDB crates are no longer a licensing risk.

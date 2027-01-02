@@ -112,6 +112,9 @@ bootstrap:
 log:
   level: info                   # debug, info, warn, error
   format: json                  # json, text
+  audit: ""                     # the audit log as lines too, for your log collector (docs/operations/audit-lines.md): "stream" is
+                                # this log, or the absolute path of a file. Whoever may read them reads who did what, from
+                                # where, with the names of Personal boards. An older release refuses this key
 
 # What the server tells of itself to a PulsusDB (docs/operations/self-profiles.md): nothing unless enabled.
 # An older release refuses these keys.

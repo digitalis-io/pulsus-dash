@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.339-rc · 2027-01-02 |
+| **Version** | 1.340-rc · 2027-01-02 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1444,6 +1444,13 @@ the merge train), nightly (release blocker).
 | `itest:audit-export-thing` | #992: An export of one thing, which between two pages moves to Personal, is deleted, or gives its uid to another: every entry of it, none of the other, each as the entry by itself | PR | yes |
 | `unit:audit-export-stopping` | #992: A server that stops cuts a running export at once, also one whose caller reads nothing; `serve` exits 0 | PR | yes |
 | `unit:audit-export-broken` | #992: An export that can't go on is cut, without its last line, to HTTP/1.0 by a reset, and gives its place back: no database, no time, a caller that reads nothing or goes away; a second one 429 | PR | yes |
+| `itest:audit-export-only-when-configured`, `unit:audit-lines-config` | ENT-019: Without the option no line and no cursor; with it a change has its line within 10 s, in the server's log in both its formats and whatever its level, or in the file; the setting | PR | yes |
+| `itest:audit-lines-cursor`, `itest:audit-lines-migration`, `itest:audit-lines-old-binary` | ENT-019: One server at a time has the claim, and gives back only its own; whoever has written moves the cursor, never back; it begins at the head of the log; migration 60 beside the release before, whose entries get their lines | PR | yes |
+| `itest:audit-lines-order`, `itest:audit-lines-away`, `itest:audit-lines-twice`, `itest:audit-lines-withheld` | ENT-019: 1,000 entries of ten writers by three servers, each with one line and in order; a file that can't be written: said once, counted, then all come; a cursor that can't move: the lines again with the same ids; a slow write counts; what can't be masked isn't there, and the next line is | PR | yes |
+| `itest:audit-lines-hang`, `itest:audit-lines-hang-stop`, `itest:audit-lines-slow`, `itest:audit-lines-unread`, `itest:audit-lines-start`, `itest:audit-lines-failing-word` | ENT-019: A write that hangs keeps no transaction and no lock of the log, another server goes on when the claim has run out, and the server stops; servers that all need longer than the claim get on, with at most a line from each; what waits is counted also when it can't be read; the start outlives a first look that fails; only a server that writes says that it goes on | PR | yes |
+| `itest:audit-lines-rules` | ENT-019: The file with the two alert rules is imported as it stands; both are evaluated against a source with the server's lines: a deleted board fires once for each board and person, with both names, and ends; 21 refused sign-ins within 5 minutes fire and 20 don't | PR | yes |
+| `unit:audit-sentences` | ENT-019: One fixture of sentences, of every action with a name and without and of refusals of one and of many, holds for the page and for the lines | PR | yes |
+| `unit:audit-line`, `unit:audit-line-file`, `unit:audit-line-full` | ENT-019: Each field of a line and no other, no e-mail address and nothing like a credential, the same as logfmt, never over 15 KB; a file is made for its owner alone, added to, made anew after a rotation, a line that was cut off stays by itself, and what a full disk has of a batch goes again | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
@@ -2577,3 +2584,4 @@ Meta-testing:
 | 1.337-rc | 2027-01-02 | §7.1 `unit:tooltip-single`; `e2e:prom-page` the tooltip about one line; `e2e:panel-tooltip` the labels of the one (T27-016) |
 | 1.338-rc | 2027-01-02 | §7.1 `unit:value-grab`, `unit:grab-row`, `unit:value-grab-dialog`, `e2e:value-grab` |
 | 1.339-rc | 2027-01-02 | §7.1 `e2e:pointer-at-rest` the card of `single` |
+| 1.340-rc | 2027-01-02 | §7.1 the lines of the audit log (ENT-019): `itest:audit-export-only-when-configured`, `itest:audit-lines-cursor`, `-migration`, `-old-binary`, `-order`, `-away`, `-twice`, `-withheld`, `-hang`, `-hang-stop`, `-slow`, `-unread`, `-start`, `-failing-word`, `-rules`, `unit:audit-line`, `unit:audit-line-file`, `unit:audit-line-full`, `unit:audit-lines-config`, `unit:audit-sentences`; `itest:audit-every-change` holds each line against its entry |

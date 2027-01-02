@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -47,6 +48,7 @@ var byServer = func() map[string]string {
 		"incidents, which alerts open":             "incidents incident_alerts incident_grouper_pending incident_grouper_state incident_origin_results incident_origin_runs incident_route_fallbacks incident_routes org_sequences",
 		"messages on their way, and how they went": "alert_notifications delivery_jobs dispatch_state nflog nflog_lineages notification_deliveries notification_hour_counts notification_job_log notify_alerts notify_digest_members notify_digests notify_groups notify_integration_hosts notify_rate_buckets notify_route_state notify_tickets pipeline_alerts pipeline_integration_health pipeline_integration_outcomes pipeline_lanes pipeline_member_sent pipeline_notify_state rule_routes",
 		"how far the daily purge is":               "retention_progress",
+		"how far the lines of the log are":         "audit_line_cursors",
 	} {
 		for _, table := range strings.Fields(tables) {
 			out[table] = why
@@ -964,7 +966,8 @@ func TestAuditEveryChange(t *testing.T) {
 	kek, _ := kekFile(t, t.TempDir(), "kek")
 	fake := httptest.NewServer(auditFake())
 	defer fake.Close()
-	seed := "datasource:\n  url: " + fake.URL + "\nserver:\n  trusted_proxies: [127.0.0.1/32]\nkek:\n  provider: file\n  key_ref: file:" + kek + "\n"
+	lines := filepath.Join(t.TempDir(), "audit.log")
+	seed := "log:\n  audit: " + lines + "\ndatasource:\n  url: " + fake.URL + "\nserver:\n  trusted_proxies: [127.0.0.1/32]\nkek:\n  provider: file\n  key_ref: file:" + kek + "\n"
 	cfg, env := dbConfig(t, db, seed)
 	if r := migrateCLI(t, cfg, env); r.code != 0 {
 		t.Fatalf("migrate: %d %s", r.code, r.stderr)
@@ -1091,6 +1094,7 @@ func TestAuditEveryChange(t *testing.T) {
 	e.who = person
 	e.reading()
 	e.cli(auditCLI{e.cfg, "audit check", "", nil, ""}) // before what comes next breaks the log
+	e.copied(lines)
 	e.watched(viewer)
 	e.commands(kek)
 	// The server's own work: what was kept of the alert history under the earlier class goes, and refused attempts are summed up when it stops.

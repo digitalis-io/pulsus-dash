@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2027-01-01 |
+| **Version** | 1.24-rc · 2027-01-02 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -19,7 +19,7 @@
 [ADR-0012](../adr/0012-derived-state-in-postgres.md) makes **Postgres the store for all
 Dash-derived state** (alert history, anomaly baselines and scores, change events, fallback
 pyramids), so Postgres sizing grows and becomes part of this design. Dash writes to PulsusDB only its
-own self-telemetry, plus the audit export when an operator configures one.
+own self-telemetry.
 
 The browser side adds hard requirements:
 - correct **COOP/COEP** on every document ([T01](T01-frontend-architecture.md),
@@ -59,9 +59,9 @@ with its own tools, without becoming its own single point of failure. The reposi
 | [ENT-030](../product/11-enterprise.md#ent-030--air-gapped-installs) | §4.11 air-gapped profile and bundle | `itest:airgap-no-egress` (full smoke suite, zero denied connections) |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.3 Postgres required, no extension; §4.7 sizing for derived state | `itest:no-extensions`; `bench:pg-derived-state` |
 | [ENT-021](../product/11-enterprise.md#ent-021--large-artefacts-in-optional-object-storage) | §4.3 object storage optional; Postgres fallback | `itest:object-store-fallback` |
-| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.9 `[audit_export]` sink; T19-011 | `itest:audit-export-only-when-configured` |
+| [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.9 `[log] audit` | `itest:audit-export-only-when-configured` |
 | [ENT-011](../product/11-enterprise.md#ent-011--oidc-sso-with-idp-enforced-mfa) | §4.3 IdP dependency; full-page redirect flow behind ingress | `e2e:oidc-login-coop` |
-| [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.10 T19-011 only self-telemetry and audit export reach PulsusDB | `itest:no-pulsusdb-writes` |
+| [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.10 T19-011 only self-telemetry reaches PulsusDB | `itest:no-pulsusdb-writes` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.6 heartbeat to an external receiver for every org and for the deployment | `chaos:heartbeat-stops` |
 | [ALR-084](../product/07-alerting.md#alr-084--alert-history-in-postgres) | §4.3, §4.10: alert history never on the PulsusDB write path | `itest:no-pulsusdb-writes` |
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.4 `/readyz` independent of PulsusDB; §4.9 no ingest requirement | `itest:alerting-no-ingest` |
@@ -97,7 +97,7 @@ take a `dash-jobs` lease ([T06](T06-bff-architecture.md)).
 | `evaluator` | Alerting leader candidate: the replica holding `job_leases('alerting/leader')` evaluates every rule and runs the dispatcher, incident grouper and timers; the others are hot standbys ([T16](T16-alert-evaluator.md) §4.2, [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)) | 1 leader + ≥ 1 standby; sharded evaluation only when ADR-0073 §12 triggers. Until split roles ship, every `all` replica is a candidate |
 | `notifier` | Routing, dispatch, delivery workers, heartbeat delivery | Horizontal (work queue in Postgres `FOR UPDATE SKIP LOCKED`) |
 | `ai` | Stage-1 causal engine, agent runs (T15 (draft)) | Horizontal; isolated so long agent runs don't share CPU with the API |
-| `worker` | Entity derivation ([T12](T12-entity-catalogue.md)); **derived-state jobs**: anomaly sweep and baselines, change-event derivation, fallback pyramid builder (T13 (draft), only when R4 is absent); partition maintenance, retention purges and class moves ([T11](T11-postgres-schema.md) §4.11); Git sync, audit export, import jobs | Singleton and per-tenant tasks via `dash-jobs` leases; may run on any replica |
+| `worker` | Entity derivation ([T12](T12-entity-catalogue.md)); **derived-state jobs**: anomaly sweep and baselines, change-event derivation, fallback pyramid builder (T13 (draft), only when R4 is absent); partition maintenance, retention purges and class moves ([T11](T11-postgres-schema.md) §4.11); Git sync, import jobs | Singleton and per-tenant tasks via `dash-jobs` leases; may run on any replica |
 
 **Static assets:**
 
@@ -178,7 +178,7 @@ multi-arch (amd64/arm64), and be cosign-signed with an SBOM attestation ([T18](T
 | Dependency | Required? | Version | Used for |
 |---|---|---|---|
 | **PostgreSQL** | Yes | ≥ 15 (16 recommended); **no extension required** ([T11](T11-postgres-schema.md) T11-001); optional `pgvector` ≥ 0.7 and `pg_trgm` as accelerators; NTP-synchronised hosts (lease expiry uses the Postgres clock, ADR-0073 §7); a transaction-mode pooler must not sit in front of the alerting lease connection (`alerting.lease.dsn_ref`, ADR-0073 §1) | All config and state, **including all Dash-derived state** (alert history, anomaly baselines and scores, change events, fallback pyramids), and the alerting leader lease |
-| **PulsusDB** | Yes (≥ 1 binding) | Compatibility matrix per release; minimum is the version with the features in [pulsusdb-requirements](pulsusdb-requirements.md) §0 | Telemetry (**read**). Writes: Dash self-telemetry (§4.10) and, if configured, the audit export (ENT-019). Nothing else |
+| **PulsusDB** | Yes (≥ 1 binding) | Compatibility matrix per release; minimum is the version with the features in [pulsusdb-requirements](pulsusdb-requirements.md) §0 | Telemetry (**read**). Writes: Dash self-telemetry (§4.10). Nothing else |
 | Object storage | Optional ([ADR-0009](../adr/0009-optional-object-storage.md)); recommended for > 1 replica when snapshots/recordings are heavy | S3 API, GCS, Azure Blob, MinIO | Evidence snapshots, flight recordings, AI payloads, chart images, audit archive. Without it, artefacts go to Postgres with tighter retention ([T11](T11-postgres-schema.md) §4.15) |
 | **Redis** | Optional | ≥ 7 (or Valkey) | Session cache, pub/sub fan-out for presence (T17 (draft)) and revocation. Without Redis: Postgres `LISTEN/NOTIFY` + per-replica caches. Fine up to about 10 API replicas. |
 | KMS / Vault | Optional (a local KEK file otherwise) | — | Secret envelope encryption ([T18](T18-security.md) §4.8) |
@@ -297,7 +297,7 @@ rolling update keeps `maxSurge`, so the new pod is a standby before the old lead
      (config + live alert state + all derived state)
                  │
                  ▼
-   PulsusDB readers (per binding) ◄── reads; writes: OTLP self-telemetry (+ audit export if configured)
+   PulsusDB readers (per binding) ◄── reads; writes: OTLP self-telemetry
    Object store (optional, regional, versioned bucket)       KMS (regional)
    External heartbeat receiver ◄── Watchdog via evaluator → notifier
 ```
@@ -425,7 +425,7 @@ reference, is authoritative, and later configuration values for the seed are ign
 secret MUST NOT be stored or logged.
 
 - **Static versus dynamic.** Static config covers listeners, Postgres, KEK, roles, public URL, asset
-  mode, self-telemetry, audit export and air-gapped mode. Everything per org (IdPs, bindings, AI
+  mode, self-telemetry, the lines of the audit log and air-gapped mode. Everything per org (IdPs, bindings, AI
   provider, policies, retention classes) is **dynamic**, lives in Postgres and is edited in Admin
   rooms. Bootstrap can seed it from a `provisioning/` directory of YAML ([T11](T11-postgres-schema.md)
   §4.9).
@@ -435,7 +435,7 @@ secret MUST NOT be stored or logged.
     default is `admin`/`admin`);
   - `PULSUS_COMPAT_ENDPOINTS` not required;
   - **PulsusDB ingest is not required** for any Dash feature (ALR-087); ingest is needed only on the
-    binding that receives self-telemetry, and on an audit-export tenant if one is configured;
+    binding that receives self-telemetry;
   - the ruler enabled only if the operator opts into PulsusDB recording rules (the R4 rule pack, or
     the SLO accelerator of [T16](T16-alert-evaluator.md) §4.1); otherwise Dash's own fallbacks write
     their results to Postgres.
@@ -448,15 +448,15 @@ secret MUST NOT be stored or logged.
 [egress]   mode = "allowlist"  proxy = ""   allow_private = ["10.20.0.0/16"]
 [ai]       enabled = true      # provider configured per org in Admin
 [selftelemetry] url = "https://pulsusdb.example:3100"  tenant = "pulsus-dash-self"  credentials_ref = "file:…"  sample_traces = 0.05   # profiles.{enabled = false, interval = "1m"}: T19-020; the others with the exporter
-[audit_export]  enabled = false   # kind = "otlp" | "syslog"; endpoint = "…"; tenant = "…"
+[log]      level = "info"   format = "json"   audit = ""   # "stream" or the absolute path of a file: the audit log as lines (ENT-019)
 [airgapped] enabled = false
 ```
 
 ### 4.10 Dash self-observability
 
-#### T19-011 — Dash writes to PulsusDB only self-telemetry and the audit export
-**MUST** — The only PulsusDB write paths in the binary MUST be (a) self-telemetry (the OTLP exporter
-and the server's own profiles, T19-020) and (b) the audit export sink when `[audit_export]` is enabled with an OTLP PulsusDB target. No
+#### T19-011 — Dash writes to PulsusDB only self-telemetry
+**MUST** — The only PulsusDB write path in the binary MUST be self-telemetry (the OTLP exporter
+and the server's own profiles, T19-020). The audit log goes out as lines that a collector takes (ENT-019, [ADR-0107](../adr/0107-the-audit-log-goes-out-as-lines.md)). No
 derived state (alert history, `ALERTS`, anomaly scores, baselines, change events, pyramids) MAY be
 written to PulsusDB ([ADR-0012](../adr/0012-derived-state-in-postgres.md)). A CI test runs the
 storyboard and the alerting suite against a recording PulsusDB proxy and asserts this
@@ -484,6 +484,7 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
   leaves with a pending age over 7 days ([T11](T11-postgres-schema.md) T11-008, T11-010).
   `dash_retention_audit_held_months` and the record `audit_drop_waits`: months of the audit log that
   are due, and wait as the database's clock may have jumped (#992).
+- **The lines of the audit log (ENT-019):** the gauges `dash_audit_lines_waiting` (entries without one; operators alert above 0 for 15 minutes) and `dash_audit_lines_last_written_timestamp_seconds`, and the error record `audit_lines_wait`, at most hourly.
 
 #### T19-018 — Metrics only on the admin port
 **MUST** — The Prometheus `/metrics` endpoint MUST be exposed only on a separate admin port
@@ -511,7 +512,7 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
     - Postgres clock offset > 2 s for 5 min; alert outbox oldest pending > 60 s;
     - contact point failure ratio > 20 % over 10 min;
     - scope violations > 0 (T10 (draft));
-    - audit export backlog > 1 h;
+    - entries of the audit log without their line > 15 min (ENT-019);
     - KEK unwrap failures;
     - Postgres replication lag > 30 s;
     - partition horizon < 1 grain ([T11](T11-postgres-schema.md) T11-021);
@@ -761,8 +762,8 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
    [T11](T11-postgres-schema.md) §6.2, raising provisioned disk to 30 GB / 150 GB / 1 TB and Postgres
    memory to 8 / 32 / 128 GiB; T19-016 makes `config check` project it.
 2. **PulsusDB writes.** The dependency table, HA diagram and backup table no longer mention alert
-   history write-back or alert/audit copies in PulsusDB. T19-011 limits writes to self-telemetry and
-   the opt-in audit export; PulsusDB ingest is not required.
+   history write-back or alert/audit copies in PulsusDB. T19-011 limits writes to self-telemetry;
+   PulsusDB ingest is not required.
 3. **Postgres failure** now matches T16: with Postgres down nothing is notified and the heartbeat
    stops (the draft queued notifications in memory).
 4. **Heartbeat** goes through the full evaluator → notifier path, with a deployment Watchdog for the
@@ -796,3 +797,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.21-rc | 2026-12-31 | §4.7 traces being read: with their room to work |
 | 1.22-rc | 2026-12-31 | T19-020 the server's own profiles, off by default; T19-011 and T19-012 name them; §4.9 `[selftelemetry]` has `url` |
 | 1.23-rc | 2027-01-01 | #992: §4.10 `dash_retention_audit_held_months`, `audit_drop_waits` |
+| 1.24-rc | 2027-01-02 | ENT-019: §4.9 `[log] audit` in place of `[audit_export]`; T19-011 without the audit export; §4.10 its metrics (ADR-0107) |

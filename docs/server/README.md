@@ -218,6 +218,7 @@ its default.
 | `bootstrap.sign_in` | `true` | seed only: whether a new installation starts with [sign-in](../operations/sign-in.md) on. One that exists isn't changed by it. An older release refuses the key | — |
 | `log.level` | `info` | `debug`, `info`, `warn`, `error` | — |
 | `log.format` | `json` | `json`, `text` | — |
+| `log.audit` | `""` | `""`, `stream` or the absolute path of a file: where the [audit log goes as lines](../operations/audit-lines.md). An older release refuses the key | — |
 | `selftelemetry.url` | `""` | the PulsusDB that takes what the server tells of itself: `http`/`https`, a host, no credentials, query or fragment ([the server's own profiles](../operations/self-profiles.md)) | `selftelemetry.profiles.enabled` |
 | `selftelemetry.tenant`, `.database`, `.node` | `pulsus-dash-self`, `""`, `""` | `^[A-Za-z0-9_.-]{1,150}$` or `""` | — |
 | `selftelemetry.credentials_ref` | `""` | secret reference to `user:password` (`must be user:password`); read only with profiles enabled | — |
