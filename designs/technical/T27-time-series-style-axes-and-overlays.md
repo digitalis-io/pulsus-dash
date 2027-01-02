@@ -339,7 +339,7 @@ card in its own mode: none for `hidden`, its first row for `single`.
 **C** while a card shows opens its values as text, selected (`unit:value-grab`, `unit:grab-row`, `unit:value-grab-dialog`,
 `e2e:value-grab`): as JSON at the start, as text or as CSV, and the format chosen last from then on. JSON MUST always be valid,
 with each label on a line of its own in the card's order and whole, where the card cuts it, the value as stored with the unit it is stored in, and the time once; what is copied is
-what is seen. Long values wrap: nothing runs out of the window.
+what is seen. A stack's total MUST stand apart from the series. Long values wrap: nothing runs out of the window.
 
 ### 4.2 Pipeline
 

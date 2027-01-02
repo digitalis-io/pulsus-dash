@@ -307,6 +307,7 @@ export function ChartTooltip({
               ...x,
               shown: formatValue(x.value, x.unit),
               unit: storedUnit(x.unit),
+              isTotal: true as const,
             })),
           ],
           // A state timeline's card has lines and no rows: its text as it stands.
