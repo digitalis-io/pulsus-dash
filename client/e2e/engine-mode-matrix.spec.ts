@@ -321,8 +321,8 @@ test.describe('e2e:mode-matrix', () => {
     expect(await engines(page)).toEqual(lines('wasm-webgl2'));
   });
 
-  test('webgpu: status 1 on SwiftShader, every line frame drawn', async ({ page }, info) => {
-    only(info, 'swiftshader');
+  test('webgpu: status 1, every line frame drawn', async ({ page }, info) => {
+    test.skip(TIERS[info.project.name]?.engine !== 'wasm-webgpu', 'the WebGPU projects only');
     await leg(info, async () => {
       await page.addInitScript(() => {
         window.__draws = [];
@@ -337,7 +337,7 @@ test.describe('e2e:mode-matrix', () => {
       await legOf(page, ENGINE_URL);
       const html = page.locator('html');
       await expect(html).toHaveAttribute('data-dash-status', '1');
-      await expect(html).toHaveAttribute('data-dash-adapter', /swiftshader/i);
+      await expect(html).toHaveAttribute('data-dash-adapter', tierOf(info).adapter);
       expect(await engines(page)).toEqual(lines('wasm-webgpu'));
       const ids = await Promise.all(
         LINE_IDS.map((id) =>

@@ -18,7 +18,7 @@ SQUAWK_SHA256 := a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11
 .PHONY: client-build client-check assets-pack build e2e-build e2e server-build api-gen api-gen-check go-mod go-lint go-test govulncheck migrations-lint itest tools-ci ci engine-image engine-test engine-lint \
 	engine-goldens engine-goldens-update engine-web-image engine-wasm engine-wasm-check engine-e2e \
 	engine-wasm-st engine-wasm-probe e2e-build-probe e2e-build-release client-dev \
-	engine-gpu-smoke engine-bench \
+	engine-gpu-smoke engine-bench engine-e2e-gpu \
 	go-licenses no-pulsusdb-host api-wiki-test geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
 	itest-local-selftest bench-bff bench-alert-feed chaos-alerting bench-leader bench-incident-topology load-rca-stage1-lag cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
 
@@ -497,6 +497,33 @@ ifeq ($(ENGINE_IN_IMAGE),1)
 else
 	$(ENGINE_WEB_RUN) make engine-gpu-smoke
 endif
+
+# The engine suite's WebGPU projects on this machine's own GPU, in the same image, gated: after
+# `make engine-e2e`, whose builds it uses. The container gets the GPU's render node; only the
+# browser draws on it, the native renderer stays on lavapipe. Without a GPU that WebGPU can use it
+# fails and says so; it never passes without having drawn.
+ENGINE_GPU_DEVICE ?= /dev/dri/renderD128
+ENGINE_GPU_PROJECT ?= pulsus-engine-gpu
+ENGINE_GPU_PG_PORT ?= 57536
+engine-e2e-gpu:
+ifeq ($(ENGINE_IN_IMAGE),1)
+	cd client && node scripts/engine-gpu-smoke.ts --gpu && \
+	  ENGINE_GPU=1 DASH_GOLDEN_BIN=$${CARGO_TARGET_DIR:-../engine/target}/release/dash-golden \
+	    npx playwright test -c playwright.engine.config.ts --project gpu --project gpu-probe
+else
+	@[ -e $(ENGINE_GPU_DEVICE) ] || { echo "error[engine-e2e-gpu] no GPU at $(ENGINE_GPU_DEVICE) (ENGINE_GPU_DEVICE): nothing was tested" >&2; exit 1; }
+	@if [ -n "$${E2E_PG_APP_URL:-}" ]; then $(MAKE) engine-e2e-gpu-run; else \
+	  trap '$(COMPOSE) -f dev/compose.yaml -p $(ENGINE_GPU_PROJECT) down -v' EXIT; \
+	  DEV_PG16_PORT=$(ENGINE_GPU_PG_PORT) $(COMPOSE) -f dev/compose.yaml -p $(ENGINE_GPU_PROJECT) up -d --wait pg16 && \
+	  E2E_PG_APP_URL='postgres://pulsus_app@localhost:$(ENGINE_GPU_PG_PORT)/pulsus_dash?sslmode=disable' \
+	  E2E_PG_OWNER_URL='postgres://pulsus_owner@localhost:$(ENGINE_GPU_PG_PORT)/pulsus_dash?sslmode=disable' \
+	  $(MAKE) engine-e2e-gpu-run; fi
+endif
+
+.PHONY: engine-e2e-gpu-run
+engine-e2e-gpu-run: ENGINE_RUN_FLAGS += --device $(ENGINE_GPU_DEVICE)
+engine-e2e-gpu-run:
+	$(ENGINE_WEB_RUN) make engine-e2e-gpu
 
 # The frame benches (plan #68 C2d1; T05 §4.3 bench:frame-gallery, bench:frame-line-1e8), report
 # only: the PulsusDB fake and the probe build (e2e-build-probe, its stub BFF on 4175), then

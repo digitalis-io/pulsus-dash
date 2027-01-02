@@ -37,7 +37,26 @@ export const SWIFTSHADER_ARGS = [
   '--enable-unsafe-webgpu',
   '--enable-unsafe-swiftshader',
   '--use-webgpu-adapter=swiftshader',
+  // The GPU process itself on SwiftShader's Vulkan: without it no canvas can show what WebGPU drew
+  // ("A valid external Instance reference no longer exists").
+  '--enable-features=Vulkan',
+  '--use-vulkan=swiftshader',
+  '--use-angle=swiftshader',
+  '--ignore-gpu-blocklist',
 ] as const;
+/** The machine's own GPU. Not `--disable-vulkan-surface`: a WebGPU canvas stays blank with it. */
+export const GPU_ARGS = [
+  '--enable-unsafe-webgpu',
+  '--enable-features=Vulkan',
+  '--use-vulkan=native',
+  '--use-angle=vulkan',
+  '--ignore-gpu-blocklist',
+] as const;
+/** The image pins the Vulkan driver to lavapipe; the machine's own is found without the pin. */
+export function gpuEnv(): Record<string, string> {
+  const own = Object.entries(process.env).filter(([k]) => k !== 'VK_ICD_FILENAMES');
+  return Object.fromEntries(own.flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])));
+}
 
 /**
  * The cases of project `lavapipe-st` (plan #68 C2d2 §5): E1, E7, H1, H3, L1, L2, S1, S3, the
@@ -48,6 +67,8 @@ export const ST_LEGS =
 
 /** `make engine-bench` (plan #68 C2d1 §2): only project `bench`, report-only. */
 const BENCH = process.env['ENGINE_BENCH'] === '1';
+/** `make engine-e2e-gpu`: only the projects on the machine's own GPU. */
+const GPU = process.env['ENGINE_GPU'] === '1';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -136,6 +157,45 @@ export default defineConfig({
         launchOptions: { args: [...LAVAPIPE_ARGS] },
       },
     },
+    // The probe build on WebGPU: the T1 legs of `e2e:no-dom-vis`.
+    {
+      name: 'probe-webgpu',
+      testMatch: ['no-dom-vis.spec.ts'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport,
+        baseURL: 'http://localhost:4175',
+        channel: 'chromium',
+        launchOptions: { args: [...SWIFTSHADER_ARGS] },
+      },
+    },
+    // WebGPU on the machine's own GPU (`make engine-e2e-gpu`): the specs of `swiftshader` and
+    // `probe-webgpu`, gated; no pinned picture comes from it.
+    ...(GPU
+      ? [
+          {
+            name: 'gpu',
+            testIgnore: ['engine-shim-fuzz.spec.ts', 'no-dom-vis.spec.ts'],
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport,
+              channel: 'chromium',
+              launchOptions: { args: [...GPU_ARGS], env: gpuEnv() },
+            },
+          },
+          {
+            name: 'gpu-probe',
+            testMatch: ['no-dom-vis.spec.ts'],
+            use: {
+              ...devices['Desktop Chrome'],
+              viewport,
+              baseURL: 'http://localhost:4175',
+              channel: 'chromium',
+              launchOptions: { args: [...GPU_ARGS], env: gpuEnv() },
+            },
+          },
+        ]
+      : []),
     // The frame benches (plan #68 C2d1), report-only: only with ENGINE_BENCH=1.
     ...(BENCH
       ? [

@@ -4,10 +4,11 @@
  * screenshots decoded to RGBA, and `dash-golden compare`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { frame, GALLERY_IDS, GALLERY_URL, galleryReady } from './helpers.ts';
+import { LEGS, REAL_ADAPTER, REPORT_ONLY, webgpuReportOnly } from './engineLegs.ts';
 import { decodePng } from './png.ts';
 
 export const ENGINE_URL = `${GALLERY_URL}&engine=wasm`;
@@ -44,6 +45,15 @@ export const TIERS: Readonly<Record<string, Tier>> = {
     goldens: false,
     mode: 'mt',
   },
+  // A real adapter, whatever the machine has (`make engine-e2e-gpu`): never one on the CPU.
+  gpu: {
+    query: '&engine=wasm',
+    engine: 'wasm-webgpu',
+    status: '1',
+    adapter: REAL_ADAPTER,
+    goldens: false,
+    mode: 'mt',
+  },
 };
 
 /**
@@ -67,24 +77,9 @@ export function tierOf(info: TestInfo): Tier {
 }
 
 /**
- * `engine-legs.json` (plan #68 C1 §5.1): present only when Dawn's SwiftShader cannot render in the
- * image; it makes the `swiftshader` project's failures soft, with its reason printed.
- */
-export const LEGS: { readonly webgpu?: string; readonly reason?: string } = (() => {
-  const p = new URL('engine-legs.json', import.meta.url);
-  return existsSync(p)
-    ? (JSON.parse(readFileSync(p, 'utf8')) as { webgpu?: string; reason?: string })
-    : {};
-})();
-
-/** The WebGPU leg is report-only (`engine-legs.json`). */
-export function webgpuReportOnly(): boolean {
-  return LEGS.webgpu === 'report';
-}
-
-/**
  * Runs a test body; in the `swiftshader` project with the WebGPU leg report-only, a failure is
- * printed and annotated instead of failing the test.
+ * printed and annotated instead of failing the test, and counted at the end of the run
+ * (`engineLegsReporter.ts`). On a real adapter it always fails.
  */
 export async function leg(info: TestInfo, body: () => Promise<void>): Promise<void> {
   if (info.project.name !== 'swiftshader' || !webgpuReportOnly()) {
@@ -97,7 +92,7 @@ export async function leg(info: TestInfo, body: () => Promise<void>): Promise<vo
     const msg = (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
     const line = `WebGPU leg report-only (${LEGS.reason ?? 'no reason'}): ${info.title}: ${msg}`;
     console.log(line);
-    info.annotations.push({ type: 'report-only', description: line });
+    info.annotations.push({ type: REPORT_ONLY, description: line });
   }
 }
 /** The gallery entries the engine draws (line specs); the rest stay on Canvas 2D (D-ROUTE). */
@@ -139,6 +134,7 @@ export function engineRequests(page: Page): string[] {
 }
 
 export { decodePng, type Rgba } from './png.ts';
+export { webgpuReportOnly } from './engineLegs.ts';
 
 /** The plot rect of a ready frame, CSS px (`data-plot`). */
 export async function plotRect(page: Page, id: string): Promise<number[]> {

@@ -16,9 +16,8 @@ const ENGINE_PANELS = ['line-multi', 'line-single', 'line-two-axes', 'axes-3l1r'
 
 /**
  * The four legs (plan §5): T1 (WebGPU) and T2 (WebGL2), each in MT and ST. A T2 leg forces WebGL2
- * (`mode=t2`, `mode=st-t2`); a T1 leg needs a WebGPU adapter, which the engine web image's
- * lavapipe Chromium does not list: such a leg is reported as skipped with "environment missing",
- * never as a pass.
+ * (`mode=t2`, `mode=st-t2`) and runs in `probe`; a T1 leg needs a WebGPU adapter and runs in
+ * `probe-webgpu` and, on a real GPU, in `gpu-probe`. Without its adapter it fails.
  */
 const LEGS = [
   { name: 'T1 MT', query: '&engine=wasm', tier: 't1', st: false },
@@ -28,13 +27,10 @@ const LEGS = [
 ] as const;
 
 test.describe('e2e:no-dom-vis', () => {
-  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
-  test.beforeEach(({}, info) => {
-    test.skip(info.project.name !== 'probe', 'the probe build');
-  });
-
   for (const leg of LEGS) {
-    test(`e2e:no-dom-vis ${leg.name}: GPU contexts only, one device`, async ({ page }) => {
+    test(`e2e:no-dom-vis ${leg.name}: GPU contexts only, one device`, async ({ page }, info) => {
+      const own = leg.tier === 't1' ? ['probe-webgpu', 'gpu-probe'] : ['probe'];
+      test.skip(!own.includes(info.project.name), `a leg of ${own.join(' and ')}`);
       await page.addInitScript(() => {
         const seen: { el: string; type: string }[] = [];
         (window as unknown as { __pageContexts: typeof seen }).__pageContexts = seen;
@@ -62,13 +58,6 @@ test.describe('e2e:no-dom-vis', () => {
       const status = await page.locator('html').getAttribute('data-dash-status');
       // The engine mode the leg asks for.
       await expect(page.locator('html')).toHaveAttribute('data-dash-mode', leg.st ? 'st' : 'mt');
-      if (leg.tier === 't1' && status !== '1') {
-        test.info().annotations.push({
-          type: 'environment missing',
-          description: `${leg.name}: no WebGPU adapter (status ${String(status)}); not a pass`,
-        });
-        test.skip(true, `environment missing: ${leg.name} needs a WebGPU adapter`);
-      }
       expect(status, `${leg.name}: the tier`).toBe(leg.tier === 't1' ? '1' : '2');
       const l = { ...leg, type: leg.tier === 't1' ? 'webgpu' : 'webgl2' };
       for (const id of ENGINE_PANELS) {
