@@ -133,7 +133,9 @@ test.describe('e2e:board-tree-drag', () => {
     await expect(ask).toContainText('Other people can no longer open it.');
     // A press too soon answers nothing, and the next one does.
     // What others lose is read first.
-    await expect(ask.getByRole('status').filter({ hasText: 'alert rule' })).toBeFocused();
+    await expect(
+      ask.getByRole('status').filter({ hasText: 'can no longer open it' }),
+    ).toBeFocused();
     const go = ask.getByRole('button', { name: 'Move to Personal' });
     // In one step: a click from here could come late, and then it counts.
     await go.evaluate((b: HTMLButtonElement) => {
